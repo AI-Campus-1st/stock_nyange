@@ -25,7 +25,7 @@ flowchart LR
         S4[금융위·금감원·거래소<br/>정부·정책 보도자료]
         S5[한국은행 ECOS<br/>국고채 금리]
         S6[FinanceDataReader<br/>KOSPI·상장폐지]
-        S7[뉴스<br/>네이버 검색 API·빅카인즈]
+        S7[빅카인즈<br/>주간 뉴스 파일]
     end
 
     subgraph PIPE[배치 파이프라인 pipeline/ · ml/]
@@ -77,7 +77,7 @@ flowchart LR
 | 수집 | `pipeline/collect/` | 외부 API 호출, 크롤링, 원본 적재 | 외부 데이터 | `raw_*` 테이블 |
 | 정제·지표 | `pipeline/process/` | 계정과목 표준화, 업종 평균, 기업-시점별 변수 생성, 주가 변동 위험 지표·등급 계산, 시장 변동성 배너 상태 계산, 공포지수 계산, 업종 대장주 선정 | `raw_*`, `mart_news_sentiment` | `mart_features`, `mart_market_risk`, `mart_market_volatility`, `mart_fear_index`, `mart_sector_leaders` |
 | 재무 위험 모델 | `ml/src/` | 연 1회 학습, 주 1회 추론, 확률 보정, 등급 변환, 규칙 덮어쓰기, SHAP 요인 추출 | `mart_features`, 시장조치 | `mart_fin_risk`, `ml/models/` |
-| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약, 뉴스 감성 분류, 공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news` | `mart_disclosure_labels`, `mart_news_sentiment`, `public_docs` |
+| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약·공시 분위기, 뉴스 감성 분류, 공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news` | `mart_disclosure_labels`, `mart_news_sentiment`, `public_docs` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
 | Backend API | `backend/` | 포트폴리오 입력, 지표 조회, 포트폴리오 지표 계산, 종합평가 리포트 생성·검증, RAG 챗봇, 세션·계정 관리, 학습 출제·채점·보상(심화) | DB, VectorDB, LLM API | JSON 응답 |
 | Frontend | `frontend/` | 메인(시장 변동성 배너·공포지수·한 줄 결론·살펴볼 종목·2×2 위험 지도), 종목 상세(뉴스 분위기·업종 대장주 비교 포함), 플로팅 챗봇, 로그인, 하루 5분 학습(심화) | Backend API | 화면 |
@@ -100,10 +100,10 @@ flowchart LR
 | 8 | `score_financial_risk` | 주 (학습은 연 1회) | 보정 확률 → 4단계 등급, 규칙 덮어쓰기, 여유 구간 적용, 모델 버전 기록 |
 | 9 | `classify_disclosures` | 일 | 위험 유형 분류·요약 (LLM) |
 | 10 | `embed_documents` | 일 | 위험 유형 공시·보도자료 청크 임베딩 → `public_docs` |
-| 11 | `collect_news` | 일 | 시장 검색어·전 종목 종목명 뉴스 제목·요약·링크 수집 (네이버 뉴스 검색 API). 과거 분포용 빅카인즈는 1회 |
+| 11 | `load_bigkinds` | 주 (토요일 결산 전) | 담당자가 빅카인즈에서 내려받은 1주치 엑셀(검색어 `코스피`)을 `raw_news`에 적재. 과거 3년치는 1회 적재 |
 | 12 | `collect_analyst` (선택) | 일 | 증권사 투자의견·목표주가 수치 수집 |
-| 13 | `classify_news` | 일 | 종목명 연결 필터, 중복 기사 표시, 긍정·중립·부정 분류 → `mart_news_sentiment` |
-| 14 | `fear_index` | 주 (토요일 결산) | 시장 순부정 비율의 과거 분포 백분위 점수, 종목별 주간 뉴스 분위기 → `mart_fear_index` |
+| 13 | `classify_news` | 주 | 분석제외 기사 제외, "기관" 컬럼으로 종목 연결, 긍정·중립·부정 분류 → `mart_news_sentiment` |
+| 14 | `fear_index` | 주 (토요일 결산) | 시장 순부정 비율의 과거 분포 백분위 점수, 종목별 주간 뉴스 분위기, 종목별 최근 4주 공시 분위기 → `mart_fear_index` |
 | 15 | `sector_leaders` | 주 (토요일 결산) | 업종별 시가총액 상위 종목과 1·6개월 수익률 → `mart_sector_leaders` |
 
 - 모든 변수는 공시일 기준으로 정렬해 t 시점 이전 정보만 사용 (라벨 누수 방지)
@@ -245,4 +245,5 @@ flowchart TB
 | 파이프라인 실행 위치 | 미정. 후보: EC2 cron에서 `run_all.py` 실행, 로컬 실행 후 데이터 이전 | 데이터 자동 갱신(F-23), EC2 사양 |
 | 임베딩 모델 | 미정 (OpenAI 또는 Gemini) | 벡터 차원, 비용 |
 | 뉴스 감성 분류 방식 | 미정 (LLM 또는 금융 특화 한국어 분류 모델, 표본 비교 후 선정) | 공포지수 품질, 비용, pipeline 컨테이너 크기 |
-| 뉴스 출처 이용 조건 | 네이버 뉴스 검색 API 호출 한도 미확인 (빅카인즈 과거 3년치는 수집 완료) | 공포지수 주간 수집 |
+| 빅카인즈 주간 다운로드 운영 | 담당자·요일 미정 | 공포지수 갱신 |
+| 네이버 뉴스 검색 활용 범위 | 이용약관상 저장·가공 금지라 backend가 조회 시 제목·링크만 표시. 2026-09 특약 개정 원문 미확인 | 최근 기사 링크 표시 |
