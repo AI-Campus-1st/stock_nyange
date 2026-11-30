@@ -1,8 +1,8 @@
--- Stock Canary DB 스키마 (설계 기준 초안)
+-- 스톡냥이 (Stock_NyangE) DB 스키마 (설계 기준 초안)
 -- - 대상: PostgreSQL 16 + pgvector (`pgvector/pgvector:pg16`)
 -- - 근거: docs/tech_spec.md 7-2 저장 구조, docs/data_spec.md
 -- - 실제 테이블 생성·변경은 Alembic 마이그레이션으로 관리하고, 이 파일은 설계 기준 문서로 유지
--- - 계층: raw(원본) → mart(가공·산출) → 사용자·세션 → 벡터
+-- - 계층: raw(원본) → mart(가공·산출) → 학습 콘텐츠 → 사용자·세션 → 벡터
 -- - 모든 raw 테이블에 source, collected_at 컬럼과 중복 방지용 기본 키(또는 UNIQUE) 포함
 -- - 식별자: DART 고유번호 corp_code(8자리), 종목코드 stock_code(6자리, 신규 영문 혼합 코드 대비 VARCHAR)
 -- - 재실행 시 INSERT ... ON CONFLICT (기본 키) DO UPDATE 로 upsert
@@ -195,19 +195,6 @@ CREATE TABLE raw_news (
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
 CREATE INDEX idx_raw_news_orgs ON raw_news USING gin (orgs);
 
--- 증권사 투자의견·목표주가 (F-32, 선택): 수치만 저장, 리포트 본문 미수집
-CREATE TABLE raw_analyst (
-    source          VARCHAR(20)  NOT NULL,            -- 컨센서스 출처 (확정 전)
-    source_key      VARCHAR(60)  NOT NULL,            -- 출처의 리포트 식별자
-    stock_code      VARCHAR(12)  NOT NULL,
-    broker          TEXT         NOT NULL,            -- 증권사
-    published_at    DATE         NOT NULL,
-    opinion         VARCHAR(20),                      -- 매수 / 중립 / 매도 등 원문 표기
-    target_price    NUMERIC(14, 2),
-    prev_target     NUMERIC(14, 2),                   -- 직전 목표주가 (상향·하향 판정)
-    collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (source, source_key)
-);
 
 
 -- =========================================================
@@ -279,16 +266,6 @@ CREATE TABLE mart_market_risk (
     PRIMARY KEY (stock_code, base_date)
 );
 
--- 시장 변동성 배너 (F-29), 매주 토요일 결산
-CREATE TABLE mart_market_volatility (
-    base_date         DATE         PRIMARY KEY,       -- 그 주 마지막 거래일
-    kospi_vol_20      NUMERIC(8, 5) NOT NULL,
-    percentile        NUMERIC(5, 2),                  -- 과거 10년 분포 내 위치
-    banner_state      VARCHAR(10)  NOT NULL,          -- 없음 / 주의 / 경고
-    prev_week_state   VARCHAR(10),
-    threshold_version VARCHAR(20)  NOT NULL
-);
-
 -- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
 CREATE TABLE mart_news_sentiment (
     news_id         VARCHAR(40)  NOT NULL REFERENCES raw_news (news_id),
@@ -301,7 +278,7 @@ CREATE TABLE mart_news_sentiment (
     PRIMARY KEY (news_id, classifier_version)
 );
 
--- 공포지수 (F-31, F-32), 매주 토요일 결산
+-- 공포지수 (F-31), 매주 토요일 결산. 2장 실전 문항 정답 근거
 -- - 시장 단위는 target_code = 'MARKET', 종목 단위는 종목코드
 CREATE TABLE mart_fear_index (
     scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
@@ -312,7 +289,6 @@ CREATE TABLE mart_fear_index (
     neg_count       INTEGER      NOT NULL,
     net_negative    REAL,                             -- (부정 - 긍정) / 전체, 건수 부족 시 NULL
     news_score      REAL,                             -- 시장 단위: 과거 분포 내 백분위 (0~100)
-    analyst_score   REAL,                             -- 시장 단위 목표주가 하향 비율 백분위 (F-32, 선택)
     fear_score      REAL,                             -- 시장 단위 최종 점수 (0~100, 높을수록 공포)
     change_vs_4w    REAL,                             -- 종목 단위: 직전 4주 평균 대비 순부정 비율 변화
     disc_pos_count  INTEGER,                          -- 종목 단위: 최근 4주 공시 분위기 건수
@@ -323,7 +299,7 @@ CREATE TABLE mart_fear_index (
     PRIMARY KEY (scope, target_code, base_date)
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산
+-- 업종 대장주 비교 (F-33), 매주 토요일 결산. 4장 실전 문항 정답 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
     sector_code     VARCHAR(20)  NOT NULL,            -- 기업기본정보 업종 (분류 수준 확정 전)
@@ -335,7 +311,7 @@ CREATE TABLE mart_sector_leaders (
     PRIMARY KEY (base_date, sector_code, rank)
 );
 
--- 공시 위험 유형 분류·요약 (F-06)
+-- 공시 위험 유형 분류·요약 (F-06). 3장 실전 문항 정답 근거
 CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
@@ -346,6 +322,25 @@ CREATE TABLE mart_disclosure_labels (
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
+-- 주가 급변일과 원인 후보 공시 (F-36, 3장 "원인 공시 고르기" 문항)
+-- - 급변일: 일 수익률 절댓값이 120거래일 일 변동성의 3배 이상. 시장 전체 급변일·분할·병합일 제외
+CREATE TABLE mart_price_jumps (
+    stock_code      VARCHAR(12)  NOT NULL,
+    jump_date       DATE         NOT NULL,
+    daily_return    NUMERIC(8, 5) NOT NULL,
+    vol_120         NUMERIC(8, 5) NOT NULL,
+    cause_rcept_no  CHAR(14)     REFERENCES raw_disclosures (rcept_no), -- 원인 후보 위험 공시가 1건일 때만
+    candidate_count SMALLINT     NOT NULL,            -- 급변일 당일·전 거래일 위험 공시 건수
+    usable          BOOLEAN      NOT NULL,            -- 문항 사례로 사용 가능 여부 (후보 1건, 제외 조건 미해당)
+    rule_version    VARCHAR(20)  NOT NULL,
+    PRIMARY KEY (stock_code, jump_date, rule_version)
+);
+
+
+-- =========================================================
+-- 3. 학습 콘텐츠
+-- =========================================================
+
 -- 용어 사전 (F-27)
 CREATE TABLE glossary (
     term            TEXT         PRIMARY KEY,
@@ -353,34 +348,64 @@ CREATE TABLE glossary (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 하루 5분 학습 단원·개념 카드 (F-34, 심화)
+-- 챕터 (F-34): 1 주식 기초 / 2 경제 뉴스와 시장 심리 / 3 공시 읽기 / 4 업종 비교 / 5 심화 재무제표
+CREATE TABLE learn_chapters (
+    chapter_no      SMALLINT     PRIMARY KEY,
+    title           TEXT         NOT NULL,
+    required_for_completion BOOLEAN NOT NULL,         -- 수료 조건 포함 여부 (심화는 FALSE)
+    pass_ratio      NUMERIC(3, 2) NOT NULL DEFAULT 0.70 -- 챕터 실전 테스트 통과 기준
+);
+
+-- 레슨·개념 카드 (F-34): 하루 1개씩 열림
 CREATE TABLE learn_lessons (
     lesson_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    unit_no         SMALLINT     NOT NULL,            -- 단원 번호
-    seq             SMALLINT     NOT NULL,            -- 단원 안 순서
+    chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
+    seq             SMALLINT     NOT NULL,            -- 챕터 안 순서
     title           TEXT         NOT NULL,
-    cards           JSONB        NOT NULL,            -- 개념 카드 2~3장 [{"term": ..., "body": ...}]
-    terms           TEXT[],                           -- 연결 용어 (glossary.term), 내 종목 연결 카드에 사용
-    UNIQUE (unit_no, seq)
-);
-
--- 하루 5분 학습 퀴즈 문항 (F-34, 심화): 검수 완료 문항만 출제
-CREATE TABLE learn_questions (
-    question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
-    qtype           VARCHAR(10)  NOT NULL CHECK (qtype IN ('choice', 'ox', 'blank')),
-    prompt          TEXT         NOT NULL,
-    choices         JSONB,                            -- 객관식 보기
-    answer          TEXT         NOT NULL,
-    explanation     TEXT         NOT NULL,
+    cards           JSONB        NOT NULL,            -- 개념 카드 2~3장 [{"title": ..., "body": ..., "chart": ...}]
+    terms           TEXT[],                           -- 연결 용어 (glossary.term)
     drafted_by      VARCHAR(50)  NOT NULL,            -- team 또는 LLM 모델명
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
-    reviewed_at     TIMESTAMPTZ
+    reviewed_by     VARCHAR(30),
+    reviewed_at     TIMESTAMPTZ,
+    UNIQUE (chapter_no, seq)
 );
 
+-- 문항 (F-34 확인 퀴즈, F-35 실전 테스트, F-36 실데이터 문항, F-40 맞춤 문제): 검수 완료 문항만 출제
+CREATE TABLE learn_questions (
+    question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('quiz', 'test', 'custom')), -- 확인 퀴즈 / 실전 테스트 / 맞춤 문제
+    chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
+    lesson_id       BIGINT       REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE, -- 확인 퀴즈만
+    qtype           VARCHAR(30)  NOT NULL,            -- choice / ox / blank / fear_band / jump_cause / sector_move / distress_pick 등
+    prompt          TEXT         NOT NULL,
+    materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
+    choices         JSONB,                            -- 보기
+    answer          TEXT         NOT NULL,
+    explanation     TEXT         NOT NULL,
+    evidence        JSONB,                            -- 정답 근거 데이터 (공포지수 값·기준일, 공시 접수번호, 수익률 차이 등)
+    case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: fear:2024-08-09)
+    stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
+    generator       VARCHAR(50)  NOT NULL,            -- team / 생성 템플릿 이름 / LLM 모델명
+    rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
+    auto_check      JSONB,                            -- 자동 검사 결과 (정답 유일성, 보기 간 차이, 정답 노출)
+    reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
+    reviewed_by     VARCHAR(30),
+    reviewed_at     TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
+CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
+
+-- 수료 보상 지급 종목 목록 (F-39): 기준으로 정한 목록에서 사용자가 선택
+CREATE TABLE reward_stock_options (
+    stock_code      VARCHAR(12)  PRIMARY KEY,
+    selection_rule  TEXT         NOT NULL,            -- 예: 업종별 시가총액 1위 (기준일)
+    active          BOOLEAN      NOT NULL DEFAULT TRUE
+);
 
 -- =========================================================
--- 3. 사용자·세션
+-- 4. 사용자·세션
 -- =========================================================
 
 -- 로그인 사용자 (닉네임 + 비밀번호 해시, 이메일·실명 미수집)
@@ -391,13 +416,14 @@ CREATE TABLE users (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 보유 종목 (입력 시점별)
+-- 보유·관심 종목 (입력 시점별, F-02)
 CREATE TABLE user_portfolios (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     entered_on      DATE         NOT NULL,
     stock_code      VARCHAR(12)  NOT NULL,
-    quantity        NUMERIC(18, 4),
-    weight          NUMERIC(7, 4) NOT NULL,           -- 비중(%)
+    holding_type    VARCHAR(10)  NOT NULL CHECK (holding_type IN ('holding', 'watch')), -- 보유 / 관심
+    quantity        NUMERIC(18, 4),                   -- 관심 종목은 NULL
+    weight          NUMERIC(7, 4),                    -- 비중(%). 관심 종목만 있으면 평가 시 같은 비중 적용
     PRIMARY KEY (user_id, entered_on, stock_code)
 );
 
@@ -413,6 +439,18 @@ CREATE TABLE user_reports (
 );
 CREATE INDEX idx_user_reports_user ON user_reports (user_id, evaluated_at DESC);
 
+-- 포트폴리오 자가 평가와 비교 결과 (F-41, F-42): 서비스 평가(user_reports)와 1:1
+CREATE TABLE user_self_assessments (
+    report_id       BIGINT       PRIMARY KEY REFERENCES user_reports (report_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    answers         JSONB        NOT NULL,            -- 항목별 선택 단계·근거 한 줄
+    comparison      JSONB        NOT NULL,            -- 항목별 서비스 단계, 일치·차이, 복습 레슨
+    match_count     SMALLINT     NOT NULL,            -- 일치 항목 수 (5개 중)
+    threshold_version VARCHAR(20) NOT NULL,           -- 서비스 평가 단계 구간 기준 버전
+    submitted_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_user_self_assessments_user ON user_self_assessments (user_id, submitted_at DESC);
+
 -- 서버 세션 (체험 모드 데이터, 챗봇 대화 맥락, 로그인 상태)
 -- - 쿠키에는 무작위 토큰만 전달하고, DB에는 토큰의 해시를 저장
 CREATE TABLE sessions (
@@ -425,7 +463,7 @@ CREATE TABLE sessions (
 );
 CREATE INDEX idx_sessions_expires ON sessions (expires_at);  -- 만료 세션 정리용
 
--- 학습 기록 (F-34, 심화): 로그인 사용자만 저장
+-- 학습 보상 요약 (F-38, F-39): 로그인 사용자만 저장
 CREATE TABLE user_learning (
     user_id         BIGINT       PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
     xp              INTEGER      NOT NULL DEFAULT 0,  -- 경험치
@@ -433,10 +471,44 @@ CREATE TABLE user_learning (
     streak_days     INTEGER      NOT NULL DEFAULT 0,  -- 연속 학습일 (규칙 확정 전)
     last_learned_on DATE,
     badges          JSONB        NOT NULL DEFAULT '[]', -- [{"code": ..., "earned_on": ...}]
+    completed_on    DATE,                             -- 수료일 (1~4장 실전 테스트 모두 통과)
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항별 풀이·복습 일정 (F-34, 심화): 틀린 문제는 1·3·7일 뒤 다시 출제
+-- 레슨 완료 기록 (F-34): 하루 1개 열림 규칙 판단에 사용
+CREATE TABLE user_lesson_progress (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
+    completed_on    DATE         NOT NULL,
+    PRIMARY KEY (user_id, lesson_id)
+);
+
+-- 실전 테스트 응시 (F-35)
+CREATE TABLE user_tests (
+    test_id         BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
+    test_kind       VARCHAR(10)  NOT NULL CHECK (test_kind IN ('weekly', 'chapter')),
+    question_ids    BIGINT[]     NOT NULL,
+    answers         JSONB,                            -- 문항별 응답·정오
+    score           SMALLINT,                         -- 맞힌 문항 수
+    passed          BOOLEAN,
+    started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    submitted_at    TIMESTAMPTZ
+);
+CREATE INDEX idx_user_tests_user ON user_tests (user_id, chapter_no, submitted_at DESC);
+
+-- 수료 보상 모의 계좌 (F-39): 지급 종목 수익률만 표시, 추가 매매 없음
+CREATE TABLE user_mock_holdings (
+    user_id         BIGINT       PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
+    stock_code      VARCHAR(12)  NOT NULL REFERENCES reward_stock_options (stock_code),
+    granted_on      DATE         NOT NULL,
+    grant_amount    NUMERIC(14, 0) NOT NULL,          -- 가상 지급 금액 (원)
+    grant_price     NUMERIC(14, 2) NOT NULL,          -- 지급일 종가
+    shares          NUMERIC(18, 6) NOT NULL           -- 소수 단위 수량 = 지급 금액 / 지급일 종가
+);
+
+-- 문항별 풀이·복습 일정 (F-34, F-37): 틀린 문제는 1·3·7일 뒤 다시 출제
 CREATE TABLE user_question_reviews (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
@@ -458,17 +530,18 @@ CREATE TABLE llm_usage (
 
 
 -- =========================================================
--- 4. 벡터 (pgvector, 임베딩 1536차원)
+-- 5. 벡터 (pgvector, 임베딩 1536차원)
 -- =========================================================
 
--- 공시·보도자료 청크 (F-13)
+-- 학습 자료·공시·보도자료 청크 (F-13)
 CREATE TABLE public_docs (
     doc_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    source_type     VARCHAR(20)  NOT NULL CHECK (source_type IN ('disclosure', 'press')),
-    source_key      VARCHAR(60)  NOT NULL,            -- 공시 접수번호 또는 "<source>:<source_key>"
+    source_type     VARCHAR(20)  NOT NULL CHECK (source_type IN ('lesson', 'disclosure', 'press')),
+    source_key      VARCHAR(60)  NOT NULL,            -- 레슨 ID·용어, 공시 접수번호 또는 "<source>:<source_key>"
     chunk_index     INTEGER      NOT NULL,
     content         TEXT         NOT NULL,
     embedding       vector(1536) NOT NULL,
+    chapter_no      SMALLINT,                         -- 학습 자료의 챕터
     corp_code       CHAR(8),                          -- 보도자료는 종목 직접 언급 시에만
     published_at    DATE         NOT NULL,
     title           TEXT         NOT NULL,
@@ -479,7 +552,7 @@ CREATE TABLE public_docs (
     UNIQUE (source_type, source_key, chunk_index)
 );
 CREATE INDEX idx_public_docs_embedding ON public_docs USING hnsw (embedding vector_cosine_ops);
-CREATE INDEX idx_public_docs_filter ON public_docs (source_type, corp_code, published_at);
+CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, corp_code, published_at);
 
 -- 내 평가 리포트 청크 (F-13, F-17): user_id 필터 강제
 CREATE TABLE user_docs (
