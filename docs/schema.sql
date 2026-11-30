@@ -209,61 +209,23 @@ CREATE TABLE corp_master (
     market          VARCHAR(10),
     sector_code     VARCHAR(10),
     sector_name     TEXT,
-    is_financial    BOOLEAN      NOT NULL DEFAULT FALSE, -- 금융업·SPAC·리츠 등 재무 위험 평가 제외
+    is_financial    BOOLEAN      NOT NULL DEFAULT FALSE, -- 금융업·SPAC·리츠 등 (심화 문항 사례·대장주 재무비율 비교에서 제외)
     listed_on       DATE,
     delisted_on     DATE,
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 재무 위험 라벨: 기준일 t 이후 창(12·15개월) 안의 부실 이벤트
+-- 심화 문항 라벨 (F-36 "다음 해 관리종목 지정 기업 고르기"): 기준일 t 이후 창(12·15개월) 안의 재무 사유 부실 이벤트
 CREATE TABLE mart_labels (
     corp_code       CHAR(8)      NOT NULL REFERENCES corp_master (corp_code),
     base_date       DATE         NOT NULL,            -- 매년 4월 1일
     window_months   SMALLINT     NOT NULL,            -- 12 / 15
-    label           SMALLINT,                         -- 1 양성 / 0 음성 / NULL 학습 제외
+    label           SMALLINT,                         -- 1 양성 / 0 음성 / NULL 문항 사례에서 제외
     event_type      VARCHAR(30),                      -- 재무 관리종목 / 재무 상장폐지 / 감사의견 비적정
     event_date      DATE,
     exclude_reason  TEXT,                             -- 이미 관리종목, 금융업, 비재무 폐지 등
     label_version   VARCHAR(20)  NOT NULL,
     PRIMARY KEY (corp_code, base_date, window_months, label_version)
-);
-
--- 재무 위험 모델 변수 (변수 확정 전이라 JSONB로 보관)
-CREATE TABLE mart_features (
-    corp_code       CHAR(8)      NOT NULL REFERENCES corp_master (corp_code),
-    base_date       DATE         NOT NULL,
-    feature_version VARCHAR(20)  NOT NULL,
-    features        JSONB        NOT NULL,
-    PRIMARY KEY (corp_code, base_date, feature_version)
-);
-
--- 재무 위험 등급 (F-04, F-05)
-CREATE TABLE mart_fin_risk (
-    corp_code       CHAR(8)      NOT NULL REFERENCES corp_master (corp_code),
-    base_date       DATE         NOT NULL,
-    model_version   VARCHAR(20)  NOT NULL,
-    raw_prob        REAL,
-    calibrated_prob REAL,
-    grade           VARCHAR(20)  NOT NULL,            -- 양호 / 관찰 / 주의 / 경고 / 경고(확정 사유) / 평가 제외 / 데이터 부족
-    override_reason TEXT,                             -- 규칙 덮어쓰기 사유
-    top_factors     JSONB,                            -- SHAP 상위 요인
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (corp_code, base_date, model_version)
-);
-
--- 주가 변동 위험 지표·등급 (F-28), 최근 6개월 기준
-CREATE TABLE mart_market_risk (
-    stock_code        VARCHAR(12)  NOT NULL,
-    base_date         DATE         NOT NULL,          -- 주간 결산 기준일
-    vol_120           NUMERIC(8, 5),                  -- 120거래일 일별 수익률 표준편차
-    downside_vol      NUMERIC(8, 5),
-    mdd               NUMERIC(8, 5),
-    beta              NUMERIC(8, 4),
-    avg_trading_value BIGINT,
-    market_action     VARCHAR(20),
-    grade             VARCHAR(10)  NOT NULL,          -- 매우 낮음 ~ 매우 높음
-    threshold_version VARCHAR(20)  NOT NULL,
-    PRIMARY KEY (stock_code, base_date)
 );
 
 -- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
@@ -426,40 +388,13 @@ CREATE TABLE users (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 보유·관심 종목 (입력 시점별, F-02)
-CREATE TABLE user_portfolios (
+-- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 맞춤 문제(F-40)와 업종 대장주 비교(F-33) 대상
+CREATE TABLE user_watchlist (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    entered_on      DATE         NOT NULL,
     stock_code      VARCHAR(12)  NOT NULL,
-    holding_type    VARCHAR(10)  NOT NULL CHECK (holding_type IN ('holding', 'watch')), -- 보유 / 관심
-    quantity        NUMERIC(18, 4),                   -- 관심 종목은 NULL
-    weight          NUMERIC(7, 4),                    -- 비중(%). 관심 종목만 있으면 평가 시 같은 비중 적용
-    PRIMARY KEY (user_id, entered_on, stock_code)
+    added_on        DATE         NOT NULL,
+    PRIMARY KEY (user_id, stock_code)
 );
-
--- 종합평가 리포트 (F-11, F-12)
-CREATE TABLE user_reports (
-    report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    evaluated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    base_date       DATE         NOT NULL,            -- 평가에 쓴 데이터 기준일
-    metrics         JSONB        NOT NULL,            -- 포트폴리오 지표
-    body            TEXT         NOT NULL,            -- LLM 생성 문장
-    verification    JSONB                             -- 수치 일치·금칙어 검사 결과
-);
-CREATE INDEX idx_user_reports_user ON user_reports (user_id, evaluated_at DESC);
-
--- 포트폴리오 자가 평가와 비교 결과 (F-41, F-42): 서비스 평가(user_reports)와 1:1
-CREATE TABLE user_self_assessments (
-    report_id       BIGINT       PRIMARY KEY REFERENCES user_reports (report_id) ON DELETE CASCADE,
-    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    answers         JSONB        NOT NULL,            -- 항목별 선택 단계·근거 한 줄
-    comparison      JSONB        NOT NULL,            -- 항목별 서비스 단계, 일치·차이, 복습 레슨
-    match_count     SMALLINT     NOT NULL,            -- 일치 항목 수 (5개 중)
-    threshold_version VARCHAR(20) NOT NULL,           -- 서비스 평가 단계 구간 기준 버전
-    submitted_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_user_self_assessments_user ON user_self_assessments (user_id, submitted_at DESC);
 
 -- 서버 세션 (체험 모드 데이터, 챗봇 대화 맥락, 로그인 상태)
 -- - 쿠키에는 무작위 토큰만 전달하고, DB에는 토큰의 해시를 저장
@@ -572,19 +507,3 @@ CREATE TABLE public_docs (
 );
 CREATE INDEX idx_public_docs_embedding ON public_docs USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, corp_code, published_at);
-
--- 내 평가 리포트 청크 (F-13, F-17): user_id 필터 강제
-CREATE TABLE user_docs (
-    doc_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    report_id       BIGINT       NOT NULL REFERENCES user_reports (report_id) ON DELETE CASCADE,
-    chunk_index     INTEGER      NOT NULL,
-    content         TEXT         NOT NULL,
-    embedding       vector(1536) NOT NULL,
-    generated_by    VARCHAR(50)  NOT NULL,            -- 리포트를 생성한 LLM
-    base_date       DATE         NOT NULL,
-    embed_model     VARCHAR(50)  NOT NULL,
-    UNIQUE (report_id, chunk_index)
-);
-CREATE INDEX idx_user_docs_user ON user_docs (user_id);
-CREATE INDEX idx_user_docs_embedding ON user_docs USING hnsw (embedding vector_cosine_ops);
