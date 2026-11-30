@@ -7,8 +7,8 @@
 
 | 원칙 | 내용 |
 |---|---|
-| 사전 처리 | 외부 데이터 수집, 재무 위험 모델 추론, 주가 변동 위험 계산, 공시 LLM 분류·요약, 뉴스 감성 분류·공포지수 계산, 업종 대장주 선정, 급변일 탐지, 실전 문항 생성, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
-| 사람 검수 | 레슨과 실전 문항은 검수 완료 표시가 있는 것만 출제 |
+| 사전 처리 | 외부 데이터 수집, 재무 위험 모델 추론, 주가 변동 위험 계산, 공시 LLM 분류·요약, 뉴스 감성 분류·공포지수 계산, 업종 대장주 선정, 급변일 탐지, 실데이터 문항 생성, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
+| 사람 검수 | 단어 카드·단어 문제와 실데이터 문항은 검수 완료 표시가 있는 것만 출제 |
 | 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 종합평가 리포트 생성과 챗봇 답변으로 한정 |
 | 계층 독립성 | 수집·처리·서비스 계층을 독립 실행. 수집이 실패해도 서비스는 마지막으로 적재된 데이터로 동작 |
 | 재실행 안전성 | 파이프라인 각 단계는 upsert로 적재해 재실행 시 중복 적재 없음 (`pipeline/run_all.py`) |
@@ -33,8 +33,8 @@ flowchart LR
         P1[collect<br/>수집]
         P2[process<br/>정제·계정 매핑·mart 생성<br/>주가 변동 위험 지표·공포지수<br/>업종 대장주·급변일]
         P3[ml/src<br/>재무 위험 추론·확률 보정·SHAP]
-        P4[llm<br/>공시 분류·요약·뉴스 감성 분류<br/>레슨·문항 초안·임베딩]
-        P5[process<br/>실전 문항 생성<br/>정답 산출·자동 검사]
+        P4[llm<br/>공시 분류·요약·뉴스 감성 분류<br/>단어 카드·문항 초안·임베딩]
+        P5[process<br/>심화학습 문항 생성<br/>정답 산출·자동 검사]
     end
 
     subgraph STORE[저장소]
@@ -44,7 +44,7 @@ flowchart LR
 
     subgraph SVC[서비스]
         B1[Backend API<br/>FastAPI]
-        F1[Frontend<br/>학습·테스트·평가 비교·플로팅 챗봇]
+        F1[Frontend<br/>학습·단어장·심화학습·평가 비교·플로팅 챗봇]
     end
 
     LLM[LLM API<br/>OpenAI · Gemini]
@@ -80,12 +80,12 @@ flowchart LR
 |---|---|---|---|---|
 | 수집 | `pipeline/collect/` | 외부 API 호출, 크롤링, 원본 적재 | 외부 데이터 | `raw_*` 테이블 |
 | 정제·지표 | `pipeline/process/` | 계정과목 표준화, 업종 평균, 기업-시점별 변수 생성, 주가 변동 위험 지표·등급 계산, 공포지수 계산, 업종 대장주 선정, 급변일 탐지 | `raw_*`, `mart_news_sentiment`, `mart_disclosure_labels` | `mart_features`, `mart_market_risk`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
-| 실전 문항 생성 | `pipeline/process/` | 문항 유형별 템플릿으로 후보·정답·오답 보기 생성, 자동 검사(정답 유일성, 보기 간 차이, 정답 노출 여부) | mart 테이블 | `learn_questions` (검수 대기 상태) |
+| 실데이터 문항 생성 (심화학습) | `pipeline/process/` | 문항 유형별 템플릿으로 후보·정답·오답 보기 생성, 자동 검사(정답 유일성, 보기 간 차이, 정답 노출 여부) | mart 테이블 | `learn_questions` (검수 대기 상태) |
 | 재무 위험 모델 | `ml/src/` | 연 1회 학습, 주 1회 추론, 확률 보정, 등급 변환, 규칙 덮어쓰기, SHAP 요인 추출 | `mart_features`, 시장조치 | `mart_fin_risk`, `ml/models/` |
-| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약·공시 분위기, 뉴스 감성 분류, 레슨·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons` | `mart_disclosure_labels`, `mart_news_sentiment`, `public_docs` |
+| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약·공시 분위기, 뉴스 감성 분류, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary` | `mart_disclosure_labels`, `mart_news_sentiment`, `public_docs` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
-| Backend API | `backend/` | 레슨 열림·출제·채점, 실전 테스트, 오답 복습 일정, 진도·보상·수료·모의 계좌, 종목 입력, 맞춤 문제, 포트폴리오 지표 계산, 종합평가 리포트 생성·검증, 자가 평가 비교, RAG 챗봇, 세션·계정 관리 | DB, VectorDB, LLM API | JSON 응답 |
-| Frontend | `frontend/` | 홈(오늘의 레슨, 진도, 공포지수), 레슨, 실전 테스트, 수료·모의 계좌, 종목 입력, 업종 대장주 비교, 자가 평가·종합평가 비교, 플로팅 챗봇, 로그인 | Backend API | 화면 |
+| Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 심화학습 출제·채점, 진도·보상·수료·모의 계좌, 종목 입력, 맞춤 문제, 포트폴리오 지표 계산, 종합평가 리포트 생성·검증, 자가 평가 비교, RAG 챗봇, 세션·계정 관리 | DB, VectorDB, LLM API | JSON 응답 |
+| Frontend | `frontend/` | 홈(오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수, 진도, 공포지수), 레슨(단어 카드·단어 테스트), 단어장, 심화학습, 수료·모의 계좌, 종목 입력, 업종 대장주 비교, 자가 평가·종합평가 비교, 플로팅 챗봇, 로그인 | Backend API | 화면 |
 | 공통 | `shared/` | 공통 스키마, 설정, 용어 사전, 등급·공포지수·문항 기준값, 상장 규정 기준값 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
 
@@ -108,13 +108,13 @@ flowchart LR
 | 11 | `fear_index` | 주 (토요일 결산) | 시장 순부정 비율의 과거 분포 백분위 점수, 종목별 주간 뉴스 분위기, 종목별 최근 4주 공시 분위기 → `mart_fear_index` |
 | 12 | `sector_leaders` | 주 (토요일 결산) | 업종별 시가총액 상위 종목과 1·6개월 수익률 → `mart_sector_leaders` |
 | 13 | `price_jumps` | 주 | 일 수익률 절댓값이 120거래일 변동성의 3배 이상인 급변일 탐지, 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 → `mart_price_jumps` |
-| 14 | `build_questions` | 주 | 문항 유형별 후보·정답·오답 보기 생성, 자동 검사, 검수 대기 상태로 `learn_questions` 적재. 수료 사용자 보유·관심 종목 맞춤 문항 후보 생성 |
-| 15 | `embed_documents` | 일 | 학습 자료(검수 완료 레슨·용어 사전), 위험 유형 공시, 보도자료 청크 임베딩 → `public_docs` |
+| 14 | `build_questions` | 주 | 심화학습 문항 유형별 후보·정답·오답 보기 생성, 자동 검사, 검수 대기 상태로 `learn_questions` 적재. 수료 사용자 보유·관심 종목 맞춤 문항 후보 생성 |
+| 15 | `embed_documents` | 일 | 학습 자료(검수 완료 단어 카드·용어 사전), 위험 유형 공시, 보도자료 청크 임베딩 → `public_docs` |
 
 - 모든 변수는 공시일 기준으로 정렬해 t 시점 이전 정보만 사용 (라벨 누수 방지)
 - 수집 단계별 실패 로그를 남기고, 실패한 단계 이후의 mart는 직전 값 유지
 
-### 4-2. 하루 학습과 실전 테스트
+### 4-2. 오늘의 레슨·단어 테스트와 추가 학습
 
 ```mermaid
 sequenceDiagram
@@ -125,22 +125,20 @@ sequenceDiagram
 
     U->>F: 홈 진입
     F->>B: 진도 조회 (세션 또는 user_id)
-    B->>DB: user_lesson_progress, user_question_reviews, user_learning 조회
-    B-->>F: 오늘의 레슨(하루 1개 열림 규칙 적용), 복습 문항, 연속 학습일
-    U->>F: 레슨 학습 → 확인 퀴즈 응답
-    F->>B: 응답 제출
-    B->>B: 채점, 경험치·연속 학습일 계산, 오답은 1·3·7일 복습 예약
-    B->>DB: user_lesson_progress, user_question_reviews, user_learning 저장 (로그인 사용자)
-    opt 주간 또는 챕터 끝
-        U->>F: 실전 테스트 시작
-        F->>B: 테스트 요청
-        B->>DB: 검수 완료 learn_questions에서 범위·유형별 10문항 추출<br/>(같은 사례 재출제 간격 적용)
-        B-->>F: 문항 (차트·키워드·공시 제목 등 제시 자료)
-        U->>F: 응답 제출
-        B->>B: 채점, 70% 이상이면 다음 챕터 열림
-        B->>DB: user_tests 저장, 1~4장 모두 통과 시 수료 처리
-        B-->>F: 결과, 문항별 정답 근거·해설·관련 레슨
-    end
+    B->>DB: user_lesson_progress, user_words, user_learning 조회
+    B-->>F: 오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수, 연속 학습일
+    U->>F: 레슨 시작
+    F->>B: 레슨 요청 (오늘의 레슨 또는 추가 학습)
+    B->>B: 추가 학습이면 오늘의 레슨 완료 여부와 오늘 추가 학습 횟수(4회 미만) 확인
+    B->>DB: 레슨 단어 5개 카드 조회, user_words에 '테스트 전'으로 추가
+    B->>DB: 테스트 5문제 구성: ① 어제까지 틀린 단어(틀린 날 오래된 순)<br/>② 아직 테스트하지 않은 단어(배운 순)<br/>단어마다 앞에서 내지 않은 검수 완료 문제 우선
+    B->>DB: user_lesson_progress 시작 기록 (출제 5문제 고정)
+    B-->>F: 단어 카드 5장, 테스트 5문제 (정답 제외)
+    U->>F: 응답 제출
+    B->>B: 채점, 맞힌 단어는 '맞힘', 틀린 단어는 '다시 나올 예정'(다음 날부터 출제)<br/>경험치·연속 학습일 계산
+    B->>B: 챕터 레슨을 모두 완료하면 다음 챕터와 심화학습 유형 열림, 1~4장 모두 완료하면 수료 처리
+    B->>DB: user_lesson_progress, user_words, user_learning 저장 (로그인 사용자)
+    B-->>F: 결과, 문항별 정답·해설, 다시 나올 단어, 남은 추가 학습 횟수
 ```
 
 - 체험 모드는 같은 흐름을 세션 메모리로 처리하고 DB에 저장하지 않음
@@ -174,7 +172,7 @@ sequenceDiagram
     end
 ```
 
-- LLM 호출이 실패해도 지표·비교 결과는 정상 표시하고 리포트 영역에만 재시도 안내 (T-17)
+- LLM 호출이 실패해도 지표·비교 결과는 정상 표시하고 리포트 영역에만 재시도 안내 (T-24)
 
 ### 4-4. RAG 챗봇 질의
 
@@ -210,11 +208,11 @@ sequenceDiagram
 |---|---|---|
 | raw | PostgreSQL | `raw_financials`, `raw_disclosures`, `raw_prices`, `raw_delisting`, `raw_press_releases`, `raw_news`. 모두 `source`, `collected_at` 컬럼과 UNIQUE 키 |
 | mart | PostgreSQL | `mart_features`, `mart_fin_risk`, `mart_market_risk`, `mart_disclosure_labels`, `mart_news_sentiment`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
-| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`(개념 카드), `learn_questions`(문항·정답·해설·정답 근거·검수 여부), `reward_stock_options`, `glossary`(용어 사전) |
-| 사용자 | PostgreSQL | `users`, `user_portfolios`(보유·관심 구분), `user_lesson_progress`, `user_question_reviews`, `user_tests`, `user_learning`, `user_mock_holdings`, `user_reports`, `user_self_assessments`. 로그인 사용자만 |
+| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·심화학습 문항·맞춤 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options` |
+| 사용자 | PostgreSQL | `users`, `user_portfolios`(보유·관심 구분), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_deep_attempts`(심화학습 풀이), `user_learning`, `user_mock_holdings`, `user_reports`, `user_self_assessments`. 로그인 사용자만 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter`, `corp_code`, `published_at`, `title`, `url` |
 | 개인 문서 | pgvector `user_docs` | 로그인 사용자 리포트 청크. 메타데이터 `user_id`, `generated_by` 필수 |
-| 체험 모드 | 서버 세션 | 체험 레슨 기록, 챗봇 대화. 세션 종료·만료 시 삭제 |
+| 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개, 챗봇 대화. 세션 종료·만료 시 삭제 |
 | 모델 | `ml/models/` (git 미포함) | 학습된 재무 위험 모델, 보정기. 버전은 `mart_fin_risk`에 기록 |
 
 - 상세 컬럼 정의는 `docs/schema.sql`에서 관리
@@ -225,9 +223,9 @@ sequenceDiagram
 |---|---|
 | 계정 | 닉네임 + 비밀번호 해시. 이메일·실명·전화번호 미수집 |
 | 세션 | `SESSION_SECRET_KEY`로 서명한 서버 세션 |
-| 데이터 격리 | `user_docs`·사용자 테이블 조회 시 세션의 `user_id`를 서버에서 필터로 강제. 클라이언트가 보낸 `user_id`는 사용하지 않음 (T-24) |
+| 데이터 격리 | `user_docs`·사용자 테이블 조회 시 세션의 `user_id`를 서버에서 필터로 강제. 클라이언트가 보낸 `user_id`는 사용하지 않음 (T-31) |
 | 외부 LLM 전송 범위 | 비중(%), 지표 JSON, 종목 위험 요인만. 수량·금액·닉네임·자가 평가 근거 미전송 |
-| 데이터 삭제 | 로그인 사용자 요청 시 DB 행과 `user_docs` 벡터를 함께 삭제 (T-25) |
+| 데이터 삭제 | 로그인 사용자 요청 시 DB 행과 `user_docs` 벡터를 함께 삭제 (T-32) |
 | 비밀 값 | API 키·DB 계정은 `.env`에만 보관하고 커밋하지 않음 (`.env.example` 참고) |
 | 투자 권유 차단 | 리포트 금칙어 필터, 챗봇 매매 권유 질문 거절, 매매 판단 유도 문항 금지, 화면 면책 문구 |
 | 채점 무결성 | 정답·해설은 응답 제출 후에만 내려보내고, 채점은 서버에서 수행 |
@@ -274,6 +272,6 @@ flowchart TB
 | 뉴스 감성 분류 방식 | 미정 (LLM 또는 금융 특화 한국어 분류 모델, 표본 비교 후 선정) | 공포지수 품질, 비용, pipeline 컨테이너 크기 |
 | 빅카인즈 주간 다운로드 운영 | 담당자·요일 미정 | 공포지수, 2장 문항 갱신 |
 | 빅카인즈 키워드·제목의 문항 제시 | 이용 조건 확인 필요 | 2장 문항 제시 자료 |
-| 문항 검수 운영 | 검수 담당과 주간 검수 분량 미정 | 실전 테스트 문항 수 |
+| 문항 검수 운영 | 검수 담당과 주간 검수 분량 미정 | 단어별 문제 수, 심화학습 유형별 출제 가능 문항 수 |
 | 네이버 뉴스 검색 활용 범위 | 이용약관상 저장·가공 금지라 backend가 조회 시 제목·링크만 표시 | 최근 기사 링크 표시 |
 | EC2 사양 | 6주차 제공 | 배치 실행 시간, 동시 접속 |

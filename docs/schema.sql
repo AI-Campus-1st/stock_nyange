@@ -278,7 +278,7 @@ CREATE TABLE mart_news_sentiment (
     PRIMARY KEY (news_id, classifier_version)
 );
 
--- 공포지수 (F-31), 매주 토요일 결산. 2장 실전 문항 정답 근거
+-- 공포지수 (F-31), 매주 토요일 결산. 2장 심화학습 문항 정답 근거
 -- - 시장 단위는 target_code = 'MARKET', 종목 단위는 종목코드
 CREATE TABLE mart_fear_index (
     scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
@@ -299,7 +299,7 @@ CREATE TABLE mart_fear_index (
     PRIMARY KEY (scope, target_code, base_date)
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 4장 실전 문항 정답 근거
+-- 업종 대장주 비교 (F-33), 매주 토요일 결산. 4장 심화학습 문항 정답 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
     sector_code     VARCHAR(20)  NOT NULL,            -- 기업기본정보 업종 (분류 수준 확정 전)
@@ -311,7 +311,7 @@ CREATE TABLE mart_sector_leaders (
     PRIMARY KEY (base_date, sector_code, rank)
 );
 
--- 공시 위험 유형 분류·요약 (F-06). 3장 실전 문항 정답 근거
+-- 공시 위험 유형 분류·요약 (F-06). 3장 심화학습 문항 정답 근거
 CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
@@ -341,10 +341,11 @@ CREATE TABLE mart_price_jumps (
 -- 3. 학습 콘텐츠
 -- =========================================================
 
--- 용어 사전 (F-27)
+-- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
 CREATE TABLE glossary (
     term            TEXT         PRIMARY KEY,
-    explanation     TEXT         NOT NULL,
+    explanation     TEXT         NOT NULL,            -- 쉬운 풀이
+    card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
@@ -352,18 +353,16 @@ CREATE TABLE glossary (
 CREATE TABLE learn_chapters (
     chapter_no      SMALLINT     PRIMARY KEY,
     title           TEXT         NOT NULL,
-    required_for_completion BOOLEAN NOT NULL,         -- 수료 조건 포함 여부 (심화는 FALSE)
-    pass_ratio      NUMERIC(3, 2) NOT NULL DEFAULT 0.70 -- 챕터 실전 테스트 통과 기준
+    required_for_completion BOOLEAN NOT NULL          -- 수료 조건 포함 여부 (심화는 FALSE)
 );
 
--- 레슨·개념 카드 (F-34): 하루 1개씩 열림
+-- 레슨 (F-34): 레슨 1개 = 단어 5개. 하루 오늘의 레슨 1개 + 추가 학습 최대 4회(1회 = 다음 레슨 1개)
+-- - 챕터의 레슨을 모두 완료하면 다음 챕터와 그 챕터의 심화학습 문항 유형이 열림
 CREATE TABLE learn_lessons (
     lesson_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     seq             SMALLINT     NOT NULL,            -- 챕터 안 순서
     title           TEXT         NOT NULL,
-    cards           JSONB        NOT NULL,            -- 개념 카드 2~3장 [{"title": ..., "body": ..., "chart": ...}]
-    terms           TEXT[],                           -- 연결 용어 (glossary.term)
     drafted_by      VARCHAR(50)  NOT NULL,            -- team 또는 LLM 모델명
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
@@ -371,13 +370,23 @@ CREATE TABLE learn_lessons (
     UNIQUE (chapter_no, seq)
 );
 
--- 문항 (F-34 확인 퀴즈, F-35 실전 테스트, F-36 실데이터 문항, F-40 맞춤 문제): 검수 완료 문항만 출제
+-- 레슨의 단어 5개 (F-34): 카드 표시 순서
+CREATE TABLE learn_lesson_words (
+    lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
+    word_no         SMALLINT     NOT NULL CHECK (word_no BETWEEN 1 AND 5),
+    term            TEXT         NOT NULL UNIQUE REFERENCES glossary (term), -- 한 단어는 한 레슨에서만 배움
+    PRIMARY KEY (lesson_id, word_no)
+);
+
+-- 문항 (F-34 단어 문제, F-36·F-44 심화학습 문항, F-40 맞춤 문제): 검수 완료 문항만 출제
+-- - 단어 문제: 단어마다 2개 이상 작성, 같은 단어가 다시 나오면 앞에서 내지 않은 문제를 먼저 출제
+-- - 심화학습 문항: 파이프라인 자동 생성 + 사람 검수, 챕터 완료 후 유형별로 열림
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('quiz', 'test', 'custom')), -- 확인 퀴즈 / 실전 테스트 / 맞춤 문제
+    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'deep', 'custom')), -- 단어 문제 / 심화학습 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
-    lesson_id       BIGINT       REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE, -- 확인 퀴즈만
-    qtype           VARCHAR(30)  NOT NULL,            -- choice / ox / blank / fear_band / jump_cause / sector_move / distress_pick 등
+    term            TEXT         REFERENCES glossary (term), -- 단어 문제의 연결 단어 (purpose = 'word'만)
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / example / ox / blank, 심화: fear_band / jump_cause / sector_move / distress_pick 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
@@ -395,6 +404,7 @@ CREATE TABLE learn_questions (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
+CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
 CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
 
 -- 수료 보상 지급 종목 목록 (F-39): 기준으로 정한 목록에서 사용자가 선택
@@ -471,32 +481,24 @@ CREATE TABLE user_learning (
     streak_days     INTEGER      NOT NULL DEFAULT 0,  -- 연속 학습일 (규칙 확정 전)
     last_learned_on DATE,
     badges          JSONB        NOT NULL DEFAULT '[]', -- [{"code": ..., "earned_on": ...}]
-    completed_on    DATE,                             -- 수료일 (1~4장 실전 테스트 모두 통과)
+    completed_on    DATE,                             -- 수료일 (1~4장 레슨 모두 완료)
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 레슨 완료 기록 (F-34): 하루 1개 열림 규칙 판단에 사용
+-- 레슨 진행·완료 기록 (F-34): 오늘의 레슨·추가 학습 횟수 판단에 사용
+-- - 시작할 때 테스트 5문제를 정해 고정 (user_words의 출제 순서 규칙 적용)
+-- - 오늘 추가 학습 횟수 = learned_on이 오늘이고 session_kind = 'extra'인 행 수 (최대 4)
+-- - 다시 보기는 기록하지 않음
 CREATE TABLE user_lesson_progress (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
-    completed_on    DATE         NOT NULL,
+    session_kind    VARCHAR(10)  NOT NULL CHECK (session_kind IN ('today', 'extra')), -- 오늘의 레슨 / 추가 학습
+    learned_on      DATE         NOT NULL,            -- 시작일 (한국 시간 자정 기준)
+    question_ids    BIGINT[]     NOT NULL CHECK (cardinality(question_ids) <= 5), -- 출제한 테스트 문항 (다시 나온 단어 포함, 고정 5문제)
+    completed_at    TIMESTAMPTZ,                      -- 진행 중이면 NULL
     PRIMARY KEY (user_id, lesson_id)
 );
-
--- 실전 테스트 응시 (F-35)
-CREATE TABLE user_tests (
-    test_id         BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
-    test_kind       VARCHAR(10)  NOT NULL CHECK (test_kind IN ('weekly', 'chapter')),
-    question_ids    BIGINT[]     NOT NULL,
-    answers         JSONB,                            -- 문항별 응답·정오
-    score           SMALLINT,                         -- 맞힌 문항 수
-    passed          BOOLEAN,
-    started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    submitted_at    TIMESTAMPTZ
-);
-CREATE INDEX idx_user_tests_user ON user_tests (user_id, chapter_no, submitted_at DESC);
+CREATE INDEX idx_user_lesson_progress_day ON user_lesson_progress (user_id, learned_on);
 
 -- 수료 보상 모의 계좌 (F-39): 지급 종목 수익률만 표시, 추가 매매 없음
 CREATE TABLE user_mock_holdings (
@@ -508,17 +510,34 @@ CREATE TABLE user_mock_holdings (
     shares          NUMERIC(18, 6) NOT NULL           -- 소수 단위 수량 = 지급 금액 / 지급일 종가
 );
 
--- 문항별 풀이·복습 일정 (F-34, F-37): 틀린 문제는 1·3·7일 뒤 다시 출제
-CREATE TABLE user_question_reviews (
+-- 단어별 학습 상태 (F-37, F-43 단어장): 단어 카드를 본 모든 단어
+-- - 테스트 5문제 출제 순서: ① status = 'retry'이고 last_wrong_on < 오늘 (last_wrong_on 오래된 순)
+--   ② status = 'untested' (learned_on, 레슨 순서, word_no 순)
+-- - 오늘 틀린 단어는 다음 날부터 출제, 맞히면 status = 'correct'로 바뀌고 더 출제하지 않음
+CREATE TABLE user_words (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    term            TEXT         NOT NULL REFERENCES glossary (term),
+    learned_on      DATE         NOT NULL,            -- 단어 카드를 본 날
+    status          VARCHAR(10)  NOT NULL DEFAULT 'untested' CHECK (status IN ('untested', 'retry', 'correct')), -- 테스트 전 / 다시 나올 예정 / 맞힘
+    correct_count   SMALLINT     NOT NULL DEFAULT 0,
+    wrong_count     SMALLINT     NOT NULL DEFAULT 0,
+    last_answered_on DATE,
+    last_wrong_on   DATE,
+    asked_question_ids BIGINT[]  NOT NULL DEFAULT '{}', -- 이미 낸 문제 (다시 나올 때 다른 문제 우선)
+    PRIMARY KEY (user_id, term)
+);
+CREATE INDEX idx_user_words_queue ON user_words (user_id, status, last_wrong_on);
+
+-- 심화학습 풀이 기록 (F-44, F-40): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
+CREATE TABLE user_deep_attempts (
+    attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
-    last_answered_on DATE        NOT NULL,
-    last_correct    BOOLEAN      NOT NULL,
-    review_step     SMALLINT     NOT NULL DEFAULT 0,  -- 0: 복습 없음, 1·2·3: 1·3·7일 단계
-    next_review_on  DATE,
-    PRIMARY KEY (user_id, question_id)
+    answer          TEXT         NOT NULL,
+    correct         BOOLEAN      NOT NULL,
+    answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_user_question_reviews_due ON user_question_reviews (user_id, next_review_on);
+CREATE INDEX idx_user_deep_attempts_user ON user_deep_attempts (user_id, answered_at DESC);
 
 -- 사용자별 일일 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)
 CREATE TABLE llm_usage (
