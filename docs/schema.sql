@@ -173,21 +173,27 @@ CREATE TABLE raw_press_releases (
     PRIMARY KEY (source, source_key)
 );
 
--- 뉴스 제목·요약 (F-31): 네이버 뉴스 검색 API(최근), 빅카인즈(과거 분포용). 본문 미수집
+-- 빅카인즈 뉴스 (F-31): 과거 3년치 + 매주 1주치 엑셀 다운로드 파일 적재
+-- - 본문은 빅카인즈가 제공하는 첫 200자만 보관. 기고자(기자 이름)는 적재하지 않음
+-- - 네이버 뉴스 검색 결과는 이용약관상 저장하지 않으므로 이 테이블에 넣지 않음
 CREATE TABLE raw_news (
-    source          VARCHAR(20)  NOT NULL,            -- naver / bigkinds
-    url_hash        CHAR(64)     NOT NULL,            -- 원문 링크의 SHA-256 (중복 방지)
-    scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
-    query           TEXT         NOT NULL,            -- 검색어 (시장: 코스피·코스닥·증시 등, 종목: 종목명)
-    stock_code      VARCHAR(12),                      -- 종목 뉴스만
+    news_id         VARCHAR(40)  PRIMARY KEY,         -- 빅카인즈 뉴스 식별자 (문자열로 읽음)
+    news_date       DATE         NOT NULL,            -- 일자
+    press           TEXT         NOT NULL,            -- 언론사
     title           TEXT         NOT NULL,
-    description     TEXT,                             -- 검색 결과 요약문
-    url             TEXT         NOT NULL,
-    published_at    TIMESTAMPTZ  NOT NULL,
-    collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (source, url_hash, scope, query)
+    body_head       TEXT,                             -- 본문 첫 200자
+    categories      TEXT[],                           -- 통합 분류1 ~ 3
+    orgs            TEXT[],                           -- 기관 (쉼표 구분 → 배열), 종목 연결에 사용
+    keywords        TEXT[],                           -- 키워드
+    url             TEXT,
+    excluded        VARCHAR(20),                      -- 분석제외 여부 (중복 / 예외 / 중복, 예외 / NULL)
+    query           TEXT         NOT NULL,            -- 다운로드 검색어 (예: 코스피)
+    source_file     TEXT         NOT NULL,            -- 원본 파일명 (NewsResult_YYYYMMDD-YYYYMMDD.xlsx)
+    source          VARCHAR(20)  NOT NULL DEFAULT 'bigkinds',
+    collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_raw_news_stock_date ON raw_news (stock_code, published_at);
+CREATE INDEX idx_raw_news_date ON raw_news (news_date);
+CREATE INDEX idx_raw_news_orgs ON raw_news USING gin (orgs);
 
 -- 증권사 투자의견·목표주가 (F-32, 선택): 수치만 저장, 리포트 본문 미수집
 CREATE TABLE raw_analyst (
@@ -285,14 +291,14 @@ CREATE TABLE mart_market_volatility (
 
 -- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
 CREATE TABLE mart_news_sentiment (
-    source          VARCHAR(20)  NOT NULL,
-    url_hash        CHAR(64)     NOT NULL,
+    news_id         VARCHAR(40)  NOT NULL REFERENCES raw_news (news_id),
     sentiment       VARCHAR(10)  NOT NULL CHECK (sentiment IN ('positive', 'neutral', 'negative')),
-    classifier      VARCHAR(50)  NOT NULL,            -- LLM 모델명 또는 분류 모델명
-    classifier_version VARCHAR(20) NOT NULL,          -- 프롬프트·모델 버전
-    is_duplicate    BOOLEAN      NOT NULL DEFAULT FALSE, -- 같은 사건의 중복 기사
+    stock_codes     VARCHAR(12)[],                    -- "기관" 컬럼으로 연결된 종목코드
+    main_stock_codes VARCHAR(12)[],                   -- 제목에도 종목명이 있는 종목코드 (주인공 기사)
+    classifier      VARCHAR(50)  NOT NULL,            -- 단어 목록, LLM 모델명 또는 분류 모델명
+    classifier_version VARCHAR(20) NOT NULL,          -- 단어 목록·프롬프트·모델 버전
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (source, url_hash, classifier_version)
+    PRIMARY KEY (news_id, classifier_version)
 );
 
 -- 공포지수 (F-31, F-32), 매주 토요일 결산
@@ -309,7 +315,10 @@ CREATE TABLE mart_fear_index (
     analyst_score   REAL,                             -- 시장 단위 목표주가 하향 비율 백분위 (F-32, 선택)
     fear_score      REAL,                             -- 시장 단위 최종 점수 (0~100, 높을수록 공포)
     change_vs_4w    REAL,                             -- 종목 단위: 직전 4주 평균 대비 순부정 비율 변화
-    status          VARCHAR(20)  NOT NULL,            -- ok / 뉴스 적음 / 수집 실패
+    disc_pos_count  INTEGER,                          -- 종목 단위: 최근 4주 공시 분위기 건수
+    disc_neu_count  INTEGER,
+    disc_neg_count  INTEGER,
+    status          VARCHAR(20)  NOT NULL,            -- ok / 뉴스 적음 / 갱신 지연
     threshold_version VARCHAR(20) NOT NULL,
     PRIMARY KEY (scope, target_code, base_date)
 );
@@ -331,6 +340,7 @@ CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
     summary         TEXT,                             -- 3줄 쉬운 말 요약
+    sentiment       VARCHAR(10)  CHECK (sentiment IN ('positive', 'neutral', 'negative')), -- 공시 분위기 (F-31)
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
