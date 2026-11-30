@@ -209,23 +209,10 @@ CREATE TABLE corp_master (
     market          VARCHAR(10),
     sector_code     VARCHAR(10),
     sector_name     TEXT,
-    is_financial    BOOLEAN      NOT NULL DEFAULT FALSE, -- 금융업·SPAC·리츠 등 (심화 문항 사례·대장주 재무비율 비교에서 제외)
+    is_financial    BOOLEAN      NOT NULL DEFAULT FALSE, -- 금융업·SPAC·리츠 등 (대장주 재무비율 비교에서 제외)
     listed_on       DATE,
     delisted_on     DATE,
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
-
--- 심화 문항 라벨 (F-36 "다음 해 관리종목 지정 기업 고르기"): 기준일 t 이후 창(12·15개월) 안의 재무 사유 부실 이벤트
-CREATE TABLE mart_labels (
-    corp_code       CHAR(8)      NOT NULL REFERENCES corp_master (corp_code),
-    base_date       DATE         NOT NULL,            -- 매년 4월 1일
-    window_months   SMALLINT     NOT NULL,            -- 12 / 15
-    label           SMALLINT,                         -- 1 양성 / 0 음성 / NULL 문항 사례에서 제외
-    event_type      VARCHAR(30),                      -- 재무 관리종목 / 재무 상장폐지 / 감사의견 비적정
-    event_date      DATE,
-    exclude_reason  TEXT,                             -- 이미 관리종목, 금융업, 비재무 폐지 등
-    label_version   VARCHAR(20)  NOT NULL,
-    PRIMARY KEY (corp_code, base_date, window_months, label_version)
 );
 
 -- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
@@ -240,7 +227,7 @@ CREATE TABLE mart_news_sentiment (
     PRIMARY KEY (news_id, classifier_version)
 );
 
--- 공포지수 (F-31), 매주 토요일 결산. 2장 심화학습 문항 정답 근거
+-- 공포지수 (F-31), 매주 토요일 결산. 1장 심화학습 문항 정답 근거
 -- - 시장 단위는 target_code = 'MARKET', 종목 단위는 종목코드
 CREATE TABLE mart_fear_index (
     scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
@@ -261,7 +248,7 @@ CREATE TABLE mart_fear_index (
     PRIMARY KEY (scope, target_code, base_date)
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 4장 심화학습 문항 정답 근거
+-- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
     sector_code     VARCHAR(20)  NOT NULL,            -- 기업기본정보 업종 (분류 수준 확정 전)
@@ -311,11 +298,11 @@ CREATE TABLE glossary (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 챕터 (F-34): 1 주식 기초 / 2 경제 뉴스와 시장 심리 / 3 공시 읽기 / 4 업종 비교 / 5 심화 재무제표
+-- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 단어 테스트만 (심화학습 문항 없음)
 CREATE TABLE learn_chapters (
     chapter_no      SMALLINT     PRIMARY KEY,
     title           TEXT         NOT NULL,
-    required_for_completion BOOLEAN NOT NULL          -- 수료 조건 포함 여부 (심화는 FALSE)
+    required_for_completion BOOLEAN NOT NULL          -- 수료 조건 포함 여부 (현재 1~3장 모두 TRUE)
 );
 
 -- 레슨 (F-34): 레슨 1개 = 단어 5개. 하루 오늘의 레슨 1개 + 추가 학습 최대 4회(1회 = 다음 레슨 1개)
@@ -348,7 +335,7 @@ CREATE TABLE learn_questions (
     purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'deep', 'custom')), -- 단어 문제 / 심화학습 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT         REFERENCES glossary (term), -- 단어 문제의 연결 단어 (purpose = 'word'만)
-    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / example / ox / blank, 심화: fear_band / jump_cause / sector_move / distress_pick 등
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / example / ox / blank, 심화: vol_pick / fear_band / jump_cause / risk_type 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
@@ -416,7 +403,7 @@ CREATE TABLE user_learning (
     streak_days     INTEGER      NOT NULL DEFAULT 0,  -- 연속 학습일 (규칙 확정 전)
     last_learned_on DATE,
     badges          JSONB        NOT NULL DEFAULT '[]', -- [{"code": ..., "earned_on": ...}]
-    completed_on    DATE,                             -- 수료일 (1~4장 레슨 모두 완료)
+    completed_on    DATE,                             -- 수료일 (1~3장 레슨 모두 완료)
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 

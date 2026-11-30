@@ -7,7 +7,7 @@
 
 | 원칙 | 내용 |
 |---|---|
-| 사전 처리 | 외부 데이터 수집, 심화 문항 라벨 생성, 공시 LLM 분류·요약, 뉴스 감성 분류·공포지수 계산, 업종 대장주 선정, 급변일 탐지, 실데이터 문항 생성, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
+| 사전 처리 | 외부 데이터 수집, 종목 기준 정보 정리, 공시 LLM 분류·요약, 뉴스 감성 분류·공포지수 계산, 업종 대장주 선정, 급변일 탐지, 실데이터 문항 생성, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
 | 사람 검수 | 단어 카드·단어 문제와 실데이터 문항은 검수 완료 표시가 있는 것만 출제 |
 | 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇 답변으로 한정 |
 | 계층 독립성 | 수집·처리·서비스 계층을 독립 실행. 수집이 실패해도 서비스는 마지막으로 적재된 데이터로 동작 |
@@ -30,7 +30,7 @@ flowchart LR
 
     subgraph PIPE[배치 파이프라인 pipeline/]
         P1[collect<br/>수집]
-        P2[process<br/>정제·mart 생성·문항 라벨<br/>공포지수·업종 대장주·급변일]
+        P2[process<br/>정제·mart 생성<br/>공포지수·업종 대장주·급변일]
         P4[llm<br/>공시 분류·요약·뉴스 감성 분류<br/>단어 카드·문항 초안·임베딩]
         P5[process<br/>심화학습 문항 생성<br/>정답 산출·자동 검사]
     end
@@ -45,7 +45,7 @@ flowchart LR
         F1[Frontend<br/>학습·단어장·심화학습·관심 종목·플로팅 챗봇]
     end
 
-    LLM[LLM API<br/>OpenAI · Gemini]
+    LLM[LLM API<br/>OpenAI]
     U((사용자))
 
     S1 & S2 & S3 & S4 & S5 & S6 & S7 --> P1 --> D1
@@ -76,7 +76,7 @@ flowchart LR
 | 구성요소 | 디렉터리 | 역할 | 입력 | 출력 |
 |---|---|---|---|---|
 | 수집 | `pipeline/collect/` | 외부 API 호출, 크롤링, 원본 적재 | 외부 데이터 | `raw_*` 테이블 |
-| 정제·지표 | `pipeline/process/` | 계정과목 표준화, 종목 기준 정보, 심화 문항 라벨 생성, 공포지수 계산, 업종 대장주 선정, 급변일 탐지 | `raw_*`, `mart_news_sentiment`, `mart_disclosure_labels` | `corp_master`, `mart_labels`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
+| 정제·지표 | `pipeline/process/` | 계정과목 표준화, 종목 기준 정보, 공포지수 계산, 업종 대장주 선정, 급변일 탐지 | `raw_*`, `mart_news_sentiment`, `mart_disclosure_labels` | `corp_master`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
 | 실데이터 문항 생성 (심화학습) | `pipeline/process/` | 문항 유형별 템플릿으로 후보·정답·오답 보기 생성, 자동 검사(정답 유일성, 보기 간 차이, 정답 노출 여부) | mart 테이블 | `learn_questions` (검수 대기 상태) |
 | LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약·공시 분위기, 뉴스 감성 분류, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary` | `mart_disclosure_labels`, `mart_news_sentiment`, `public_docs` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
@@ -95,7 +95,7 @@ flowchart LR
 | 2 | `collect_kind` | 일 | 관리종목 지정 공시 이력, 시장조치(투자주의·경고·위험, 거래정지) 수집 |
 | 3 | `collect_prices` | 일 | 일별 주가·시가총액, KOSPI 지수, 상장폐지 목록·사유 수집 |
 | 4 | `collect_press` | 일 | 금융위원회(금융위원회 홈페이지), 재정경제부·공정거래위원회(정책브리핑), 금융감독원(보도자료 API, 소비자경보는 홈페이지), 한국거래소(홈페이지) 보도자료 수집 |
-| 5 | `build_labels` | 연 (기준일 4월 1일) | 재무 사유 관리종목·재무 사유 상장폐지·감사의견 비적정으로 심화 문항 라벨 생성 → `mart_labels`, 종목 기준 정보 → `corp_master` |
+| 5 | `build_corp_master` | 주 | 고유번호·기업기본정보·상장폐지 목록으로 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 → `corp_master` |
 | 6 | `classify_disclosures` | 일 | 위험 유형 분류·요약·공시 분위기 (LLM) |
 | 7 | `load_bigkinds` | 주 (토요일 결산 전) | 담당자가 빅카인즈에서 내려받은 1주치 엑셀(검색어 `코스피`)을 `raw_news`에 적재. 과거 3년치는 1회 적재 |
 | 8 | `classify_news` | 주 | 분석제외 기사 제외, "기관" 컬럼으로 종목 연결, 긍정·중립·부정 분류 → `mart_news_sentiment` |
@@ -105,7 +105,7 @@ flowchart LR
 | 12 | `build_questions` | 주 | 심화학습 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 `learn_questions` 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 |
 | 13 | `embed_documents` | 일 | 학습 자료(검수 완료 단어 카드·용어 사전), 위험 유형 공시, 보도자료 청크 임베딩 → `public_docs` |
 
-- 라벨은 기준일 t 이후 공개된 사건만 양성으로 보고, 문항의 재무비율은 t 이전에 공시된 재무제표만 사용
+- 문항은 이미 확정된 과거 데이터로만 정답을 정하고, 미래 예측 문항은 만들지 않음
 - 수집 단계별 실패 로그를 남기고, 실패한 단계 이후의 mart는 직전 값 유지
 
 ### 4-2. 오늘의 레슨·단어 테스트와 추가 학습
@@ -130,7 +130,7 @@ sequenceDiagram
     B-->>F: 단어 카드 5장, 테스트 5문제 (정답 제외)
     U->>F: 응답 제출
     B->>B: 채점, 맞힌 단어는 '맞힘', 틀린 단어는 '다시 나올 예정'(다음 날부터 출제)<br/>경험치·연속 학습일 계산
-    B->>B: 챕터 레슨을 모두 완료하면 다음 챕터와 심화학습 유형 열림, 1~4장 모두 완료하면 수료 처리
+    B->>B: 챕터 레슨을 모두 완료하면 다음 챕터와 심화학습 유형 열림, 1~3장 모두 완료하면 수료 처리
     B->>DB: user_lesson_progress, user_words, user_learning 저장 (로그인 사용자)
     B-->>F: 결과, 문항별 정답·해설, 다시 나올 단어, 남은 추가 학습 횟수
 ```
@@ -167,7 +167,7 @@ sequenceDiagram
 | 계층 | 저장 위치 | 대상 |
 |---|---|---|
 | raw | PostgreSQL | `raw_corp_codes`, `raw_corp_info`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures`, `raw_kind_managed`, `raw_market_actions`, `raw_delisting`, `raw_prices`, `raw_indicators`, `raw_press_releases`, `raw_news`. 모두 `source`, `collected_at` 컬럼과 기본 키 |
-| mart | PostgreSQL | `corp_master`, `mart_labels`(심화 문항 라벨), `mart_disclosure_labels`, `mart_news_sentiment`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
+| mart | PostgreSQL | `corp_master`, `mart_disclosure_labels`, `mart_news_sentiment`, `mart_fear_index`, `mart_sector_leaders`, `mart_price_jumps` |
 | 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·심화학습 문항·맞춤 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options` |
 | 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_deep_attempts`(심화학습 풀이), `user_learning`, `user_mock_holdings`. 로그인 사용자만 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
@@ -226,10 +226,10 @@ flowchart TB
 
 | 항목 | 현재 상태 | 영향 범위 |
 |---|---|---|
-| 임베딩 모델 | 후보 2개 비교 예정 (차원 1536 고정) | 검색 품질, 비용 |
+| 청킹 전략 | 학습 자료·공시·보도자료 질문으로 검색 적중률 비교 후 확정 | 검색 품질 |
 | 뉴스 감성 분류 방식 | 미정 (LLM 또는 금융 특화 한국어 분류 모델, 표본 비교 후 선정) | 공포지수 품질, 비용, pipeline 컨테이너 크기 |
-| 빅카인즈 주간 다운로드 운영 | 담당자·요일 미정 | 공포지수, 2장 문항 갱신 |
-| 빅카인즈 키워드·제목의 문항 제시 | 이용 조건 확인 필요 | 2장 문항 제시 자료 |
+| 빅카인즈 주간 다운로드 운영 | 담당자·요일 미정 | 공포지수, 1장 문항 갱신 |
+| 빅카인즈 키워드·제목의 문항 제시 | 이용 조건 확인 필요 | 1장 문항 제시 자료 |
 | 문항 검수 운영 | 검수 담당과 주간 검수 분량 미정 | 단어별 문제 수, 심화학습 유형별 출제 가능 문항 수 |
 | 네이버 뉴스 검색 활용 범위 | 이용약관상 저장·가공 금지라 backend가 조회 시 제목·링크만 표시 | 최근 기사 링크 표시 |
 | EC2 사양 | 6주차 제공 | 배치 실행 시간, 동시 접속 |
