@@ -45,7 +45,7 @@ services:
     ports:
       - "80:80"
 
-  pipeline:  # 배치: pipeline/ + ml/ (모델 추론 포함)
+  pipeline:  # 배치: 수집·처리·LLM·문항 생성
     build:
       context: .
       dockerfile: pipeline/Dockerfile
@@ -56,8 +56,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    volumes:
-      - ./ml/models:/app/ml/models:ro  # 로컬에서 학습한 모델 파일 (git 미포함)
 
 volumes:
   db_data:

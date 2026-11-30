@@ -689,7 +689,7 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | --- | --- |
 | db | DB 변수 3개만 전달(API 키 미전달), 포트는 `127.0.0.1:5432`로 로컬에서만 접속, `pg_isready` healthcheck, 첫 실행 때 `docs/schema.sql` 적용 |
 | backend·frontend | `app` 프로필. db healthcheck 통과 후 backend 시작, frontend만 80 포트 개방 |
-| pipeline | `batch` 프로필. `docker-compose.yml`에 남아 있는 `ml/models` 읽기 전용 연결은 예측 모델을 쓰지 않으므로 제거 대상 |
+| pipeline | `batch` 프로필. db healthcheck 통과 후 실행, 볼륨 연결 없음 |
 | 남은 작업 | `backend/`, `frontend/`, `pipeline/`의 Dockerfile 작성, EC2 배포 시 db 포트 매핑 제거, Alembic 도입 후 스키마 자동 적용 제거 |
 
 ## 10. 테스트 및 품질
