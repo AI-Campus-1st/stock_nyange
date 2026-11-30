@@ -9,7 +9,7 @@ Nov 30, 2026 · @안현우
 | 항목 | 내용 |
 | --- | --- |
 | 기준 저장소 | [Hyeonwoo01/stock\_canary](https://github.com/Hyeonwoo01/stock_canary) |
-| 기준 브랜치 | `Stock_NyangE` (2026-11-30) |
+| 기준 브랜치 | `develop` (2026-11-30, PR #75 병합 기준) |
 | 근거 문서 | `docs/guide/기획안_스톡냥이_v4.md`, `docs/system_architecture.md`, `docs/data_spec.md`, `docs/repo_structure.md`, `docker-compose.yml`, `.env.example`, `pipeline/run_all.py` |
 | 대상 독자 | 팀원(데이터 파이프라인, 분석·ML, LLM·RAG, 서비스·배포), 멘토 |
 | 범위 | 아키텍처, 기술 스택, 모듈·데이터·인터페이스 명세, 실행 환경, 테스트, 보안 |
@@ -22,12 +22,15 @@ Nov 30, 2026 · @안현우
 | `pipeline/run_all.py` | 실행 골격만 존재. 단계 목록 `STEPS`는 전부 주석 |
 | `docker-compose.yml` | `db`(pgvector/pgvector:pg16)는 기본 실행. backend·frontend는 `app` 프로필, pipeline은 `batch` 프로필로 정의만 있고 Dockerfile 미작성 |
 | `docs/data_spec.md` | 보도자료 4개 출처 수집 상세, KIND·한국거래소 수집 확인 결과, 라벨 정의와 상장폐지 사유 집계, 부실 라벨 건수 집계(최근 10년), DART·금융위 주식시세정보·FinanceDataReader 시험 결과, 용도별 데이터 기간 작성됨 |
-| `docs/schema.sql` | 테이블 40개 초안 (raw 12, mart 10, 학습 콘텐츠 5, 사용자·세션 11, 벡터 2). db 첫 실행 때 자동 적용 |
-| `docs/requirements.md` | 요구사항 36개 (필수 32, 선택 2, 심화 2) |
+| `docs/schema.sql` | 테이블 41개 초안 (raw 12, mart 10, 학습 콘텐츠 6, 사용자·세션 11, 벡터 2). db 첫 실행 때 자동 적용 |
+| `docs/requirements.md` | 요구사항 37개 (필수 33, 선택 2, 심화 2) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
-| `pipeline/collect/` | 데이터 확인용 스크립트 5개 (DART 시험 호출, 금융위 시세 시험, 폐지 종목 주가 수신, KIND 관리종목 지정 공시 수집, DART 감사의견 조회). 운영용 수집 단계는 아님 |
-| `ml/notebooks/` | `label_count.py` (부실 라벨 건수 집계) |
-| `pipeline/process/`, `pipeline/llm/`, `ml/src/`, `backend/app/`, `frontend/`, `shared/`, `tests/` | `.gitkeep`만 존재 |
+| `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님 |
+| `pipeline/process/` | `kospi_pbr.py` 1개 (6-1 파이프라인 단계와 연결되지 않음) |
+| `ml/notebooks/` | `label_count.py`(부실 라벨 건수 집계), `price_volatility_distribution.py`(주가 변동 위험 등급 기준값 분포), `market_volatility_banner.py` |
+| `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력) |
+| `tests/` | `test_kospi_pbr.py` |
+| `pipeline/llm/`, `ml/src/`, `backend/app/`, `frontend/` | `.gitkeep`만 존재 |
 
 ### 상태 표기
 
@@ -223,9 +226,9 @@ Nov 30, 2026 · @안현우
 
 | 순서 | 단계 (`STEPS` 이름) | 모듈 | 주기 | 입력 | 처리 | 출력 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 재무제표, 공시 목록·원문 수집 | `raw_financials`, `raw_disclosures` |
-| 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인, 횡령 등 공시 | `raw_market_actions` 외 (7-2) |
-| 3 | `collect_prices` | `pipeline/collect` | 일 | 공공데이터포털 주식시세, FinanceDataReader | 일별 주가·시가총액(최근 5년·일 갱신은 금융위 API, 2015년부터 과거 수정주가는 FinanceDataReader), KOSPI 지수, 상장폐지 목록·사유. 7-1 용도별 출처 참고 | `raw_prices`, `raw_delisting` |
+| 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures` |
+| 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인, 횡령 등 공시 | `raw_kind_managed`, `raw_market_actions` |
+| 3 | `collect_prices` | `pipeline/collect` | 일 | 공공데이터포털 주식시세, FinanceDataReader | 일별 주가·시가총액(최근 5년·일 갱신은 금융위 API, 2015년부터 과거 수정주가는 FinanceDataReader), KOSPI 지수, 상장폐지 목록·사유. 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
 | 5 | `build_mart_features` | `pipeline/process` | 주 | `raw_*` | 재무비율, 업종 평균, 상장 규정 근접도, 공시 이벤트 변수, Merton 부도거리 | `mart_features` |
 | 6 | `price_risk` | `pipeline/process` | 주 | `raw_prices`, 시장조치 | 120거래일 변동성 등 주가 변동 지표 → 5단계 등급 | `mart_market_risk` |
@@ -248,7 +251,7 @@ Nov 30, 2026 · @안현우
 단계 목록 보완 필요 사항
 
 - `run_all.py`의 `STEPS` 주석에 문항 생성 관련 단계(`load_bigkinds`~`build_questions`)와 기획안 필수 데이터인 ECOS 국고채 금리·기업기본정보 수집 단계가 없음 → `collect_ecos`, `collect_corp_info`와 6-1의 9~14단계 추가 제안
-- 관리종목 지정 이력, 시장조치, 거래정지, 금리, 기업정보를 담을 raw 테이블이 계획된 `raw_*` 목록에 없음 → 7장에 테이블 추가 제안
+- ECOS 금리는 `raw_indicators`, 기업기본정보는 `raw_corp_info`에 적재 (스키마에는 정의됨, 수집 단계만 없음)
 - 일 단위 단계(1\~4, 8, 15)와 주 단위 단계(5\~7, 9\~14)가 한 진입점에 섞여 있음 → `run_all.py --schedule daily|weekly` 또는 단계 선택 인자 추가 제안
 - KIND는 클라우드 IP 접속 차단이 확인됨(이슈 #4) → `collect_kind`는 국내 IP 환경(팀원 PC)에서 실행하고 적재 결과만 이전. EC2에서 접속 가능한지는 미확인이며, 불가하면 F-23 자동 갱신과 시장조치의 일 단위 반영이 수동 실행에 의존
 - KIND 관리종목·투자주의환기·거래정지 메뉴는 기간 조회 없이 현재 목록만 제공 → 매일 스냅샷을 적재하고 직전 스냅샷과 비교해 지정·해제일 생성 (제안). 서비스 시작 이전의 과거 지정 이력은 KIND 공시 상세검색의 "관리종목지정" 공시로 수집 (2015년 이후 2,396건 확인, `pipeline/collect/kind_managed_disclosures.py`)
@@ -548,7 +551,7 @@ def assign_fin_grade(prob: float, base_rate: float, prev_grade: str | None, marg
 | 순서 | 자가 평가 제출(`POST /api/assessments/self`) → 서비스 평가 계산(6-5) → 비교 결과 생성 → 응답. 제출 전에는 서비스 평가 API가 `409 SELF_ASSESSMENT_REQUIRED` 반환 (T-21) |
 | 자가 평가 입력 | 5개 항목 단계(3단계) + 근거 한 줄(선택, 200자 이하). 근거는 외부 LLM에 전송하지 않음 |
 | 원자료 제공 | 종목별 6개월 차트, 업종, 최근 90일 공시 목록, 재무제표 요약, 비중. 서비스 등급·지표는 제출 전 응답에서 제외 |
-| 서비스 단계 산출 | 재무 위험 노출: 재무 위험 "주의"·"경고" 비중 / 주가 변동 위험: "높음"·"매우 높음" 비중과 포트폴리오 변동성 / 업종 집중: HHI·최대 업종 비중 / 종목 집중: 상위 3종목 비중 / 위험 공시 노출: 최근 90일 위험 공시 종목 비중. 3단계 구간 기준값은 분포 확인 후 `shared/`에 확정 (11-2) |
+| 서비스 단계 산출 | 항목은 기획안 2-10 대응표 기준 (F-41 설명과의 차이는 11-2). 재무 위험 노출: 재무 위험 "주의"·"경고" 비중 / 주가 변동 위험: "높음"·"매우 높음" 비중과 포트폴리오 변동성 / 업종 집중: HHI·최대 업종 비중 / 종목 집중: 상위 3종목 비중 / 위험 공시 노출: 최근 90일 위험 공시 종목 비중. 3단계 구간 기준값은 분포 확인 후 `shared/`에 확정 (11-2) |
 | 비교 | 항목별 단계 차이 0 / 1 / 2. 차이가 있으면 서비스 계산 근거(지표 값, SHAP 요인 문장)와 관련 레슨 ID 목록(항목별 매핑, `shared/`) 반환. 템플릿 문장만 사용 |
 | 저장 | `user_reports`(서비스 평가) 1건과 `user_self_assessments`(자가 평가·비교) 1건을 같은 트랜잭션에서 저장. 일치 수(`match_count`)로 평가 이력에서 변화 표시 |
 
@@ -584,7 +587,7 @@ def assign_fin_grade(prob: float, base_rate: float, prev_grade: str | None, marg
 | 경기 지표 | 한국은행 ECOS | API | 거시 변수 (선택) | 월 | `ECOS_API_KEY` |
 | 뉴스 (과거 분포 + 주간 갱신) | 빅카인즈 | 회원 로그인 후 검색 결과 엑셀 다운로드 (1회 20,000건 한도). 3년치 19개 파일 수집 완료, 이후 매주 1주치 | 공포지수, 종목 뉴스 분위기, 2장 문항 주간 키워드 | 주 | - |
 | 증시·종목 최근 기사 링크 | 네이버 뉴스 검색 API (NAVER API HUB) | API, 조회 시 호출·저장 안 함 | 화면의 기사 제목·링크 | 조회 시 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` |
-| 학습 콘텐츠 | 팀 작성 + LLM 초안 | 사람 검수 후 등록 | F-34, RAG 학습 자료 | 수시 | - |
+| 학습 콘텐츠 (단어 카드·단어 문제) | 팀 작성 + LLM 초안 | 사람 검수 후 등록 | 레슨·단어 테스트(F-34, F-37), 단어장(F-43), RAG 학습 자료 | 수시 | - |
 | 실데이터 문항 | 파이프라인 자동 생성 + 사람 검수 | mart 테이블 + 문항 템플릿 | F-36, F-40, F-44 | 주 | - |
 | 사용자 평가 리포트 | 서비스 내부 생성 | LLM 생성 | 개인 RAG, 이력 비교 | 평가 시 | - |
 
@@ -596,47 +599,54 @@ def assign_fin_grade(prob: float, base_rate: float, prev_grade: str | None, marg
 
 ### 7-2. 저장 구조
 
-| 계층 | 테이블·컬렉션 | 주요 컬럼 | 고유 키 (제안) |
+| 계층 | 테이블·컬렉션 | 주요 컬럼 | 기본 키 |
 | --- | --- | --- | --- |
-| raw | `raw_financials` | `corp_code`, 사업연도, 보고서 구분, 연결·별도 구분, 계정, 금액 | (`corp_code`, 사업연도, 보고서 구분, 연결·별도, 계정) |
+| raw | `raw_corp_codes` | DART 고유번호, 회사명, 종목코드(비상장사는 비어 있음), 변경일 | `corp_code` |
+| raw | `raw_corp_info` | `corp_code`, 종목코드, 시장, 업종, 결산월 | `corp_code` |
+| raw | `raw_financials` | `corp_code`, 사업연도, 보고서 구분, 연결·별도 구분, 재무제표 구분, 계정, 금액 | (`corp_code`, 사업연도, 보고서 구분, 연결·별도, 재무제표 구분, 계정 순서) |
+| raw | `raw_audit_opinions` | `corp_code`, 사업연도, 보고서 구분, 감사인, 감사의견 원문·분류(적정 / 비적정 / 확인 불가), 접수번호 | (`corp_code`, 사업연도, 보고서 구분) |
 | raw | `raw_disclosures` | 공시 접수번호, `corp_code`, 보고서명, 접수일, 원문 | 접수번호 |
-| raw | `raw_prices` | 종목코드, 기준일, 시가·고가·저가·종가, 거래량, 거래대금, 시가총액 | (종목코드, 기준일) |
+| raw | `raw_kind_managed` | KIND 접수번호, 종목코드, 회사명, 공시 일시, 제목, 지정 사유(제목 괄호 또는 본문 추출) | KIND 접수번호 |
+| raw | `raw_market_actions` | 종목코드, 조치 유형, 지정 사유 원문, 지정일, 해제일, 스냅샷일 | (종목코드, 조치 유형, 지정일) |
 | raw | `raw_delisting` | 종목코드, 종목명, 시장, 증권 구분, 상장일, 폐지일, 폐지 사유 원문, 사유 분류 코드 | (종목코드, 폐지일) |
+| raw | `raw_prices` | 종목코드, 거래일, 출처(금융위 / FinanceDataReader), 시가·고가·저가·종가, 거래량, 거래대금, 상장주식수, 시가총액 | (종목코드, 거래일, 출처) |
+| raw | `raw_indicators` | 지표 코드(KOSPI 지수, 국고채 금리, 경기 지표 등), 관측일, 값 | (지표 코드, 관측일) |
 | raw | `raw_press_releases` | `source`(기관·게시판), 출처 고유 키, 제목, 게시일, 본문 텍스트, 원문 URL, 첨부 URL | (`source`, 출처 고유 키) |
-| raw (추가 제안) | `raw_market_actions` | 종목코드, 조치 유형, 지정 사유 원문, 지정일, 해제일, 스냅샷일 (현재 목록형 메뉴) | (종목코드, 조치 유형, 지정일) |
-| raw (추가 제안) | `raw_rates` | 지표 코드, 기준일, 값 | (지표 코드, 기준일) |
-| raw (추가 제안) | `raw_corp_info` | `corp_code`, 종목코드, 시장, 업종, 결산월 | `corp_code` |
-| mart | `mart_features` | `corp_code`, 기준일 t, 변수 | (`corp_code`, t) |
-| mart | `mart_fin_risk` | `corp_code`, 기준일, 원 확률, 보정 확률, 등급, 덮어쓰기 사유, SHAP 상위 요인, 모델 버전 | (`corp_code`, 기준일, 모델 버전) |
-| mart | `mart_market_risk` | 종목코드, 기준일, 120거래일 변동성, 하락 변동성, MDD, 베타, 거래대금, 시장조치, 등급 | (종목코드, 기준일) |
-| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 공시 분위기, 모델·프롬프트 버전 | 접수번호 |
 | raw | `raw_news` | 빅카인즈 뉴스 식별자, 일자, 언론사, 제목, 본문 첫 200자, 통합 분류, 기관, 키워드, URL, 분석제외 여부, 검색어, 원본 파일명 | 뉴스 식별자 |
+| mart | `corp_master` | `corp_code`, 종목코드, 회사명, 시장, 업종, 금융업 여부, 상장·폐지일 (서비스 계층의 종목 기준 키) | `corp_code` |
+| mart | `mart_labels` | `corp_code`, 기준일, 창(12·15개월), 라벨, 이벤트 유형·일자, 제외 사유, 라벨 버전 | (`corp_code`, 기준일, 창, 라벨 버전) |
+| mart | `mart_features` | `corp_code`, 기준일 t, 변수 버전, 변수(JSONB) | (`corp_code`, 기준일, 변수 버전) |
+| mart | `mart_fin_risk` | `corp_code`, 기준일, 원 확률, 보정 확률, 등급, 덮어쓰기 사유, SHAP 상위 요인, 모델 버전 | (`corp_code`, 기준일, 모델 버전) |
+| mart | `mart_market_risk` | 종목코드, 기준일, 120거래일 변동성, 하락 변동성, MDD, 베타, 거래대금, 시장조치, 등급, 기준값 버전 | (종목코드, 기준일) |
 | mart | `mart_news_sentiment` | 뉴스 식별자, 감성, 연결 종목코드 목록, 주인공 종목코드 목록, 분류 방식·버전 | (뉴스 식별자, 분류 버전) |
-| mart | `mart_fear_index` | 구분, 대상 코드, 결산 기준일, 긍정·중립·부정 건수, 순부정 비율, 뉴스·최종 점수, 직전 4주 대비 변화, 상태, 기준값 버전 | (구분, 대상 코드, 기준일) |
+| mart | `mart_fear_index` | 구분, 대상 코드, 결산 기준일, 긍정·중립·부정 건수, 순부정 비율, 뉴스 점수, 최종 점수, 직전 4주 대비 변화, 공시 분위기 건수, 상태, 기준값 버전 | (구분, 대상 코드, 기준일) |
 | mart | `mart_sector_leaders` | 결산 기준일, 업종, 순위, 종목코드, 시가총액, 1·6개월 수익률 | (기준일, 업종, 순위) |
+| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 공시 분위기, 모델·프롬프트 버전 | 접수번호 |
 | mart | `mart_price_jumps` | 종목코드, 급변일, 일 수익률, 120거래일 변동성, 원인 후보 공시, 후보 수, 문항 사용 가능 여부, 규칙 버전 | (종목코드, 급변일, 규칙 버전) |
-| 학습 콘텐츠 | `glossary` | 용어, 풀이 (F-27 용어 사전) | 용어 |
+| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만) | 용어 |
 | 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부 | 챕터 번호 |
-| 학습 콘텐츠 | `learn_lessons` | 챕터, 순서, 제목, 검수 여부 | (챕터, 순서) |
-| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어 | (레슨 ID, 단어 순서) |
+| 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
+| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어 (한 단어는 한 레슨에서만) | (레슨 ID, 단어 순서) |
 | 학습 콘텐츠 | `learn_questions` | 용도(word / deep / custom), 챕터, 연결 단어, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
-| 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일 | 닉네임 |
-| 사용자 | `user_portfolios` | `user_id`, 종목, 보유·관심 구분, 수량, 비중, 입력일 | (`user_id`, 입력일, 종목) |
-| 사용자 | `user_reports` | 리포트 ID, `user_id`, 평가 시점, 지표 JSON, 본문, 검증 결과 | 리포트 ID |
-| 사용자 | `user_self_assessments` | 리포트 ID, `user_id`, 항목별 자가 평가, 비교 결과, 일치 수 | 리포트 ID |
+| 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일 | `user_id` (닉네임 UNIQUE) |
+| 사용자 | `user_portfolios` | `user_id`, 입력일, 종목, 보유·관심 구분, 수량, 비중 | (`user_id`, 입력일, 종목) |
+| 사용자 | `user_reports` | 리포트 ID, `user_id`, 평가 시점, 데이터 기준일, 지표 JSON, 본문, 검증 결과 | 리포트 ID |
+| 사용자 | `user_self_assessments` | 리포트 ID, `user_id`, 항목별 자가 평가, 비교 결과, 일치 수, 단계 기준 버전 | 리포트 ID |
 | 사용자 | `user_learning` | `user_id`, 경험치, 레벨, 연속 학습일, 마지막 학습일, 배지, 수료일 | `user_id` |
-| 사용자 | `user_lesson_progress` | `user_id`, 레슨 ID, 구분(오늘의 레슨 / 추가 학습), 시작일, 출제 5문제, 완료 시각 | (`user_id`, 레슨 ID) |
-| 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
-| 사용자 | `user_words` | `user_id`, 단어, 배운 날, 상태(테스트 전 / 다시 나올 예정 / 맞힘), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 이미 낸 문제 | (`user_id`, 단어) |
+| 사용자 | `user_lesson_progress` | `user_id`, 레슨 ID, 구분(today / extra), 시작일, 출제 문항(최대 5), 완료 시각 | (`user_id`, 레슨 ID) |
+| 사용자 | `user_words` | `user_id`, 단어, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 이미 낸 문제 | (`user_id`, 단어) |
 | 사용자 | `user_deep_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
-| VectorDB | `public_docs` | 청크, `source_type`(lesson / disclosure / press), `chapter_no`, `corp_code`, `published_at`, `title`, `url`, 발행 기관 | - |
-| VectorDB | `user_docs` | 청크, `user_id`(필수), `generated_by`, 평가 기준일 | - |
-| 세션 | `sessions` | 체험 레슨 기록, 챗봇 대화, 로그인 상태 | 세션 ID 해시 |
+| 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
+| 세션 | `sessions` | 세션 ID 해시, `user_id`(체험 모드는 NULL), 세션 데이터(체험 레슨 기록, 챗봇 대화), 만료 시각 | 세션 ID 해시 |
+| 세션 | `llm_usage` | 사용 키(사용자 또는 IP), 날짜, 요청 수 (`LLM_DAILY_REQUEST_LIMIT`) | (사용 키, 날짜) |
+| VectorDB | `public_docs` | 청크, 임베딩, `source_type`(lesson / disclosure / press), 출처 키, `chapter_no`, `corp_code`, `published_at`, `title`, `url`, 발행 기관, 임베딩 모델 | 문서 ID (출처 유형·출처 키·청크 순서 UNIQUE) |
+| VectorDB | `user_docs` | 청크, 임베딩, `user_id`(필수), 리포트 ID, `generated_by`, 평가 기준일, 임베딩 모델 | 문서 ID (리포트 ID·청크 순서 UNIQUE) |
 
-- 모든 raw 테이블에 `source`, `collected_at` 컬럼 포함
-- 종목 식별자 통일 필요: 재무·공시는 DART `corp_code`(8자리), 주가·시장조치는 종목코드(6자리)를 씀 → 매핑 테이블을 두고 서비스 계층의 기준 키를 하나로 정함
-- 사용자 테이블은 `user_id` 외래 키에 삭제 연쇄(`ON DELETE CASCADE`)를 걸어 일괄 삭제 누락 방지 (제안)
+- 컬럼 정의의 기준은 `docs/schema.sql`. 위 표와 다르면 스키마를 따름
+- 모든 raw 테이블에 `source`, `collected_at` 컬럼 포함, 재실행 시 기본 키 기준 upsert
+- 종목 식별자: 재무·공시는 DART `corp_code`(8자리), 주가·시장조치는 종목코드(6자리). `corp_master`로 매핑하고 서비스 계층의 기준 키로 사용
+- 사용자 테이블은 `user_id` 외래 키에 `ON DELETE CASCADE`를 걸어 일괄 삭제 누락 방지
 
 ### 7-3. 규모
 
@@ -885,60 +895,14 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 - backend 이미지에는 ML 라이브러리 불필요 (SHAP 요인은 `mart_fin_risk`에 저장된 값을 문장화). 컨테이너별 의존성 파일 분리로 이미지 크기 축소
 - Python 버전과 의존성 버전은 컨테이너별 `requirements.txt`에 고정
 
-`docker-compose.yml` 보완 예시 (제안)
+현재 `docker-compose.yml` 반영 상태
 
-```yaml
-services:
-  db:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    ports:
-      - "127.0.0.1:5432:5432"  # 로컬 개발용. EC2에서는 제거
-    volumes:
-      - db_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  backend:
-    build: ./backend
-    restart: unless-stopped
-    env_file: .env
-    depends_on:
-      db:
-        condition: service_healthy
-    expose:
-      - "8000"
-
-  frontend:
-    build: ./frontend  # React 빌드 후 nginx 이미지에 복사
-    restart: unless-stopped
-    depends_on:
-      - backend
-    ports:
-      - "80:80"
-
-  pipeline:
-    build:
-      context: .
-      dockerfile: pipeline/Dockerfile
-    env_file: .env
-    depends_on:
-      db:
-        condition: service_healthy
-    profiles: ["batch"]  # docker compose up에서는 시작하지 않음
-
-volumes:
-  db_data:
-```
-
-- 변경 의도: db 컨테이너에 API 키 전달 중단(`env_file` → 필요한 3개 변수만), db 포트 외부 노출 차단, db 준비 완료 후 backend 시작, 파이프라인은 필요할 때만 실행
+| 항목 | 반영 내용 |
+| --- | --- |
+| db | DB 변수 3개만 전달(API 키 미전달), 포트는 `127.0.0.1:5432`로 로컬에서만 접속, `pg_isready` healthcheck, 첫 실행 때 `docs/schema.sql` 적용 |
+| backend·frontend | `app` 프로필. db healthcheck 통과 후 backend 시작, frontend만 80 포트 개방 |
+| pipeline | `batch` 프로필. `ml/models`를 읽기 전용으로 연결해 로컬에서 학습한 모델로 추론 |
+| 남은 작업 | `backend/`, `frontend/`, `pipeline/`의 Dockerfile 작성, EC2 배포 시 db 포트 매핑 제거, Alembic 도입 후 스키마 자동 적용 제거 |
 
 ## 10. 테스트 및 품질
 
@@ -1066,7 +1030,7 @@ volumes:
 | 요청 수 제한 | 사용자별 일일 20회 | 체험 모드는 새 세션으로 우회 가능 → IP 기준 한도 병행 |
 | 채점 무결성 | 서버 채점 | 정답·해설은 응답 제출 후에만 응답, 응답 제출 시각 기록, 레슨 열림·추가 학습 횟수·테스트 구성·체험 1회 여부를 서버에서 판단 |
 | 프롬프트 인젝션 | 정의 없음 | 공시·보도자료 원문과 사용자 질문을 지시문이 아닌 데이터로 구분하는 프롬프트 구조. 금칙어·인용 검증 후처리 유지 |
-| 비밀 값 | `.env`, 커밋 금지 | db 컨테이너에 API 키 전달 중단 (9-3) |
+| 비밀 값 | `.env`, 커밋 금지. db 컨테이너에는 DB 변수만 전달 (9-3) | 배포 시 `.env` 파일 권한 제한, 키 교체 절차 문서화 |
 | 투자 권유 | 금칙어, 매매 권유 거절, 면책 문구 | 금칙어 목록을 `shared/`에서 단일 관리 |
 
 ### 11-2. 미확정 항목
@@ -1087,6 +1051,7 @@ volumes:
 | 문항 검수 운영 | 주간 검수 분량과 담당, 맞춤 문항의 표본 검수 허용 여부 | F-36, F-40 |
 | 빅카인즈 키워드·제목의 문항 제시 | 이용 조건 확인 필요 | 2장 문항 제시 자료 |
 | 자가 평가 단계 구간 기준값 | 분포 확인 후 확정 | F-41, F-42 |
+| 자가 평가 5개 항목 | 기획안 F-41 설명은 "변동성", 2-10 대응표는 "위험 공시 노출"로 다름. 본 명세는 2-10 대응표 기준 (6-12) | F-41, F-42, `user_self_assessments` |
 | 수료 보상 기준 | 가상 지급 금액, 지급 종목 목록 기준 | F-39 |
 | 단기과열종목 지정 이력 출처 | 기타 시장안내에서 일부만 확인 | 주가 변동 위험 규칙 |
 | 재무 위험 등급 기준값 | 라벨 집계 후 확정 | 등급표, 안내 문구 |
@@ -1129,9 +1094,7 @@ volumes:
 | 대상 | 발견 사항 | 제안 |
 | --- | --- | --- |
 | `pipeline/run_all.py` | 한 단계에서 예외가 나면 이후 단계가 모두 중단되고, 실패 로그·종료 코드 처리가 없음 | 단계별 예외 처리 후 의존 단계만 건너뜀, 실패 시 0이 아닌 종료 코드 반환, 단계별 소요 시간·건수 로그 (cron 실패 감지용) |
-| `pipeline/run_all.py` `STEPS` | ECOS 금리·기업기본정보 수집 단계, 뉴스·급변일·문항 생성 단계 없음, 일·주 단위 단계 혼재 | 6-1 보완 사항 참고 |
-| `docker-compose.yml` | db 포트 5432를 모든 인터페이스에 노출, `env_file`로 API 키까지 db에 전달, healthcheck 없음 | 9-3 보완 예시 참고 |
+| `pipeline/run_all.py` `STEPS` | ECOS 금리·기업기본정보 수집 단계, 뉴스·급변일·심화학습 문항 생성 단계 없음, 일·주 단위 단계 혼재 | 6-1 보완 사항 참고 |
+| `pipeline/run_all.py`, `.env.example` | 문장 끝맺음("\~니다")과 Python 큰따옴표 독스트링이 `CLAUDE.md` 규칙(개조식, 작은따옴표)과 다름 | 첫 기능 PR에서 함께 정리 |
 | `CLAUDE.md` | 참조 문서 `docs/masterplan.md`, `docs/product/functions.md`, `docs/product/product.md`가 저장소에 없음 | 문서 추가 또는 참조 경로 수정 |
-| `README.md`, `run_all.py`, `docker-compose.yml`, `.env.example` | 문장 끝맺음("\~니다")과 Python 큰따옴표가 `CLAUDE.md` 규칙(개조식, 작은따옴표)과 다름 | 첫 기능 PR에서 함께 정리 |
-| `docs/data_spec.md` | 첫 표에 보도자료 4종만 있음. DART·금융위·FinanceDataReader·KIND 상세 절과 용도별 데이터 기간 절은 추가됐으나 첫 표 행과 이용 조건 열은 없음 | 7-1, 7-5 표 기준으로 첫 표 보완 |
-| `docs/system_architecture.md` | 파이프라인 실행 위치를 EC2 cron 후보로 두나, 데이터 명세는 KIND를 팀원 PC에서 수집하는 것으로 기록 | EC2에서 KIND 접속 확인 후 실행 위치를 한쪽으로 정리 |
+| `docs/guide/기획안_스톡냥이_v4.md`, `docs/requirements.md` | 자가 평가 5개 항목이 문서 안에서 다름. F-41 설명은 "변동성", 2-10 대응표와 화면·기술 명세는 "위험 공시 노출". `requirements.md` 우선순위별 개수가 필수 32로 적혀 있으나 실제 필수 행은 33개 | 항목 확정 후 기획안·요구사항 함께 수정 |
