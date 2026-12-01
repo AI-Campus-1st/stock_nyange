@@ -177,22 +177,22 @@ Nov 30, 2026 · @안현우
 
 ## 5. 디렉토리 구조와 모듈별 책임
 
-모노레포로 구성되며, 수집·처리(`pipeline/`), 분석 노트북(`ml/notebooks/`), 서비스(`backend/`, `frontend/`)가 디렉터리 단위로 분리됨. `docs/schema.sql`과 `shared/` 변경은 팀 전원 리뷰 대상임.
+모노레포로 구성되며, 수집·처리(`pipeline/`), 분석 노트북(`ml/notebooks/`), 서비스(`backend/`, `frontend/`)가 디렉터리 단위로 분리됨. `docs/schema.sql`과 `shared/` 변경은 팀 전원 리뷰 대상임. 담당 열은 기획안 7-1의 역할(A: 데이터 기반·화면·배포, B: 분석·학습 백엔드, C: LLM·RAG·계정) 기준임.
 
 | 경로 | 책임 | 담당 | 산출물 |
 | --- | --- | --- | --- |
-| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | 데이터 파이프라인 | `raw_*` 테이블 |
-| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | 데이터 파이프라인 (문항 생성은 분석) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
-| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | LLM·RAG | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
-| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | 데이터 파이프라인 | - |
-| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | 분석 | 실험 기록 (`docs/experiments.md`) |
-| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | 서비스·배포, LLM·RAG(챗봇 API) | JSON 응답 |
-| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | 서비스·배포 | 웹 화면 |
+| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | A (보도자료 수집은 C) | `raw_*` 테이블 |
+| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | A (종목 기준 정보), B (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
+| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | C | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
+| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | A | - |
+| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | B | 실험 기록 (`docs/experiments.md`) |
+| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | B (학습 API), C (공통 틀·계정·챗봇 API) | JSON 응답 |
+| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | A | 웹 화면 |
 | `shared/` | 공통 스키마, 설정, 용어 사전, 상장폐지·관리종목 사유 분류 매핑 표, 문항 기준값, 상장 규정 기준값(`listing_rules.csv`), 레슨 원고 | 팀 전원 리뷰 | - |
-| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | 데이터 파이프라인 | - |
+| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | A | - |
 | `tests/` | 단위·통합 테스트 | 전원 | - |
-| `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 기획·PM | - |
-| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | 기획·PM | - |
+| `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 전원 작성, A 취합 | - |
+| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | A | - |
 
 ### 모듈 경계 규칙 (제안)
 
