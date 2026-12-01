@@ -2,7 +2,7 @@
 -- - 대상: PostgreSQL 16 + pgvector (`pgvector/pgvector:pg16`)
 -- - 근거: docs/tech_spec.md 7-2 저장 구조, docs/data_spec.md
 -- - 실제 테이블 생성·변경은 Alembic 마이그레이션으로 관리하고, 이 파일은 설계 기준 문서로 유지
--- - 계층: raw(원본) → mart(가공·산출) → 학습 콘텐츠 → 사용자·세션 → 벡터
+-- - 계층: raw(원본) → mart(가공·산출) → 학습 콘텐츠 → 사용자·세션 → 벡터 → 커뮤니티(심화)
 -- - 모든 raw 테이블에 source, collected_at 컬럼과 중복 방지용 기본 키(또는 UNIQUE) 포함
 -- - 식별자: DART 고유번호 corp_code(8자리), 종목코드 stock_code(6자리, 신규 영문 혼합 코드 대비 VARCHAR)
 -- - 재실행 시 INSERT ... ON CONFLICT (기본 키) DO UPDATE 로 upsert
@@ -499,3 +499,97 @@ CREATE TABLE public_docs (
 );
 CREATE INDEX idx_public_docs_embedding ON public_docs USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, corp_code, published_at);
+
+
+-- =========================================================
+-- 6. 커뮤니티 (심화: F-46~F-49, 필수 기능 구현 후 적용)
+-- =========================================================
+-- - 작성·좋아요·신고는 로그인 사용자만. 읽기는 체험 모드 포함 전체
+-- - 게시 상태: visible(게시) / pending(판별 대기, 게시 유지 후 DB 스캔에서 재판별) / hidden(숨김, 작성자 본인에게만 표시)
+-- - 판별 유형: ok(정상) / advice(투자 권유·종목 추천) / spam(홍보·스팸) / abuse(욕설·비방) / privacy(개인정보 노출)
+-- - 숨김 여부는 판별 결과로만 결정. 신고는 기록만 하고 게시 상태를 바꾸지 않음
+-- - 판별 시점: 등록·수정 시(backend) + 주기 DB 스캔(pipeline/llm scan_community)
+--   스캔 대상: ① status = 'pending' ② last_reported_at > moderated_at ③ prompt_version IS DISTINCT FROM 현재 버전 (NULL 포함)
+-- - 커뮤니티 글은 RAG 자료(public_docs)로 임베딩하지 않음
+-- - 내 데이터 전체 삭제(F-03) 시 users 행 삭제로 글·댓글·좋아요·신고가 함께 삭제 (ON DELETE CASCADE)
+
+-- 커뮤니티 글 (F-46, F-47): 종목 지정 시 종목별 게시판에 표시
+CREATE TABLE community_posts (
+    post_id         BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    stock_code      VARCHAR(12),                      -- 지정 종목 (최대 1개, corp_master.stock_code). NULL이면 전체 게시판에만 표시
+    title           VARCHAR(50)  NOT NULL,
+    body            TEXT         NOT NULL CHECK (char_length(body) <= 2000),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김 사유 = 판별 유형
+    like_count      INTEGER      NOT NULL DEFAULT 0,  -- community_likes 집계 캐시
+    comment_count   INTEGER      NOT NULL DEFAULT 0,  -- 게시 중인 댓글 수 캐시
+    report_count    INTEGER      NOT NULL DEFAULT 0,  -- 서로 다른 사용자 신고 수 캐시 (숨김 기준 아님)
+    moderated_at    TIMESTAMPTZ,                      -- 마지막 판별 시각 (금칙어 1차 판단 포함)
+    prompt_version  VARCHAR(20),                      -- 마지막 LLM 판별의 프롬프트 버전 (현재 버전과 다르면 스캔 대상)
+    last_reported_at TIMESTAMPTZ,                     -- 마지막 신고 시각 (moderated_at보다 나중이면 스캔 대상)
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_community_posts_list ON community_posts (status, created_at DESC);
+CREATE INDEX idx_community_posts_stock ON community_posts (stock_code, status, created_at DESC) WHERE stock_code IS NOT NULL;
+CREATE INDEX idx_community_posts_user ON community_posts (user_id, created_at DESC);
+CREATE INDEX idx_community_posts_scan ON community_posts (prompt_version, moderated_at);  -- DB 스캔 대상 조회용
+
+-- 커뮤니티 댓글 (F-46): 1단계 댓글만 (대댓글 없음)
+CREATE TABLE community_comments (
+    comment_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    body            TEXT         NOT NULL CHECK (char_length(body) <= 500),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')),
+    report_count    INTEGER      NOT NULL DEFAULT 0,
+    moderated_at    TIMESTAMPTZ,
+    prompt_version  VARCHAR(20),
+    last_reported_at TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_community_comments_post ON community_comments (post_id, created_at);
+CREATE INDEX idx_community_comments_scan ON community_comments (prompt_version, moderated_at);  -- DB 스캔 대상 조회용
+
+-- 좋아요 (F-46): 글 1개당 사용자 1회, 다시 누르면 행 삭제(취소)
+CREATE TABLE community_likes (
+    post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (post_id, user_id)
+);
+
+-- 신고 (F-48): 글 또는 댓글 중 하나만 대상. 같은 사용자는 같은 대상을 1회만 신고
+-- - 신고 시 대상의 report_count, last_reported_at만 갱신하고 게시 상태는 그대로 둠. 다음 DB 스캔에서 우선 재판별
+CREATE TABLE community_reports (
+    report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE, -- 신고자
+    reason          VARCHAR(10)  NOT NULL CHECK (reason IN ('advice', 'spam', 'abuse', 'privacy', 'other')),
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE UNIQUE INDEX uq_community_reports_post ON community_reports (post_id, user_id) WHERE post_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_community_reports_comment ON community_reports (comment_id, user_id) WHERE comment_id IS NOT NULL;
+
+-- 게시물 판별 기록 (F-49): 판별할 때마다 1행 추가. 판별 정확도 점검 표본으로 사용
+-- - 원문은 저장하지 않고 대상 ID로 연결 (대상 삭제 시 함께 삭제)
+CREATE TABLE community_moderations (
+    moderation_id   BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
+    trigger_type    VARCHAR(10)  NOT NULL CHECK (trigger_type IN ('create', 'edit', 'scan')), -- 등록 / 수정 / 주기 DB 스캔
+    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / LLM 실패 시 금칙어 1차 판단
+    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: 금칙어 미검출, 다음 DB 스캔에서 재판별
+    reason          TEXT,                             -- 판별 사유 한 줄 (작성자 안내에 사용)
+    model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때)
+    prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm'일 때)
+    decided_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE INDEX idx_community_moderations_post ON community_moderations (post_id, decided_at DESC) WHERE post_id IS NOT NULL;
+CREATE INDEX idx_community_moderations_comment ON community_moderations (comment_id, decided_at DESC) WHERE comment_id IS NOT NULL;
