@@ -38,49 +38,68 @@ CREATE TABLE raw_corp_info (
 
 -- DART 단일회사 전체 재무제표 (fnlttSinglAcntAll)
 -- - 계정 1행 단위. 연결(CFS)이 없으면 별도(OFS)로 대체한 결과를 저장
+-- - 같은 재무제표 안에서 ord(표시 순서)가 반복되므로 응답 안의 순서(row_no)를 키로 사용
+-- - 금액은 주당 지표 등 소수 값이 있어 소수 4자리까지 저장. 빈 값·'-'는 NULL
 CREATE TABLE raw_financials (
     corp_code        CHAR(8)      NOT NULL,
     bsns_year        SMALLINT     NOT NULL,
     reprt_code       CHAR(5)      NOT NULL,           -- 11011 사업보고서, 11012 반기보고서 등
     fs_div           VARCHAR(3)   NOT NULL,           -- CFS 연결 / OFS 별도
     sj_div           VARCHAR(5)   NOT NULL,           -- BS 재무상태표, IS 손익계산서, CIS, CF, SCE
-    ord              INTEGER      NOT NULL,           -- 계정 표시 순서
+    row_no           INTEGER      NOT NULL,           -- API 응답 list 안의 순서 (1부터)
+    ord              INTEGER,                         -- 계정 표시 순서 (중복 가능)
     account_id       TEXT,
     account_nm       TEXT         NOT NULL,
     account_detail   TEXT,
-    thstrm_amount    NUMERIC(20, 0),                  -- 당기
-    frmtrm_amount    NUMERIC(20, 0),                  -- 전기
-    bfefrmtrm_amount NUMERIC(20, 0),                  -- 전전기
+    thstrm_amount    NUMERIC(24, 4),                  -- 당기
+    frmtrm_amount    NUMERIC(24, 4),                  -- 전기
+    bfefrmtrm_amount NUMERIC(24, 4),                  -- 전전기
     currency         VARCHAR(5),
     rcept_no         CHAR(14)     NOT NULL,           -- 앞 8자리가 제출일
     source           TEXT         NOT NULL DEFAULT 'dart',
     collected_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (corp_code, bsns_year, reprt_code, fs_div, sj_div, ord)
+    PRIMARY KEY (corp_code, bsns_year, reprt_code, fs_div, sj_div, row_no)
 );
 
--- DART 회계감사인·감사의견 (accnutAdtorNmNdAdtOpinion), 당기 행만 저장
+-- DART 회계감사인·감사의견 (accnutAdtorNmNdAdtOpinion)
+-- - 응답 행을 모두 저장. 보고서 1건에 당기 행이 없거나(기수 표기 없음) 연결·별도로 나뉘어 2행 이상인 경우가 있음
+-- - 당기 의견은 term = '당기'인 행으로 조회
 CREATE TABLE raw_audit_opinions (
     corp_code       CHAR(8)      NOT NULL,
     bsns_year       SMALLINT     NOT NULL,            -- 요청한 사업연도 (응답의 "제00기(당기)" 대신)
     reprt_code      CHAR(5)      NOT NULL,
+    row_no          SMALLINT     NOT NULL,            -- API 응답 list 안의 순서 (1부터)
+    term_raw        TEXT,                             -- 응답의 기수 표기 원문 ("제56기(당기)")
+    term            VARCHAR(5),                       -- 당기 / 전기 / 전전기, 표기가 없으면 NULL
     auditor         TEXT,
-    opinion_raw     TEXT,                             -- 원문 표기 ("적정", "의견거절" 등)
-    opinion_group   VARCHAR(10),                      -- 적정 / 비적정 / 확인 불가
+    opinion_raw     TEXT,                             -- 원문 표기 ("적정", "적 정", "의견거절" 등)
+    opinion_group   VARCHAR(10),                      -- 적정 / 한정 / 부적정 / 의견거절 / 확인 불가 (공백 제거 후 단어 기준 분류)
+    emphasis        TEXT,                             -- 강조사항 (emphs_matter)
+    key_audit_matters TEXT,                           -- 핵심감사사항 (core_adt_matter)
+    special_matters TEXT,                             -- 특기사항 (adt_reprt_spcmnt_matter)
+    settlement_date DATE,                             -- 결산일 (stlm_dt)
     rcept_no        CHAR(14),
     source          TEXT         NOT NULL DEFAULT 'dart',
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (corp_code, bsns_year, reprt_code)
+    PRIMARY KEY (corp_code, bsns_year, reprt_code, row_no)
 );
 
--- DART 공시 목록·원문
+-- DART 공시 목록·원문 (list.json, document.xml)
+-- - 원문은 대상 공시(주요사항, 거래소 위험 공시)만 ZIP으로 받아 파일로 보관하고, body는 텍스트 추출 단계에서 채움
 CREATE TABLE raw_disclosures (
     rcept_no        CHAR(14)     PRIMARY KEY,
     corp_code       CHAR(8)      NOT NULL,
+    corp_name       TEXT         NOT NULL,            -- 공시 당시 응답의 회사명
+    corp_cls        CHAR(1),                          -- 조회 시점 시장 구분 Y 유가 / K 코스닥 / N 코넥스 / E 기타(상장폐지 포함)
     stock_code      VARCHAR(12),
     report_nm       TEXT         NOT NULL,
     rcept_dt        DATE         NOT NULL,
-    pblntf_ty       CHAR(1),                          -- 공시 유형 (A 정기, B 주요사항, I 거래소 등)
-    body            TEXT,                             -- 원문 텍스트 (임베딩 대상만 수집)
+    pblntf_ty       CHAR(1),                          -- 조회한 공시 유형 (A 정기, B 주요사항, I 거래소 등)
+    flr_nm          TEXT,                             -- 공시 제출인
+    rm              TEXT,                             -- 비고 (유: 유가증권 소관, 코: 코스닥 소관, 정: 정정 등)
+    doc_status      VARCHAR(10),                      -- 원문 수집 상태: saved / API status 코드 / NULL(대상 아님)
+    doc_path        TEXT,                             -- 원문 ZIP 경로 (data/raw/dart/disclosures/documents/YYYY/<rcept_no>.zip)
+    body            TEXT,                             -- 원문 텍스트 (추출 후 채움)
     source          TEXT         NOT NULL DEFAULT 'dart',
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
@@ -192,7 +211,6 @@ CREATE TABLE raw_news (
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
-CREATE INDEX idx_raw_news_orgs ON raw_news USING gin (orgs);
 
 
 
