@@ -37,7 +37,6 @@ async function request(path, options = {}) {
 
 export const api = {
   wallet: () => request('/api/me/wallet'),
-  history: (limit = 50) => request(`/api/me/coin-history?limit=${limit}`),
   items: () => request('/api/store/items'),
   purchase: (itemId) => request(`/api/store/items/${encodeURIComponent(itemId)}/purchase`, { method: 'POST' }),
   avatar: () => request('/api/me/avatar'),

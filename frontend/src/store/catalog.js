@@ -6,12 +6,3 @@ export const SLOTS = [...catalog.slots].sort((a, b) => a.layer - b.layer)
 export const SLOT_NAME = Object.fromEntries(catalog.slots.map((s) => [s.slot, s.name]))
 export const ITEM_SVG = Object.fromEntries(catalog.items.map((i) => [i.item_id, i.svg]))
 
-export const REASON_LABEL = {
-  lesson_complete: '레슨 완료',
-  word_correct: '단어 정답',
-  chapter_complete: '챕터 완료',
-  streak_7: '7일 연속 학습',
-  course_complete: '수료',
-  item_purchase: '아이템 구매',
-  coin_charge: '코인 충전',
-}

@@ -81,7 +81,7 @@ flowchart LR
 | LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약·공시 분위기, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary` | `mart_disclosure_labels`, `public_docs` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
 | Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 맞춤 문제, 업종 대장주 비교 조회, 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리 | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
-| Frontend | `frontend/` | 홈(오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수, 진도, 공포지수), 레슨(단어 카드·단어 테스트), 단어장, 도전, 수료·모의 계좌, 관심 종목, 업종 대장주 비교, 학습 기록, 냥이 꾸미기(스토어·옷장)·코인 기록·코인 충전, 플로팅 챗봇, 로그인 | Backend API | 화면 |
+| Frontend | `frontend/` | 홈(오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수, 진도, 공포지수), 레슨(단어 카드·단어 테스트), 단어장, 도전, 수료·모의 계좌, 관심 종목, 업종 대장주 비교, 학습 기록, 냥이 꾸미기(스토어·옷장)·코인 충전, 플로팅 챗봇, 로그인 | Backend API | 화면 |
 | 공통 | `shared/` | 공통 스키마, 설정, 용어 사전, 공포지수·문항 기준값, 상장 규정 기준값, 관리종목·상장폐지 사유 분류 매핑 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
 

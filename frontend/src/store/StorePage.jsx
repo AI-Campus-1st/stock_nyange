@@ -68,23 +68,14 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
     <div className="store">
       <section className="stage">
         <MascotAvatar equipped={shown} width={300} title="착용 미리보기" />
-        {preview ? (
+        {preview && (
           <div className="preview-bar">
             <span>미리 입어 보는 중: {preview.name}</span>
             <button type="button" className="link" onClick={() => setPreview(null)}>
               그만 보기
             </button>
           </div>
-        ) : (
-          <p className="muted small">아이템의 [입어 보기]로 사기 전에 미리 볼 수 있어요</p>
         )}
-        <ul className="equipped-list">
-          {SLOTS.map((s) => (
-            <li key={s.slot}>
-              <span className="muted">{s.name}</span> {items.find((i) => i.item_id === equipped[s.slot])?.name || '-'}
-            </li>
-          ))}
-        </ul>
       </section>
 
       <section className="shelf">

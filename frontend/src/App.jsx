@@ -1,13 +1,11 @@
-// 앱 틀: 상단 바(코인 잔액·충전) + 냥이 꾸미기 / 코인 기록 탭
+// 앱 틀: 상단 바(코인 잔액·충전) + 냥이 꾸미기 화면
 // - 학습 화면은 아직 미구현이라 이 브랜치에서는 스토어 관련 화면만 연결
 import { useCallback, useEffect, useState } from 'react'
 import { api, getDevUser, setDevUser } from './api.js'
 import CoinChargeModal from './store/CoinChargeModal.jsx'
-import CoinHistory from './store/CoinHistory.jsx'
 import StorePage from './store/StorePage.jsx'
 
 export default function App() {
-  const [page, setPage] = useState('store')
   const [wallet, setWallet] = useState(null)
   const [charging, setCharging] = useState(false)
   const [toast, setToast] = useState(null)
@@ -39,11 +37,8 @@ export default function App() {
           <strong>스톡냥이</strong>
         </div>
         <nav className="nav">
-          <button type="button" aria-current={page === 'store'} onClick={() => setPage('store')}>
+          <button type="button" aria-current="true">
             냥이 꾸미기
-          </button>
-          <button type="button" aria-current={page === 'history'} onClick={() => setPage('history')}>
-            코인 기록
           </button>
         </nav>
         <div className="wallet" title="학습 코인 + 충전 코인">
@@ -71,11 +66,7 @@ export default function App() {
       )}
 
       <main key={`${devUser}-${refreshKey}`}>
-        {page === 'store' ? (
-          <StorePage wallet={wallet} onWalletChange={setWallet} onNeedCoins={() => setCharging(true)} />
-        ) : (
-          <CoinHistory refreshKey={refreshKey} />
-        )}
+        <StorePage wallet={wallet} onWalletChange={setWallet} onNeedCoins={() => setCharging(true)} />
       </main>
 
       <footer className="footer muted small">

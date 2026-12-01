@@ -32,7 +32,7 @@ Nov 30, 2026 · @안현우
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | `.gitkeep`만 존재 |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-45~F-47)만 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 15개(`backend/tests/`) |
-| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 기록, 코인 충전 화면만 구현. 마스코트 전신 그림은 `frontend/public/mascot/` |
+| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 충전 화면만 구현. 마스코트 전신 그림은 `frontend/public/mascot/` |
 
 ### 상태 표기
 
@@ -550,7 +550,7 @@ Nov 30, 2026 · @안현우
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-46, F-47 |
-| GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 | 로그인 | F-46 |
+| GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-46 |
 | GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-45 |
 | POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-45 |
 | GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-45 |
