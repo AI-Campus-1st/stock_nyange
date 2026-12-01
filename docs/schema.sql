@@ -173,9 +173,8 @@ CREATE TABLE raw_press_releases (
     PRIMARY KEY (source, source_key)
 );
 
--- 빅카인즈 뉴스 (F-31): 과거 3년치 + 매주 1주치 엑셀 다운로드 파일 적재
+-- 빅카인즈 뉴스: 과거 3년치 엑셀 다운로드 파일 1회 적재. 레슨 단어 선정(용어 출현 빈도)에 사용
 -- - 본문은 빅카인즈가 제공하는 첫 200자만 보관. 기고자(기자 이름)는 적재하지 않음
--- - 네이버 뉴스 검색 결과는 이용약관상 저장하지 않으므로 이 테이블에 넣지 않음
 CREATE TABLE raw_news (
     news_id         VARCHAR(40)  PRIMARY KEY,         -- 빅카인즈 뉴스 식별자 (문자열로 읽음)
     news_date       DATE         NOT NULL,            -- 일자
@@ -183,7 +182,7 @@ CREATE TABLE raw_news (
     title           TEXT         NOT NULL,
     body_head       TEXT,                             -- 본문 첫 200자
     categories      TEXT[],                           -- 통합 분류1 ~ 3
-    orgs            TEXT[],                           -- 기관 (쉼표 구분 → 배열), 종목 연결에 사용
+    orgs            TEXT[],                           -- 기관 (쉼표 구분 → 배열)
     keywords        TEXT[],                           -- 키워드
     url             TEXT,
     excluded        VARCHAR(20),                      -- 분석제외 여부 (중복 / 예외 / 중복, 예외 / NULL)
@@ -215,39 +214,6 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
-CREATE TABLE mart_news_sentiment (
-    news_id         VARCHAR(40)  NOT NULL REFERENCES raw_news (news_id),
-    sentiment       VARCHAR(10)  NOT NULL CHECK (sentiment IN ('positive', 'neutral', 'negative')),
-    stock_codes     VARCHAR(12)[],                    -- "기관" 컬럼으로 연결된 종목코드
-    main_stock_codes VARCHAR(12)[],                   -- 제목에도 종목명이 있는 종목코드 (주인공 기사)
-    classifier      VARCHAR(50)  NOT NULL DEFAULT 'keyword_list', -- 키워드 단어 목록 방식 (AI 미사용)
-    classifier_version VARCHAR(20) NOT NULL,          -- 단어 목록 버전 (shared/ 단어 목록 파일)
-    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (news_id, classifier_version)
-);
-
--- 공포지수 (F-31), 매주 토요일 결산. 1장 도전 문항 정답 근거
--- - 시장 단위는 target_code = 'MARKET', 종목 단위는 종목코드
-CREATE TABLE mart_fear_index (
-    scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
-    target_code     VARCHAR(12)  NOT NULL,
-    base_date       DATE         NOT NULL,            -- 결산 기준일 (그 주 마지막 거래일)
-    pos_count       INTEGER      NOT NULL,
-    neu_count       INTEGER      NOT NULL,
-    neg_count       INTEGER      NOT NULL,
-    net_negative    REAL,                             -- (부정 - 긍정) / 전체, 건수 부족 시 NULL
-    news_score      REAL,                             -- 시장 단위: 과거 분포 내 백분위 (0~100)
-    fear_score      REAL,                             -- 시장 단위 최종 점수 (0~100, 높을수록 공포)
-    change_vs_4w    REAL,                             -- 종목 단위: 직전 4주 평균 대비 순부정 비율 변화
-    disc_pos_count  INTEGER,                          -- 종목 단위: 최근 4주 공시 분위기 건수
-    disc_neu_count  INTEGER,
-    disc_neg_count  INTEGER,
-    status          VARCHAR(20)  NOT NULL,            -- ok / 뉴스 적음 / 갱신 지연
-    threshold_version VARCHAR(20) NOT NULL,
-    PRIMARY KEY (scope, target_code, base_date)
-);
-
 -- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
@@ -265,7 +231,6 @@ CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
     summary         TEXT,                             -- 3줄 쉬운 말 요약
-    sentiment       VARCHAR(10)  CHECK (sentiment IN ('positive', 'neutral', 'negative')), -- 공시 분위기 (F-31)
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
@@ -357,14 +322,14 @@ CREATE TABLE learn_questions (
     stage           VARCHAR(10),                      -- 인식 / 적용 / 해석 단계
     prereq_terms    TEXT[],                           -- 도전 문항의 선수 용어
     source_url      TEXT,                             -- 실제 자료 용례의 출처 링크 (예문이면 NULL)
-    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / fear_band / jump_cause / risk_type 등
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
     answer          TEXT         NOT NULL,
     explanation     TEXT         NOT NULL,
-    evidence        JSONB,                            -- 정답 근거 데이터 (공포지수 값·기준일, 공시 접수번호, 수익률 차이 등)
-    case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: fear:2024-08-09)
+    evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
+    case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
     stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
     generator       VARCHAR(50)  NOT NULL,            -- team / 생성 템플릿 이름 / LLM 모델명
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
