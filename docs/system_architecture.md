@@ -42,7 +42,7 @@ flowchart LR
 
     subgraph SVC[서비스]
         B1[Backend API<br/>FastAPI]
-        F1[Frontend PWA<br/>용어 학습·단어장·도전·프로필 탭<br/>커뮤니티 탭 심화<br/>계정·플로팅 챗봇]
+        F1[Frontend PWA<br/>학습·단어장·도전·프로필 탭<br/>커뮤니티 탭 심화<br/>계정·플로팅 챗봇]
     end
 
     LLM[LLM API<br/>OpenAI]
@@ -81,7 +81,7 @@ flowchart LR
 | LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩, 커뮤니티 글·댓글 주기 DB 스캔 재판별(심화) | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary`, `community_posts`, `community_comments` | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
 | Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 맞춤 문제, 업종 대장주 비교 조회, RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 LLM 게시물 판별(심화) | DB, VectorDB, LLM API | JSON 응답 |
-| Frontend | `frontend/` | PWA. 하단 탭 [용어 학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목), 레슨(단어 카드·단어 테스트), 수료, 업종 대장주 비교, 계정(오른쪽 위 프로필 사진, 로그인), 플로팅 챗봇. 심화 구현 시 하단 탭 5번째 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
+| Frontend | `frontend/` | PWA. 하단 탭 [학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목), 레슨(단어 카드·단어 테스트), 수료, 업종 대장주 비교, 계정(오른쪽 위 프로필 사진, 로그인), 플로팅 챗봇. 심화 구현 시 하단 탭 5번째 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
 | 공통 | `shared/` | 공통 스키마, 설정, 용어 사전, 문항 기준값, 상장 규정 기준값, 관리종목·상장폐지 사유 분류 매핑 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
 
@@ -115,7 +115,7 @@ sequenceDiagram
     participant B as Backend API
     participant DB as PostgreSQL
 
-    U->>F: 용어 학습 탭 진입 (앱 첫 화면)
+    U->>F: 학습 탭 진입 (앱 첫 화면)
     F->>B: 진도 조회 (세션 또는 user_id)
     B->>DB: user_lesson_progress, user_words, user_learning 조회
     B-->>F: 오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수 (수료 후에는 수료 후 카드)
