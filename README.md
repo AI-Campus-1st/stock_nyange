@@ -23,3 +23,35 @@ docker compose up -d
 # 3. 파이프라인 실행
 python pipeline/run_all.py
 ```
+
+### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)
+
+backend (FastAPI, 로컬 시험은 SQLite 파일 DB 사용)
+
+```bash
+cd backend
+pip install -r requirements.txt
+```
+
+```bash
+DATABASE_URL=sqlite:///./dev.db CREATE_TABLES=true uvicorn app.main:app --reload --port 8000
+```
+
+Windows PowerShell에서는 환경변수를 먼저 지정
+
+```bash
+$env:DATABASE_URL="sqlite:///./dev.db"; $env:CREATE_TABLES="true"; python -m uvicorn app.main:app --reload --port 8000
+```
+
+frontend (React + Vite, 다른 터미널)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+- 브라우저: `http://localhost:5173` (`/api` 요청은 8000번 backend로 전달)
+- 세션 로그인 구현 전이라 화면 상단의 "개발 모드 사용자" 닉네임으로 사용자 구분
+- 코인 충전은 개발용 모의 결제 (실제 결제 없음)
+- 테스트: `cd backend` 후 `pytest`

@@ -15,6 +15,7 @@ ml/models/**
 *.pkl
 *.joblib
 chroma/
+*.db
 vectordb/
 
 # Python

@@ -19,9 +19,9 @@
 │   └── run_all.py          #   전체 파이프라인 순차 실행
 ├── ml/                     # 분석
 │   └── notebooks/          #   EDA, 키워드 단어 목록 점검, 공포지수·급변일 기준 분석
-├── backend/                # API 서버 (FastAPI 예정)
-├── frontend/               # 용어 학습·단어장·도전·관심 종목·대장주 비교 화면, 플로팅 챗봇
-├── shared/                 # 공통 스키마·설정·용어 사전·학습 콘텐츠
+├── backend/                # API 서버 (FastAPI). 현재 냥이 꾸미기 스토어·코인 API, tests/
+├── frontend/               # React + Vite. 용어 학습·단어장·도전·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇
+├── shared/                 # 공통 스키마·설정·용어 사전·학습 콘텐츠, 꾸미기 아이템 목록(store_items.json)
 ├── data/                   # 로컬 데이터 (git 미포함)
 └── tests/
 ```

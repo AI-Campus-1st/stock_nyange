@@ -22,15 +22,17 @@ Nov 30, 2026 · @안현우
 | `pipeline/run_all.py` | 실행 골격만 존재. 단계 목록 `STEPS`는 전부 주석 |
 | `docker-compose.yml` | `db`(pgvector/pgvector:pg16)는 기본 실행. backend·frontend는 `app` 프로필, pipeline은 `batch` 프로필로 정의만 있고 Dockerfile 미작성 |
 | `docs/data_spec.md` | 보도자료 4개 출처 수집 상세, KIND·한국거래소 수집 확인 결과, DART·금융위 주식시세정보·FinanceDataReader 시험 결과, 용도별 데이터 기간 작성됨 |
-| `docs/schema.sql` | 테이블 35개 초안 (raw 12, mart 6, 학습 콘텐츠 7, 사용자·세션 9, 벡터 1). db 첫 실행 때 자동 적용 |
-| `docs/requirements.md` | 요구사항 25개 (필수 22, 선택 1, 심화 2) |
+| `docs/schema.sql` | 테이블 41개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1). db 첫 실행 때 자동 적용 |
+| `docs/requirements.md` | 요구사항 28개 (필수 22, 선택 4, 심화 2) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
 | `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님 |
 | `pipeline/process/` | `kospi_pbr.py` 1개 (6-1 파이프라인 단계와 연결되지 않음) |
 | `ml/notebooks/` | `label_count.py`(이전 범위의 라벨 건수 집계, 현재 사용 안 함), `price_volatility_distribution.py`(일 변동성 분포, 시세 보정 검증), `market_volatility_banner.py` |
-| `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력) |
+| `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |
 | `tests/` | `test_kospi_pbr.py` |
-| `pipeline/llm/`, `backend/app/`, `frontend/` | `.gitkeep`만 존재 |
+| `pipeline/llm/` | `.gitkeep`만 존재 |
+| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-45~F-47)만 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 15개(`backend/tests/`) |
+| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 기록, 코인 충전 화면만 구현. 마스코트 전신 그림은 `frontend/public/mascot/` |
 
 ### 상태 표기
 
@@ -85,6 +87,9 @@ Nov 30, 2026 · @안현우
 | F-19 | 대화 맥락 유지 | 선택 | backend |
 | F-20 | 질문 유형 라우팅 (Agent형) | 심화 | backend |
 | F-23 | 데이터 자동 갱신 (cron) | 심화 | pipeline |
+| F-45 | 냥이 꾸미기 스토어·옷장 (구매, 슬롯별 착용, 미리 입어 보기) | 선택 | backend, frontend, shared |
+| F-46 | 학습 코인 적립 (같은 사건 1회) | 선택 | backend |
+| F-47 | 코인 충전 (유료, 개발 단계 모의 결제) | 선택 | backend, frontend |
 
 ## 3. 시스템 아키텍처
 
@@ -137,9 +142,11 @@ Nov 30, 2026 · @안현우
 | LLM 호출 방식 | 공급자 SDK 직접 호출 (LangChain 미사용) | 착수 시 고정 | RAG 검색·프롬프트 구성·출처 검증을 직접 구현 | 확정 (팀 결정) |
 | 임베딩 | OpenAI `text-embedding-3-small` | - | 학습 자료·공시·보도자료 청크 임베딩. 벡터 차원 1536 | 확정 (팀 결정) |
 | VectorDB | pgvector | PostgreSQL 16용 (`pgvector/pgvector:pg16`) | `public_docs` | 확정 (팀 결정) |
-| Backend | FastAPI + Pydantic + Uvicorn | 착수 시 고정 | REST API, 세션, 단어 테스트 출제·채점, 단어장, 도전, 보상, 관심 종목, RAG | 확정 (팀 결정) |
+| Backend | FastAPI + Pydantic + Uvicorn | 0.165.0, 2.14.4, 0.55.0 (`backend/requirements.txt`) | REST API, 세션, 단어 테스트 출제·채점, 단어장, 도전, 보상, 관심 종목, RAG | 확정 (팀 결정) |
+| ORM·DB 드라이버 | SQLAlchemy + psycopg | 2.1.9, 3.3.9 | 스토어·코인 테이블 접근, 트랜잭션과 행 잠금(SELECT ... FOR UPDATE). 테스트는 SQLite | 확정 (구현) |
+| 결제 | 결제 공급자 인터페이스(`backend/app/payments.py`) + 개발용 모의 결제 | - | 코인 충전 승인(F-47). 실제 결제 대행사는 미정 | 제안 |
 | 세션 저장소 | PostgreSQL `sessions` 테이블 | - | 체험 레슨 기록, 챗봇 대화 맥락, 로그인 상태 | 확정 (팀 결정) |
-| Frontend | React + Vite (JavaScript) | 착수 시 고정 | 홈·레슨·단어장·도전·수료·관심 종목·대장주 비교·학습 기록 화면, 플로팅 챗봇 | 확정 (팀 결정) |
+| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7 (`frontend/package.json`) | 홈·레슨·단어장·도전·수료·관심 종목·대장주 비교·학습 기록 화면, 플로팅 챗봇 | 확정 (팀 결정) |
 | 차트 | Apache ECharts | 착수 시 고정 | 단어 카드·문항 차트, 공포지수 게이지, 업종 대장주 수익률 비교, 모의 계좌 수익률, 학습 달력 | 확정 (팀 결정) |
 | 스타일 | Tailwind CSS | 착수 시 고정 | 화면 레이아웃, 상태·구간 색상 | 확정 (팀 결정) |
 | 웹 서버 | nginx | 착수 시 고정 | React 빌드 결과 제공, `/api` 요청을 backend로 전달 | 확정 (팀 결정) |
@@ -349,6 +356,21 @@ Nov 30, 2026 · @안현우
 | 품질 기록 | 유형별 자동 생성 건수, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록 |
 | 해설 원칙 | `jump_cause`는 "같은 시기에 나온 공시"로만 설명. 빅카인즈 기사 원문은 제시하지 않음 |
 
+### 6-8. 냥이 꾸미기 스토어와 코인 (F-45~F-47)
+
+| 항목 | 명세 |
+| --- | --- |
+| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
+| 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
+| 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
+| 적립 (F-46) | `award_coins(user_id, reason, ref_key)`를 서버 내부에서만 호출(레슨 완료 API 등). 사유별 금액은 카탈로그 `earn_rules`. 같은 사유·참조는 `coin_ledger` UNIQUE 키로 1회만 지급. 클라이언트가 직접 적립하는 API 없음 |
+| 구매 (F-45) | 판매 중 아이템 확인 → 보유 여부 확인 → 지갑 행 잠금(SELECT ... FOR UPDATE) → 잔액 확인 → 원장(음수) 기록·잔액 차감·보유 추가를 한 트랜잭션에서 처리. 동시 구매는 `user_items` 기본 키로 1회만 성공 |
+| 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
+| 충전 (F-47) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
+| 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
+| 인증 | 세션 로그인(F-03) 구현 전까지 `AUTH_MODE=dev`일 때만 `X-Dev-User` 헤더 닉네임으로 사용자 식별(없으면 생성). 운영 모드에서는 401. 세션 인증 구현 시 `get_current_user_id` 의존성만 교체 |
+| 코인 용도 제한 | 꾸미기 아이템 전용. 주식·모의 계좌·현금 전환 없음, 무작위 뽑기(확률형) 아이템 없음 |
+
 ## 7. 데이터 명세
 
 데이터는 raw·mart·학습 콘텐츠·사용자·VectorDB 5계층으로 저장함. 컬럼 정의의 기준은 `docs/schema.sql`이며, 아래 표는 요약임
@@ -417,6 +439,7 @@ Nov 30, 2026 · @안현우
 | 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어 (한 단어는 한 레슨에서만) | (레슨 ID, 단어 순서) |
 | 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
+| 학습 콘텐츠 | `store_items` | 아이템 ID, 슬롯, 이름, 설명, 가격, 정렬 순서, 판매 여부 | 아이템 ID |
 | 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일 | `user_id` (닉네임 UNIQUE) |
 | 사용자 | `user_watchlist` | `user_id`, 종목코드, 등록일 (수량·금액 없음) | (`user_id`, 종목코드) |
 | 사용자 | `user_learning` | `user_id`, 경험치, 레벨, 연속 달성 주, 마지막 달성 주, 배지, 수료일 | `user_id` |
@@ -424,6 +447,11 @@ Nov 30, 2026 · @안현우
 | 사용자 | `user_words` | `user_id`, 단어, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어) |
 | 사용자 | `user_challenge_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
 | 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
+| 사용자 | `user_wallets` | `user_id`, 학습 코인, 충전 코인, 갱신 시각 | `user_id` |
+| 사용자 | `coin_ledger` | 원장 ID, `user_id`, 코인 종류(free / paid), 증감, 사유, 참조 키, 시각 | 원장 ID (`user_id`·사유·참조 키·코인 종류 UNIQUE) |
+| 사용자 | `user_items` | `user_id`, 아이템 ID, 획득 시각 | (`user_id`, 아이템 ID) |
+| 사용자 | `user_equipped` | `user_id`, 슬롯, 아이템 ID | (`user_id`, 슬롯) |
+| 사용자 | `coin_orders` | 주문 ID, `user_id`, 상품 ID, 코인 수, 금액(원), 상태(pending / paid / failed / canceled), 결제 공급자, 결제 키, 생성·승인 시각 | 주문 ID |
 | 세션 | `sessions` | 세션 ID 해시, `user_id`(체험 모드는 NULL), 세션 데이터(체험 레슨 기록, 챗봇 대화), 만료 시각 | 세션 ID 해시 |
 | 세션 | `llm_usage` | 사용 키(사용자 또는 IP), 날짜, 요청 수 (`LLM_DAILY_REQUEST_LIMIT`) | (사용 키, 날짜) |
 | VectorDB | `public_docs` | 청크, 임베딩, `source_type`(lesson / disclosure / press), 출처 키, `chapter_no`, `corp_code`, `published_at`, `title`, `url`, 발행 기관, 임베딩 모델 | 문서 ID (출처 유형·출처 키·청크 순서 UNIQUE) |
@@ -521,6 +549,16 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-46, F-47 |
+| GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 | 로그인 | F-46 |
+| GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-45 |
+| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-45 |
+| GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-45 |
+| PUT | `/api/me/avatar/{slot}` | 착용 (`item_id`). `403 ITEM_NOT_OWNED`, `422 SLOT_MISMATCH` | 로그인 | F-45 |
+| DELETE | `/api/me/avatar/{slot}` | 착용 해제 | 로그인 | F-45 |
+| GET | `/api/coins/packages` | 충전 상품 목록 | 불필요 | F-47 |
+| POST | `/api/coins/orders` | 충전 주문 생성 (`package_id`). 금액은 서버 값 | 로그인 | F-47 |
+| POST | `/api/coins/orders/{order_id}/confirm` | 결제 승인 후 충전 코인 지급 (`payment_key`, `amount_krw`). 같은 주문 반복 요청은 1회만 지급 | 로그인 | F-47 |
 | GET | `/api/stocks/{code}/peers` | 업종 대장주 비교 (대장주 3개, 수익률, 재무비율, 뉴스 분위기, 한 줄 안내) | 로그인 (수료) | F-33 |
 | GET | `/api/market/fear-index` | 시장 공포지수 점수·구간, 지난주 대비 변화, 결산 기준일, 출처 표기 | 불필요 | F-31 |
 | GET | `/api/news/latest?q=` | 네이버 뉴스 검색 실시간 조회 결과(제목·링크) 전달. 저장하지 않음 | 불필요 | F-31 |
@@ -604,6 +642,17 @@ Nov 30, 2026 · @안현우
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
+| `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
+| `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
+| `INSUFFICIENT_COINS` | 409 | 코인 부족 (부족한 개수 안내) |
+| `ITEM_NOT_OWNED` | 403 | 보유하지 않은 아이템 착용 |
+| `SLOT_MISMATCH` | 422 | 아이템 슬롯과 다른 위치에 착용 |
+| `SLOT_NOT_FOUND` | 404 | 없는 착용 위치 |
+| `PACKAGE_NOT_FOUND` | 404 | 없는 충전 상품 |
+| `ORDER_NOT_FOUND` | 404 | 없는 주문 또는 다른 사용자의 주문 |
+| `ORDER_CLOSED` | 409 | 실패·취소된 주문 승인 요청 |
+| `AMOUNT_MISMATCH` | 400 | 결제 금액이 주문 금액과 다름 |
+| `PAYMENT_FAILED` | 402 | 결제 대행사 승인 실패 |
 
 ## 9. 설정 및 실행 환경
 
@@ -625,6 +674,11 @@ Nov 30, 2026 · @안현우
 | `SESSION_SECRET_KEY` | 세션 서명 키 | backend | 충분한 길이의 난수 사용 (예: `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
 | `LLM_DAILY_REQUEST_LIMIT` | 사용자별 일일 LLM 요청 한도 | backend | 기본값 `20` |
 | `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 뉴스 검색 API (NAVER API HUB) | backend | 네이버 클라우드 콘솔 NAVER API HUB 애플리케이션의 Client ID, Client Secret. 요청 헤더 `X-NCP-APIGW-API-KEY-ID`, `X-NCP-APIGW-API-KEY`로 전달 |
+| `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
+| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, `X-Dev-User` 헤더) / `session`(F-03 구현 후) |
+| `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
+| `DATABASE_URL` | DB 주소 (선택) | backend | 없으면 `POSTGRES_*`로 구성. 로컬 시험은 `sqlite:///./dev.db` 가능 |
+| `CREATE_TABLES` | 시작 시 테이블 자동 생성 | backend | `true`는 로컬 SQLite 시험용. PostgreSQL은 `docs/schema.sql`로 생성 |
 
 ### 9-2. 실행 절차 (README 기준)
 
@@ -632,6 +686,15 @@ Nov 30, 2026 · @안현우
 cp .env.example .env        # 값 입력
 docker compose up -d        # 현재는 db만 실행
 python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
+```
+
+backend·frontend 로컬 실행 (냥이 꾸미기 기능 시험)
+
+```bash
+cd backend && pip install -r requirements.txt
+DATABASE_URL=sqlite:///./dev.db CREATE_TABLES=true uvicorn app.main:app --reload --port 8000
+cd frontend && npm install && npm run dev   # http://localhost:5173, /api는 8000으로 전달
+cd backend && pytest                        # 스토어·코인 테스트
 ```
 
 - 호스트에서 `run_all.py`를 직접 실행하면 `POSTGRES_HOST=db`를 해석하지 못함. 파이프라인을 Compose 서비스로 실행하거나 호스트 실행 시 `POSTGRES_HOST=localhost`로 덮어써야 함
@@ -697,6 +760,10 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | T-27 | 예외 | 업종 시가총액 1위 종목 | 자신을 뺀 다음 순위 3개를 대장주로 표시 | F-33 | 단위 |
 | T-28 | 예외 | 한 주에 오늘의 레슨 4일 이하 완료 | 다음 주 `streak_weeks`가 0부터 다시 시작, 경험치·배지 유지 | F-38 | 단위 |
 | T-29 | 예외 | 네이버 뉴스 검색 조회 실패 | 최근 기사 링크 영역만 숨김 | F-31, F-22 | 통합 (API 모의 객체) |
+| T-30 | 정상 | 학습 코인으로 아이템 구매 후 착용 | 잔액 차감, 원장 기록, 착용 상태 유지 | F-45, F-46 | 단위 (`backend/tests/test_store.py`) |
+| T-31 | 예외 | 코인 부족 상태 구매 | `409 INSUFFICIENT_COINS`, 잔액 변화 없음 | F-45 | 단위 |
+| T-32 | 예외 | 같은 아이템 재구매, 같은 사건 재적립, 동시 첫 요청 | 재구매 `409 ALREADY_OWNED`, 적립 1회, 사용자·지갑 1개 | F-45, F-46 | 단위 |
+| T-33 | 정상 | 모의 결제 충전 후 같은 주문 승인 반복, 금액 위조 | 충전 코인 1회만 지급, 금액 위조는 `400 AMOUNT_MISMATCH` | F-47 | 단위 |
 
 ### 10-2. 추가 단위 테스트 (제안)
 
@@ -765,6 +832,7 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | 프롬프트 인젝션 | 정의 없음 | 공시·보도자료 원문과 사용자 질문을 지시문이 아닌 데이터로 구분하는 프롬프트 구조. 금칙어·인용 검증 후처리 유지 |
 | 비밀 값 | `.env`, 커밋 금지. db 컨테이너에는 DB 변수만 전달 (9-3) | 배포 시 `.env` 파일 권한 제한, 키 교체 절차 문서화 |
 | 투자 권유 | 금칙어, 매매 권유 거절, 면책 문구 | 금칙어 목록을 `shared/`에서 단일 관리 |
+| 코인·결제 | 잔액 변경과 원장 기록을 한 트랜잭션, 행 잠금, 금액은 서버 주문 값 사용, 승인 중복 방지 | 실제 결제 연동 시 결제 대행사 서명·웹훅 검증, 결제 키 원문 로그 금지, 환불 처리 절차, 개발용 헤더 인증 제거 확인 |
 
 ### 11-2. 미확정 항목
 
@@ -780,6 +848,9 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | 문항 검수 운영 | 주간 검수 분량과 담당, 맞춤 문항의 표본 검수 허용 여부 | F-36, F-40 |
 | 빅카인즈 키워드·제목의 문항 제시 | 이용 조건 확인 필요 | 1장 문항 제시 자료 |
 | 수료 보상 기준 | 가상 지급 금액, 지급 종목 목록 기준 | F-39 |
+| 결제 대행사·판매 정책 | 결제 대행사 미정. 청약 철회·환불 규정, 미성년자 결제 기준 확인 필요(법률 검토) | F-47 |
+| 코인 가격·적립 규칙 | `shared/store_items.json` 초안 값 (레슨 10, 단어 정답 2, 챕터 100, 7일 연속 50, 수료 300 / 100코인 1,000원 등) | F-45~F-47 |
+| 꾸미기 아이템 그림 | 임시 도형(SVG). 실제 그림은 "옷을 입지 않은 기본 몸 + 같은 크기·자세의 아이템별 투명 이미지"로 제작 필요 | F-45 |
 | 재무제표 기준 | 연결·별도 선택 기준 미정 | 문항·대장주 재무비율 |
 | 금감원 원문 링크 통지 | 통지 시점·방법 미정 | 챗봇 출처 카드 |
 | LLM 모델·프롬프트 버전 관리 | OpenAI 키만 정의, 모델과 버전 관리 방식 미정 | 분류 재처리 기준, 품질 재현성, 비용 |

@@ -1,0 +1,41 @@
+'''현재 사용자 식별
+
+- 세션 로그인(F-03)은 아직 미구현이라, 개발 모드(AUTH_MODE=dev)에서만 헤더로 사용자 지정
+- 개발 모드: `X-Dev-User` 헤더의 닉네임으로 사용자를 찾고, 없으면 생성
+- 운영 모드에서 개발용 인증을 쓰면 401. 세션 인증 구현 시 이 의존성만 교체
+'''
+
+import re
+
+from fastapi import Depends, Request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.errors import AppError
+from app.models import User
+
+DEV_NICKNAME = re.compile(r'^[0-9A-Za-z가-힣_]{2,20}$')
+DEV_PASSWORD_PLACEHOLDER = '!dev-user-no-password'  # 해시가 아닌 표식. 이 값으로는 로그인 불가
+
+
+def get_current_user_id(request: Request, db: Session = Depends(get_db)) -> int:
+    settings = get_settings()
+    if settings.auth_mode != 'dev' or settings.app_env == 'production':
+        raise AppError(401, 'UNAUTHORIZED', '로그인이 필요해요')
+    nickname = request.headers.get('X-Dev-User', '')
+    if not DEV_NICKNAME.match(nickname):
+        raise AppError(401, 'UNAUTHORIZED', '개발 모드: X-Dev-User 헤더에 닉네임(2~20자)을 넣어 주세요')
+    user = db.scalar(select(User).where(User.nickname == nickname))
+    if user is None:
+        try:
+            user = User(nickname=nickname, password_hash=DEV_PASSWORD_PLACEHOLDER)
+            db.add(user)
+            db.commit()
+        except IntegrityError:
+            # 첫 화면의 동시 요청이 같은 사용자를 함께 만들려 한 경우. 먼저 만든 행 사용
+            db.rollback()
+            user = db.scalar(select(User).where(User.nickname == nickname))
+    return user.user_id
