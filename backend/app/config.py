@@ -20,6 +20,12 @@ class Settings:
     payment_provider: str     # mock: 개발용 모의 결제
     create_tables: bool       # 개발용 SQLite 등에서 시작 시 테이블 자동 생성
     store_catalog_path: Path
+    openai_api_key: str       # 챗봇 답변·질문 임베딩 (비어 있으면 챗봇은 503)
+    llm_chat_model: str       # 챗봇 답변 모델 (예: gpt-6-luna)
+    embed_model: str          # 질문 임베딩 모델. public_docs 적재 모델과 같아야 함
+    llm_daily_limit: int      # 회원별 하루 챗봇 요청 수
+    llm_timeout_seconds: float
+    rag_min_score: float      # 근거로 인정하는 최소 코사인 유사도 (0~1)
 
 
 def _database_url() -> str:
@@ -43,4 +49,10 @@ def get_settings() -> Settings:
         payment_provider=os.getenv('PAYMENT_PROVIDER', 'mock'),
         create_tables=os.getenv('CREATE_TABLES', 'false').lower() == 'true',
         store_catalog_path=Path(os.getenv('STORE_CATALOG_PATH', REPO_ROOT / 'shared' / 'store_items.json')),
+        openai_api_key=os.getenv('OPENAI_API_KEY', ''),
+        llm_chat_model=os.getenv('LLM_CHAT_MODEL', ''),
+        embed_model=os.getenv('RAG_EMBED_MODEL', 'text-embedding-3-small'),
+        llm_daily_limit=int(os.getenv('LLM_DAILY_REQUEST_LIMIT', '20')),
+        llm_timeout_seconds=float(os.getenv('LLM_TIMEOUT_SECONDS', '30')),
+        rag_min_score=float(os.getenv('RAG_MIN_SCORE', '0.35')),
     )

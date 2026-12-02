@@ -1,14 +1,17 @@
-'''ORM 모델 (docs/schema.sql의 사용자·스토어 테이블과 같은 구조)'''
+'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블과 같은 구조)'''
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Text,
+                        UniqueConstraint)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
 # SQLite는 INTEGER PRIMARY KEY만 자동 증가하므로 테스트·로컬 실행용으로 타입 대체
 BigId = BigInteger().with_variant(Integer, 'sqlite')
+JsonData = JSON().with_variant(JSONB, 'postgresql')
 
 
 def _now() -> datetime:
@@ -22,6 +25,29 @@ class User(Base):
     nickname: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class ServerSession(Base):
+    '''서버 세션: 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
+
+    __tablename__ = 'sessions'
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # 토큰의 SHA-256 해시
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'))
+    data: Mapped[dict] = mapped_column(JsonData, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LlmUsage(Base):
+    '''사용자별 하루 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)'''
+
+    __tablename__ = 'llm_usage'
+
+    usage_key: Mapped[str] = mapped_column(String(80), primary_key=True)  # user:<user_id>
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)       # 한국 시간 날짜
+    request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class UserWallet(Base):

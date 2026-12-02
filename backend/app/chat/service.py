@@ -1,0 +1,116 @@
+'''챗봇 질문 처리 흐름 (tech_spec 6-3)
+
+1. 문제 풀이 중이면 409 QUIZ_IN_PROGRESS, 하루 요청 수 초과면 429 RATE_LIMITED
+2. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
+3. 질문 임베딩 → public_docs 검색 → 유사도 기준 이상만 남기고 재정렬
+4. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
+   - 사실 질문: 공시·보도자료 근거를 인용하지 않으면 "확인 가능한 근거가 없습니다" (F-15, F-16)
+   - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
+   - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
+5. 질문·답변·출처 카드를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
+'''
+
+from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
+
+from app.chat import prompts, state
+from app.chat.guard import MAX_QUESTION_CHARS, parse_route
+from app.chat.llm import LLMClient, LLMUnavailable
+from app.chat.retrieval import OFFICIAL_TYPES, SEARCH_LIMIT, Retriever, context_block, rerank, source_cards, valid_citations
+from app.config import get_settings
+from app.errors import AppError
+
+ROUTER_TOKENS = 300
+ANSWER_TOKENS = 1200
+
+
+@dataclass
+class ChatResult:
+    answer: str
+    answer_type: str      # answer / general / no_evidence / advice / off_topic / app_help
+    sources: list[dict] = field(default_factory=list)
+    remaining_today: int = 0
+
+
+def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Retriever) -> ChatResult:
+    question = question.strip()
+    if not question:
+        raise AppError(422, 'EMPTY_QUESTION', '질문을 입력해 주세요')
+    if len(question) > MAX_QUESTION_CHARS:
+        raise AppError(422, 'QUESTION_TOO_LONG', f'질문은 {MAX_QUESTION_CHARS}자 이내로 입력해 주세요')
+    settings = get_settings()
+    session_row = state.load_session(db, user_id)
+    if state.quiz_locked(session_row):
+        db.commit()
+        raise AppError(409, 'QUIZ_IN_PROGRESS', '문제를 푸는 동안에는 챗봇을 쓸 수 없어요. 다 풀고 나서 물어봐 주세요')
+    remaining = state.take_daily_quota(db, user_id, settings.llm_daily_limit)
+    if remaining is None:
+        db.commit()
+        raise AppError(429, 'RATE_LIMITED', f'오늘은 질문을 {settings.llm_daily_limit}번 모두 했어요. 내일 다시 물어봐 주세요')
+    db.commit()  # 요청 수는 LLM 실패와 관계없이 차감 (반복 실패 요청으로 비용이 나가는 것 방지)
+
+    context = state.context_messages(session_row)
+    try:
+        result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
+    except LLMUnavailable as exc:
+        raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
+    result.remaining_today = remaining
+    state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
+                                    'sources': result.sources, 'at': state.now_utc().isoformat()})
+    db.commit()
+    return result
+
+
+def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, retriever: Retriever,
+            min_score: float) -> ChatResult:
+    route = parse_route(llm.complete_json(prompts.ROUTER_SYSTEM, [*context, {'role': 'user', 'content': question}],
+                                          ROUTER_TOKENS), question)
+    if route.topic == 'off_topic':
+        return ChatResult(prompts.OFF_TOPIC_MESSAGE, 'off_topic')
+    if route.topic == 'app_help' and not route.advice:
+        return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
+
+    corp_code = retriever.find_corp(route.stock) if route.stock else None
+    vector = llm.embed([route.search_query])[0]
+    chunks = rerank(retriever.search(vector, corp_code, SEARCH_LIMIT), retriever.completed_chapters(user_id), min_score)
+
+    if route.advice:
+        return _advice(question, route.search_query, chunks, llm)
+
+    if chunks:
+        raw = llm.complete_json(prompts.ANSWER_SYSTEM, [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks)}],
+                                ANSWER_TOKENS)
+        citations = valid_citations(raw.get('citations'), len(chunks))
+        answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
+        cited_types = {chunks[n - 1].source_type for n in citations}
+        grounded = bool(answer.strip()) and bool(citations)
+        if route.kind == 'fact':
+            grounded = grounded and bool(cited_types & OFFICIAL_TYPES)
+        if grounded:
+            return ChatResult(answer.strip(), 'answer', source_cards(chunks, citations))
+
+    if route.kind == 'fact':
+        return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
+    raw = llm.complete_json(prompts.GENERAL_SYSTEM, [{'role': 'user', 'content': route.search_query}], ANSWER_TOKENS)
+    answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
+    if not answer.strip():
+        return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
+    return ChatResult(f'{prompts.GENERAL_NOTICE}\n{answer.strip()}', 'general')
+
+
+def _advice(question: str, search_query: str, chunks, llm: LLMClient) -> ChatResult:
+    '''매매 권유 질문: 거절 문구는 항상 맨 앞에 고정, 근거가 있으면 관련 내용만 덧붙임'''
+    if not chunks:
+        return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
+    raw = llm.complete_json(prompts.ADVICE_SYSTEM, [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}],
+                            ANSWER_TOKENS)
+    citations = valid_citations(raw.get('citations'), len(chunks))
+    answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
+    if not answer.strip() or not citations:
+        return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
+    return ChatResult(f'{prompts.ADVICE_NOTICE}\n{answer.strip()}', 'advice', source_cards(chunks, citations))
+
+
+def _user_prompt(question: str, search_query: str, chunks) -> str:
+    return f'[근거]\n{context_block(chunks)}\n\n[질문]\n{question}\n\n[질문 뜻]\n{search_query}'

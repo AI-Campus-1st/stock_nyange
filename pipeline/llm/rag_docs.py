@@ -1,0 +1,132 @@
+'''RAG 자료 만들기: DB 행 → 검색 문서(청크 목록) (DB·API 없이 계산하는 순수 함수)
+
+- 문서 종류와 public_docs 저장값
+  | 종류 | source_type | source_key | 청크 |
+  | 용어 사전 | lesson | glossary:<용어>:<분류> | 1개 |
+  | 학습 문항 | lesson | question:<문항 ID> | 1개 (지문·보기·정답·해설) |
+  | 공시 본문 | disclosure | 접수번호 14자리 | 본문 길이에 따라 여러 개 |
+  | 보도자료 | press | <출처>:<게시물 키> | 본문 길이에 따라 여러 개 |
+- 긴 본문 청킹: 줄 단위로 모아 CHUNK_CHARS 이하로 자르고, 앞 청크의 끝 OVERLAP_CHARS를 다음 청크 앞에 겹쳐 붙임.
+  모든 청크 맨 앞에 제목 줄을 붙여, 청크만 따로 검색돼도 어느 문서인지 알 수 있게 함
+- 청킹 기준값은 1차 값이며 품질 비교(experiments.md) 후 확정
+'''
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import date
+
+CHUNK_CHARS = 900
+OVERLAP_CHARS = 150
+MAX_CHUNKS_PER_DOC = 40   # 아주 긴 공시(정기보고서 등)의 임베딩 비용 상한
+
+CHAPTER_BY_CATEGORY = {'주식·시장': 1, '금융·경제': 2, '기업·공시': 3}
+LEARNING_PUBLISHER = '스톡냥이 학습 자료'
+DART_URL = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}'
+
+
+@dataclass
+class RagDoc:
+    kind: str                 # glossary / question / disclosure / press (metadata.kind)
+    source_type: str          # lesson / disclosure / press
+    source_key: str
+    title: str
+    url: str
+    published_at: date
+    chunks: list[str]
+    chapter_no: int | None = None
+    corp_code: str | None = None
+    publisher: str | None = None
+    metadata: dict = field(default_factory=dict)
+
+    def content_hash(self, embed_model: str) -> str:
+        '''내용·제목·임베딩 모델이 같으면 같은 값 → 다시 적재할 때 바뀐 문서만 임베딩'''
+        raw = json.dumps([embed_model, self.title, self.url, self.chunks], ensure_ascii=False)
+        return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def chunk_text(text: str, header: str, size: int = CHUNK_CHARS, overlap: int = OVERLAP_CHARS,
+               max_chunks: int = MAX_CHUNKS_PER_DOC) -> list[str]:
+    '''본문을 줄 단위로 묶어 청크로 나눔. 한 줄이 size보다 길면 글자 수로 자름'''
+    body_size = size - len(header) - 1
+    if body_size < 100:
+        raise ValueError('제목이 너무 길어 청크 본문 공간이 부족함')
+    lines = []
+    for line in (ln.strip() for ln in text.splitlines()):
+        while len(line) > body_size:
+            lines.append(line[:body_size])
+            line = line[body_size:]
+        if line:
+            lines.append(line)
+    chunks, current = [], ''
+    for line in lines:
+        if current and len(current) + 1 + len(line) > body_size:
+            chunks.append(current)
+            tail = current[-overlap:] if overlap else ''
+            current = tail if len(tail) + 1 + len(line) <= body_size else ''
+        current = f'{current}\n{line}' if current else line
+        if len(chunks) >= max_chunks:
+            break
+    if current and len(chunks) < max_chunks:
+        chunks.append(current)
+    return [f'{header}\n{c}' for c in chunks]
+
+
+def glossary_doc(row: dict, today: date) -> RagDoc:
+    term, category = row['term'], row['category']
+    english = f' ({row["english"]})' if row.get('english') else ''
+    lines = [f'[용어 사전] {term}{english}', f'분류: {category}' + (f' > {row["subcategory"]}' if row.get('subcategory') else ''),
+             f'풀이: {row["explanation"]}']
+    if row.get('source_hint'):
+        lines.append(f'주로 나오는 자료: {row["source_hint"]}')
+    updated = row.get('updated_at')
+    return RagDoc(kind='glossary', source_type='lesson', source_key=f'glossary:{term}:{category}', title=f'용어 사전: {term}',
+                  url=f'/glossary/{term}', published_at=updated.date() if updated else today, chunks=['\n'.join(lines)],
+                  chapter_no=CHAPTER_BY_CATEGORY.get(category), publisher=LEARNING_PUBLISHER,
+                  metadata={'term': term, 'category': category})
+
+
+def _choice_text(choice) -> str:
+    if isinstance(choice, dict):
+        return str(choice.get('text') or choice.get('label') or json.dumps(choice, ensure_ascii=False))
+    return str(choice)
+
+
+def question_doc(row: dict, today: date) -> RagDoc:
+    '''검수 완료 문항 (지문·보기·정답·해설). 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재'''
+    label = row.get('term') or row['qtype']
+    lines = [f'[학습 문항] {row["chapter_no"]}장 · {label}', f'문제: {row["prompt"]}']
+    for i, choice in enumerate(row.get('choices') or [], start=1):
+        lines.append(f'보기 {i}: {_choice_text(choice)}')
+    lines += [f'정답: {row["answer"]}', f'해설: {row["explanation"]}']
+    reviewed = row.get('reviewed_at')
+    return RagDoc(kind='question', source_type='lesson', source_key=f'question:{row["question_id"]}',
+                  title=f'학습 문항: {label}', url=f'/questions/{row["question_id"]}',
+                  published_at=reviewed.date() if reviewed else today, chunks=chunk_text('\n'.join(lines[1:]), lines[0]),
+                  chapter_no=row['chapter_no'], publisher=LEARNING_PUBLISHER,
+                  metadata={'question_id': row['question_id'], 'purpose': row.get('purpose'), 'qtype': row['qtype']})
+
+
+def disclosure_doc(row: dict) -> RagDoc | None:
+    body = (row.get('body') or '').strip()
+    if not body:
+        return None
+    header = f'[공시] {row["corp_name"]} {row["report_nm"]} ({row["rcept_dt"].isoformat()})'
+    meta = {'stock_code': row.get('stock_code'), 'report_nm': row['report_nm'], 'corp_cls': row.get('corp_cls')}
+    if row.get('risk_type'):
+        meta['risk_type'] = row['risk_type']
+    return RagDoc(kind='disclosure', source_type='disclosure', source_key=row['rcept_no'],
+                  title=f'{row["corp_name"]} {row["report_nm"]}', url=DART_URL.format(row['rcept_no']),
+                  published_at=row['rcept_dt'], chunks=chunk_text(body, header), corp_code=row['corp_code'],
+                  publisher=f'{row["corp_name"]} (DART 전자공시)', metadata=meta)
+
+
+def press_doc(row: dict) -> RagDoc | None:
+    body = (row.get('body') or '').strip()
+    if not body:
+        return None
+    publisher = row.get('publisher') or row['source']
+    header = f'[보도자료] {publisher} {row["title"]} ({row["published_at"].isoformat()})'
+    return RagDoc(kind='press', source_type='press', source_key=f'{row["source"]}:{row["source_key"]}'[:60],
+                  title=row['title'], url=row['url'], published_at=row['published_at'], chunks=chunk_text(body, header),
+                  publisher=publisher, metadata={'source': row['source']})
