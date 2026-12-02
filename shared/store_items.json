@@ -1,0 +1,86 @@
+{
+  "version": "2026-12-01",
+  "canvas": {"width": 1060, "height": 1484, "base_image": "mascot/mascot_full.webp"},
+  "slots": [
+    {"slot": "background", "name": "배경", "layer": 0},
+    {"slot": "outfit", "name": "옷", "layer": 2},
+    {"slot": "neck", "name": "목", "layer": 3},
+    {"slot": "eyewear", "name": "안경", "layer": 4},
+    {"slot": "hat", "name": "모자", "layer": 5},
+    {"slot": "handheld", "name": "소품", "layer": 6}
+  ],
+  "earn_rules": {
+    "lesson_complete": 10,
+    "word_correct": 2,
+    "chapter_complete": 100,
+    "streak_7": 50,
+    "course_complete": 300
+  },
+  "coin_packages": [
+    {"package_id": "coins_100", "coins": 100, "price_krw": 1000},
+    {"package_id": "coins_550", "coins": 550, "price_krw": 5000},
+    {"package_id": "coins_1200", "coins": 1200, "price_krw": 10000}
+  ],
+  "items": [
+    {
+      "item_id": "bg_library", "slot": "background", "name": "도서관 배경", "price": 120, "sort_order": 10,
+      "description": "책장이 가득한 공부방",
+      "svg": "<rect width='1060' height='1484' fill='#f3e3c3'/><g fill='#8b5a2b'><rect x='0' y='300' width='1060' height='24'/><rect x='0' y='640' width='1060' height='24'/><rect x='0' y='980' width='1060' height='24'/></g><g><rect x='40' y='170' width='50' height='130' fill='#c0392b'/><rect x='100' y='190' width='40' height='110' fill='#2e86c1'/><rect x='150' y='160' width='60' height='140' fill='#27ae60'/><rect x='820' y='180' width='50' height='120' fill='#8e44ad'/><rect x='880' y='160' width='60' height='140' fill='#d35400'/><rect x='950' y='200' width='45' height='100' fill='#16a085'/><rect x='40' y='510' width='60' height='130' fill='#2c3e50'/><rect x='110' y='530' width='45' height='110' fill='#c0392b'/><rect x='860' y='500' width='55' height='140' fill='#2e86c1'/><rect x='925' y='520' width='50' height='120' fill='#f39c12'/><rect x='60' y='850' width='55' height='130' fill='#27ae60'/><rect x='900' y='860' width='60' height='120' fill='#8e44ad'/></g>"
+    },
+    {
+      "item_id": "bg_night", "slot": "background", "name": "밤하늘 배경", "price": 150, "sort_order": 20,
+      "description": "별이 뜬 조용한 밤",
+      "svg": "<rect width='1060' height='1484' fill='#1b2a4a'/><circle cx='880' cy='180' r='90' fill='#f7e9a0'/><circle cx='915' cy='160' r='80' fill='#1b2a4a'/><g fill='#ffffff'><circle cx='120' cy='140' r='6'/><circle cx='260' cy='90' r='4'/><circle cx='700' cy='120' r='5'/><circle cx='980' cy='420' r='4'/><circle cx='90' cy='520' r='5'/><circle cx='1000' cy='760' r='6'/><circle cx='60' cy='900' r='4'/><circle cx='760' cy='300' r='3'/></g><rect y='1300' width='1060' height='184' fill='#24375e'/>"
+    },
+    {
+      "item_id": "outfit_hoodie", "slot": "outfit", "name": "민트 후드티", "price": 200, "sort_order": 30,
+      "description": "편하게 공부할 때 입는 후드티",
+      "svg": "<path d='M300 420 Q480 380 650 420 L710 780 Q480 840 250 780 Z' fill='#7fcdbb' opacity='0.95'/><path d='M380 650 L580 650 L570 760 L390 760 Z' fill='#6bb8a6'/><path d='M420 410 Q480 470 540 405' fill='none' stroke='#5aa392' stroke-width='14'/>"
+    },
+    {
+      "item_id": "outfit_raincoat", "slot": "outfit", "name": "노란 우비", "price": 180, "sort_order": 40,
+      "description": "비 오는 날에도 학습",
+      "svg": "<path d='M160 430 Q470 360 730 420 L790 1130 Q470 1180 120 1130 Z' fill='#f4d03f' opacity='0.93'/><g fill='#b7950b'><circle cx='460' cy='560' r='14'/><circle cx='460' cy='700' r='14'/><circle cx='460' cy='840' r='14'/><circle cx='460' cy='980' r='14'/></g>"
+    },
+    {
+      "item_id": "neck_scarf", "slot": "neck", "name": "빨간 목도리", "price": 80, "sort_order": 50,
+      "description": "포근한 겨울 목도리",
+      "svg": "<path d='M350 380 Q480 450 610 360 L620 425 Q480 515 345 445 Z' fill='#d6453d'/><path d='M540 425 L595 610 L530 620 L500 445 Z' fill='#b83228'/>"
+    },
+    {
+      "item_id": "neck_medal", "slot": "neck", "name": "학습왕 메달", "price": 100, "sort_order": 60,
+      "description": "꾸준히 공부한 냥이의 메달",
+      "svg": "<path d='M420 400 L470 555 L520 400' fill='none' stroke='#2e6fd6' stroke-width='18'/><circle cx='470' cy='585' r='44' fill='#f2c230' stroke='#a87a00' stroke-width='6'/><circle cx='470' cy='585' r='24' fill='none' stroke='#a87a00' stroke-width='4'/>"
+    },
+    {
+      "item_id": "eye_sunglasses", "slot": "eyewear", "name": "선글라스", "price": 90, "sort_order": 70,
+      "description": "햇빛 강한 날의 필수품",
+      "svg": "<ellipse cx='410' cy='282' rx='60' ry='46' fill='#1d1d2b' opacity='0.92'/><ellipse cx='538' cy='232' rx='60' ry='46' fill='#1d1d2b' opacity='0.92'/><line x1='466' y1='268' x2='484' y2='246' stroke='#1d1d2b' stroke-width='10'/>"
+    },
+    {
+      "item_id": "eye_monocle", "slot": "eyewear", "name": "외알 안경", "price": 70, "sort_order": 80,
+      "description": "공시를 꼼꼼히 읽는 탐정 안경",
+      "svg": "<circle cx='538' cy='232' r='58' fill='none' stroke='#d4a017' stroke-width='10'/><path d='M592 252 Q645 360 605 470' fill='none' stroke='#d4a017' stroke-width='5'/>"
+    },
+    {
+      "item_id": "hat_crown", "slot": "hat", "name": "왕관", "price": 300, "sort_order": 90,
+      "description": "수료생을 위한 반짝이는 왕관",
+      "svg": "<g transform='rotate(-12 480 120)'><polygon points='370,150 390,60 440,120 480,40 520,120 570,60 590,150' fill='#f2c230' stroke='#a87a00' stroke-width='6'/><rect x='370' y='140' width='220' height='30' fill='#e0b020' stroke='#a87a00' stroke-width='6'/><circle cx='480' cy='50' r='14' fill='#e0405a'/></g>"
+    },
+    {
+      "item_id": "hat_beret", "slot": "hat", "name": "빨간 베레모", "price": 110, "sort_order": 100,
+      "description": "예술가 느낌의 베레모",
+      "svg": "<ellipse cx='470' cy='120' rx='200' ry='82' fill='#c0392b' transform='rotate(-14 470 120)'/><circle cx='478' cy='40' r='16' fill='#922b21'/>"
+    },
+    {
+      "item_id": "hand_newspaper", "slot": "handheld", "name": "경제 신문", "price": 60, "sort_order": 110,
+      "description": "오늘의 경제 뉴스",
+      "svg": "<g transform='rotate(-10 620 780)'><rect x='545' y='680' width='160' height='200' fill='#fdfcf5' stroke='#555555' stroke-width='5'/><rect x='560' y='700' width='130' height='26' fill='#333333'/><g stroke='#999999' stroke-width='6'><line x1='560' y1='750' x2='690' y2='750'/><line x1='560' y1='780' x2='690' y2='780'/><line x1='560' y1='810' x2='650' y2='810'/><line x1='560' y1='840' x2='690' y2='840'/></g></g>"
+    },
+    {
+      "item_id": "hand_magnifier", "slot": "handheld", "name": "돋보기", "price": 60, "sort_order": 120,
+      "description": "공시 속 숫자를 찾는 돋보기",
+      "svg": "<circle cx='645' cy='720' r='56' fill='#cfe8ff' fill-opacity='0.5' stroke='#5a3e1b' stroke-width='12'/><line x1='605' y1='762' x2='545' y2='845' stroke='#5a3e1b' stroke-width='18' stroke-linecap='round'/>"
+    }
+  ]
+}

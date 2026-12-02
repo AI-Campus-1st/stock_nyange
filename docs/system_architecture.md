@@ -9,10 +9,10 @@
 |---|---|
 | 사전 처리 | 외부 데이터 수집, 종목 기준 정보 정리, 공시 LLM 분류·요약, 업종 대장주 선정, 급변일 탐지, 실데이터 문항 생성, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
 | 사람 검수 | 단어 카드·단어 문제와 실데이터 문항은 검수 완료 표시가 있는 것만 출제 |
-| 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇 답변으로 한정 |
+| 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇 답변과 커뮤니티 글·댓글 판별(심화, 1건 단위)로 한정 |
 | 계층 독립성 | 수집·처리·서비스 계층을 독립 실행. 수집이 실패해도 서비스는 마지막으로 적재된 데이터로 동작 |
 | 재실행 안전성 | 파이프라인 각 단계는 upsert로 적재해 재실행 시 중복 적재 없음 (`pipeline/run_all.py`) |
-| 개인 데이터 최소화 | 체험 모드 데이터는 세션에만 보관. 로그인 사용자만 DB 저장. 보유 수량·금액 미수집. 외부 LLM에는 챗봇 질문과 공개 문서만 전송 |
+| 개인 데이터 최소화 | 체험 모드 데이터는 세션에만 보관. 로그인 사용자만 DB 저장. 보유 수량·금액 미수집. 외부 LLM에는 챗봇 질문과 공개 문서, 커뮤니티 글·댓글 본문(심화)만 전송 |
 
 ## 2. 전체 구성도
 
@@ -36,13 +36,13 @@ flowchart LR
     end
 
     subgraph STORE[저장소]
-        D1[(PostgreSQL<br/>raw · mart · 학습 · 사용자)]
+        D1[(PostgreSQL<br/>raw · mart · 학습 · 사용자<br/>커뮤니티 심화)]
         D2[(pgvector<br/>public_docs)]
     end
 
     subgraph SVC[서비스]
         B1[Backend API<br/>FastAPI]
-        F1[Frontend PWA<br/>용어 학습·단어장·도전·프로필 탭<br/>계정·플로팅 챗봇]
+        F1[Frontend PWA<br/>학습·단어장·도전·프로필 탭<br/>커뮤니티 탭 심화<br/>계정·플로팅 챗봇]
     end
 
     LLM[LLM API<br/>OpenAI]
@@ -78,10 +78,10 @@ flowchart LR
 | 수집 | `pipeline/collect/` | 외부 API 호출, 크롤링, 원본 적재 | 외부 데이터 | `raw_*` 테이블 |
 | 정제·지표 | `pipeline/process/` | 계정과목 표준화, 종목 기준 정보, 업종 대장주 선정, 급변일 탐지 | `raw_*`, `mart_disclosure_labels` | `corp_master`, `mart_sector_leaders`, `mart_price_jumps` |
 | 실데이터 문항 생성 (도전) | `pipeline/process/` | 문항 유형별 템플릿으로 후보·정답·오답 보기 생성, 자동 검사(정답 유일성, 보기 간 차이, 정답 노출 여부) | mart 테이블 | `learn_questions` (검수 대기 상태) |
-| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩 | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary` | `mart_disclosure_labels`, `public_docs` |
+| LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩, 커뮤니티 글·댓글 주기 DB 스캔 재판별(심화) | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary`, `community_posts`, `community_comments` | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
-| Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 맞춤 문제, 업종 대장주 비교 조회, RAG 챗봇, 세션·계정 관리 | DB, VectorDB, LLM API | JSON 응답 |
-| Frontend | `frontend/` | PWA. 하단 탭 [용어 학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목), 레슨(단어 카드·단어 테스트), 수료, 업종 대장주 비교, 계정(오른쪽 위 프로필 사진, 로그인), 플로팅 챗봇 | Backend API | 화면 |
+| Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 맞춤 문제, 업종 대장주 비교 조회, 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 LLM 게시물 판별(심화) | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
+| Frontend | `frontend/` | PWA. 하단 탭 [학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목, [냥이 꾸미기] 버튼), 레슨(단어 카드·단어 테스트), 냥이 꾸미기(스토어·옷장)·코인 충전, 수료, 업종 대장주 비교, 계정(오른쪽 위 프로필 사진, 로그인), 플로팅 챗봇. 심화 구현 시 하단 탭 5번째 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
 | 공통 | `shared/` | 공통 스키마, 설정, 용어 사전, 문항 기준값, 상장 규정 기준값, 관리종목·상장폐지 사유 분류 매핑 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
 
@@ -115,7 +115,7 @@ sequenceDiagram
     participant B as Backend API
     participant DB as PostgreSQL
 
-    U->>F: 용어 학습 탭 진입 (앱 첫 화면)
+    U->>F: 학습 탭 진입 (앱 첫 화면)
     F->>B: 진도 조회 (세션 또는 user_id)
     B->>DB: user_lesson_progress, user_words, user_learning 조회
     B-->>F: 오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수 (수료 후에는 수료 후 카드)
@@ -166,8 +166,9 @@ sequenceDiagram
 |---|---|---|
 | raw | PostgreSQL | `raw_corp_codes`, `raw_corp_info`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures`, `raw_kind_managed`, `raw_market_actions`, `raw_delisting`, `raw_prices`, `raw_indicators`, `raw_press_releases`, `raw_news`. 모두 `source`, `collected_at` 컬럼과 기본 키 |
 | mart | PostgreSQL | `corp_master`, `mart_disclosure_labels`, `mart_sector_leaders`, `mart_price_jumps` |
-| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항·맞춤 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options` |
-| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`. 로그인 사용자만 |
+| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항·맞춤 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
+| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
+| 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 작성은 로그인 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
 | 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개, 챗봇 대화. 세션 종료·만료 시 삭제 |
 
@@ -180,10 +181,10 @@ sequenceDiagram
 | 계정 | 닉네임 + 비밀번호 해시. 이메일·실명·전화번호 미수집 |
 | 세션 | `SESSION_SECRET_KEY`로 서명한 서버 세션 |
 | 데이터 격리 | 사용자 테이블 조회 시 세션의 `user_id`를 서버에서 필터로 강제. 클라이언트가 보낸 `user_id`는 사용하지 않음 |
-| 외부 LLM 전송 범위 | 챗봇 질문과 근거 문서 청크(학습 자료·공시·보도자료)만. 닉네임·학습 기록·관심 종목 목록 미전송 |
-| 데이터 삭제 | 로그인 사용자 요청 시 학습 기록·단어장·도전 기록·보상·관심 종목·계정 행을 함께 삭제 (T-23) |
+| 외부 LLM 전송 범위 | 챗봇 질문과 근거 문서 청크(학습 자료·공시·보도자료), 커뮤니티 글·댓글 본문(심화)만. 닉네임·학습 기록·관심 종목 목록 미전송 |
+| 데이터 삭제 | 로그인 사용자 요청 시 학습 기록·단어장·도전 기록·보상·관심 종목·계정 행을 함께 삭제 (T-23). 심화 커뮤니티 구현 후에는 내 글·댓글·좋아요·신고도 함께 삭제 |
 | 비밀 값 | API 키·DB 계정은 `.env`에만 보관하고 커밋하지 않음 (`.env.example` 참고) |
-| 투자 권유 차단 | 챗봇 금칙어 필터와 매매 권유 질문 거절, 매매 판단 유도 문항 금지, 화면 면책 문구 |
+| 투자 권유 차단 | 챗봇 금칙어 필터와 매매 권유 질문 거절, 매매 판단 유도 문항 금지, 화면 면책 문구. 심화 커뮤니티는 등록 시 LLM 게시물 판별과 주기 DB 스캔 재판별(신고된 글 우선) |
 | 채점 무결성 | 정답·해설은 응답 제출 후에만 내려보내고, 채점은 서버에서 수행 |
 
 ## 7. 배포 구성

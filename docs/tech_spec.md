@@ -22,15 +22,17 @@ Nov 30, 2026 · @안현우
 | `pipeline/run_all.py` | 실행 골격만 존재. 단계 목록 `STEPS`는 전부 주석 |
 | `docker-compose.yml` | `db`(pgvector/pgvector:pg16)는 기본 실행. backend·frontend는 `app` 프로필, pipeline은 `batch` 프로필로 정의만 있고 Dockerfile 미작성 |
 | `docs/data_spec.md` | 보도자료 4개 출처 수집 상세, KIND·한국거래소 수집 확인 결과, DART·금융위 주식시세정보·FinanceDataReader 시험 결과, 용도별 데이터 기간 작성됨 |
-| `docs/schema.sql` | 테이블 35개 초안 (raw 12, mart 6, 학습 콘텐츠 7, 사용자·세션 9, 벡터 1). db 첫 실행 때 자동 적용 |
-| `docs/requirements.md` | 요구사항 25개 (필수 22, 선택 1, 심화 2) |
+| `docs/schema.sql` | 테이블 46개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화)). db 첫 실행 때 자동 적용 |
+| `docs/requirements.md` | 요구사항 32개 (필수 22, 선택 4, 심화 6) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
 | `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님 |
 | `pipeline/process/` | `kospi_pbr.py` 1개 (6-1 파이프라인 단계와 연결되지 않음) |
-| `ml/notebooks/` | `label_count.py`(이전 범위의 라벨 건수 집계, 현재 사용 안 함), `price_volatility_distribution.py`(일 변동성 분포, 시세 보정 검증), `market_volatility_banner.py` |
-| `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력) |
+| `ml/notebooks/` | `price_volatility_distribution.py`(일 변동성 분포, 시세 보정 검증) |
+| `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |
 | `tests/` | `test_kospi_pbr.py` |
-| `pipeline/llm/`, `backend/app/`, `frontend/` | `.gitkeep`만 존재 |
+| `pipeline/llm/` | `.gitkeep`만 존재 |
+| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52)만 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 15개(`backend/tests/`) |
+| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 충전 화면만 구현(PWA 앱 틀·프로필 탭 진입 버튼은 미구현). 마스코트 전신 그림은 `frontend/public/mascot/` |
 
 ### 상태 표기
 
@@ -85,10 +87,17 @@ Nov 30, 2026 · @안현우
 | F-20 | 질문 유형 라우팅 (Agent형) | 심화 | backend |
 | F-23 | 데이터 자동 갱신 (cron) | 심화 | pipeline |
 | F-45 | 앱 화면 구성 (PWA, 하단 탭 4개, 계정 화면) | 필수 | frontend |
+| F-46 | 커뮤니티 게시판 (하단 탭 5번째, 글·댓글·좋아요) | 심화 | backend, frontend |
+| F-47 | 종목별 게시판 | 심화 | backend, frontend |
+| F-48 | 숨김 처리와 주기 DB 스캔 (신고는 기록만) | 심화 | pipeline/llm(DB 스캔 재판별 배치), backend(신고 API), frontend |
+| F-49 | LLM 게시물 판별 | 심화 | backend(등록·수정 시 판별), pipeline/llm(스캔 재판별), shared(금칙어, 판별 프롬프트) |
+| F-50 | 냥이 꾸미기 스토어·옷장 (프로필 탭 진입, 구매, 슬롯별 착용, 미리 입어 보기) | 선택 | backend, frontend, shared |
+| F-51 | 학습 코인 적립 (같은 사건 1회) | 선택 | backend |
+| F-52 | 코인 충전 (유료, 개발 단계 모의 결제) | 선택 | backend, frontend |
 
 ## 3. 시스템 아키텍처
 
-외부 데이터 수집, 지표 산출, 공시 LLM 처리, 실데이터 문항 생성과 임베딩은 배치 파이프라인이 미리 수행하고, 서비스는 저장된 결과를 조회함. 실시간 LLM 호출은 챗봇 답변으로 한정함.
+외부 데이터 수집, 지표 산출, 공시 LLM 처리, 실데이터 문항 생성과 임베딩은 배치 파이프라인이 미리 수행하고, 서비스는 저장된 결과를 조회함. 실시간 LLM 호출은 챗봇 답변으로 한정함 (심화 커뮤니티 구현 시 글·댓글 1건 단위 판별 추가).
 
 > 그림: 시스템 구성도 (외부 데이터 7종, 배치 모듈 4개(11단계), 저장소 2종, 서비스 2종). 원본 문서의 그림은 저장소에 포함되지 않음. 같은 구성은 `docs/system_architecture.md` 구성도 참고
 
@@ -109,10 +118,10 @@ Nov 30, 2026 · @안현우
 | --- | --- |
 | 사전 처리 | 수집, 종목 기준 정보 정리, 공시 분류·요약, 업종 대장주 선정, 급변일 탐지, 실데이터 문항 생성, 임베딩은 배치에서 수행 후 저장 |
 | 사람 검수 | 레슨·문항은 `reviewed = TRUE`인 것만 출제 |
-| 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇으로 한정 |
+| 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇과 커뮤니티 글·댓글 판별(심화, 1건 단위)로 한정 |
 | 계층 독립성 | 수집이 실패해도 서비스는 마지막 적재 데이터로 동작 |
 | 재실행 안전성 | 각 단계 upsert 적재로 재실행 시 중복 없음 |
-| 개인 데이터 최소화 | 체험 모드는 세션에만 보관, 로그인 사용자만 DB 저장, 보유 수량·금액 미수집, 외부 LLM에는 챗봇 질문과 공개 문서만 전송 |
+| 개인 데이터 최소화 | 체험 모드는 세션에만 보관, 로그인 사용자만 DB 저장, 보유 수량·금액 미수집, 외부 LLM에는 챗봇 질문과 공개 문서, 커뮤니티 글·댓글 본문(심화)만 전송 |
 
 - 단계별 처리 흐름(학습, 도전, 챗봇 질의)은 6-2\~6-7, 배포 구성은 9-3 참고
 
@@ -132,13 +141,15 @@ Nov 30, 2026 · @안현우
 | DB | PostgreSQL | 16 | raw·mart·학습 콘텐츠·사용자·세션 테이블 | 확정 |
 | DB 접근 | SQLAlchemy 2 + psycopg 3 | 착수 시 고정 | 테이블 정의, `INSERT ... ON CONFLICT` upsert | 확정 (팀 결정) |
 | 스키마 이력 관리 | Alembic | 착수 시 고정 | 테이블 생성·변경 이력 관리 (마이그레이션) | 확정 (팀 결정) |
-| LLM | OpenAI API | 모델 미정 | 공시 분류·요약, 소비자경보 분류, 챗봇 답변, 단어 카드·문항 초안(사람 검수) | 초안 |
+| LLM | OpenAI API | 모델 미정 | 공시 분류·요약, 소비자경보 분류, 챗봇 답변, 단어 카드·문항 초안(사람 검수), 커뮤니티 게시물 판별(심화) | 초안 |
 | LLM 호출 방식 | 공급자 SDK 직접 호출 (LangChain 미사용) | 착수 시 고정 | RAG 검색·프롬프트 구성·출처 검증을 직접 구현 | 확정 (팀 결정) |
 | 임베딩 | OpenAI `text-embedding-3-small` | - | 학습 자료·공시·보도자료 청크 임베딩. 벡터 차원 1536 | 확정 (팀 결정) |
 | VectorDB | pgvector | PostgreSQL 16용 (`pgvector/pgvector:pg16`) | `public_docs` | 확정 (팀 결정) |
-| Backend | FastAPI + Pydantic + Uvicorn | 착수 시 고정 | REST API, 세션, 단어 테스트 출제·채점, 단어장, 도전, 보상, 관심 종목, RAG | 확정 (팀 결정) |
+| Backend | FastAPI + Pydantic + Uvicorn | 0.165.0, 2.14.4, 0.55.0 (`backend/requirements.txt`) | REST API, 세션, 단어 테스트 출제·채점, 단어장, 도전, 보상, 관심 종목, RAG | 확정 (팀 결정) |
+| ORM·DB 드라이버 | SQLAlchemy + psycopg | 2.1.9, 3.3.9 | 스토어·코인 테이블 접근, 트랜잭션과 행 잠금(SELECT ... FOR UPDATE). 테스트는 SQLite | 확정 (구현) |
+| 결제 | 결제 공급자 인터페이스(`backend/app/payments.py`) + 개발용 모의 결제 | - | 코인 충전 승인(F-52). 실제 결제 대행사는 미정 | 제안 |
 | 세션 저장소 | PostgreSQL `sessions` 테이블 | - | 체험 레슨 기록, 챗봇 대화 맥락, 로그인 상태 | 확정 (팀 결정) |
-| Frontend | React + Vite (JavaScript) | 착수 시 고정 | 하단 탭 4개(용어 학습·단어장·도전·프로필), 레슨·수료·관심 종목·대장주 비교·계정 화면, 플로팅 챗봇 | 확정 (팀 결정) |
+| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7 (`frontend/package.json`) | 하단 탭 4개(학습·단어장·도전·프로필, 심화 커뮤니티 구현 시 5개), 레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
 | PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa` 제안) | 착수 시 고정 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 | 확정 (팀 결정, 라이브러리는 제안) |
 | 차트 | Apache ECharts | 착수 시 고정 | 단어 카드·문항 차트, 업종 대장주 수익률 비교, 모의 계좌 수익률, 학습 달력 | 확정 (팀 결정) |
 | 스타일 | Tailwind CSS | 착수 시 고정 | 화면 레이아웃, 상태·구간 색상 | 확정 (팀 결정) |
@@ -173,22 +184,22 @@ Nov 30, 2026 · @안현우
 
 ## 5. 디렉토리 구조와 모듈별 책임
 
-모노레포로 구성되며, 수집·처리(`pipeline/`), 분석 노트북(`ml/notebooks/`), 서비스(`backend/`, `frontend/`)가 디렉터리 단위로 분리됨. `docs/schema.sql`과 `shared/` 변경은 팀 전원 리뷰 대상임.
+모노레포로 구성되며, 수집·처리(`pipeline/`), 분석 노트북(`ml/notebooks/`), 서비스(`backend/`, `frontend/`)가 디렉터리 단위로 분리됨. `docs/schema.sql`과 `shared/` 변경은 팀 전원 리뷰 대상임. 담당 열은 기획안 7-1의 역할(A: 데이터 기반·화면·배포, B: 분석·학습 백엔드, C: LLM·RAG·계정) 기준임.
 
 | 경로 | 책임 | 담당 | 산출물 |
 | --- | --- | --- | --- |
-| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | 데이터 파이프라인 | `raw_*` 테이블 |
-| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | 데이터 파이프라인 (문항 생성은 분석) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
-| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩 | LLM·RAG | `mart_disclosure_labels`, `public_docs` |
-| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | 데이터 파이프라인 | - |
-| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | 분석 | 실험 기록 (`docs/experiments.md`) |
-| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, RAG 챗봇 | 서비스·배포, LLM·RAG(챗봇 API) | JSON 응답 |
-| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 용어 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교 화면, 플로팅 챗봇, Web App Manifest·서비스 워커 | 서비스·배포 | 웹 화면 |
+| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | A (보도자료 수집은 C) | `raw_*` 테이블 |
+| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | A (종목 기준 정보), B (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
+| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | C | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
+| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | A | - |
+| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | B | 실험 기록 (`docs/experiments.md`) |
+| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | B (학습 API), C (공통 틀·계정·챗봇 API) | JSON 응답 |
+| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | A | 웹 화면 |
 | `shared/` | 공통 스키마, 설정, 용어 사전, 상장폐지·관리종목 사유 분류 매핑 표, 문항 기준값, 상장 규정 기준값(`listing_rules.csv`), 레슨 원고 | 팀 전원 리뷰 | - |
-| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | 데이터 파이프라인 | - |
+| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | A | - |
 | `tests/` | 단위·통합 테스트 | 전원 | - |
-| `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 기획·PM | - |
-| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | 기획·PM | - |
+| `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 전원 작성, A 취합 | - |
+| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | A | - |
 
 ### 모듈 경계 규칙 (제안)
 
@@ -215,6 +226,7 @@ Nov 30, 2026 · @안현우
 | 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
 | 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
+| 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (제안, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
 
 공통 규칙
 
@@ -310,7 +322,7 @@ Nov 30, 2026 · @안현우
 | 수료 | 1~3장 레슨 모두 완료 시 `user_learning.completed_on` 기록 |
 | 모의 계좌 지급 | 수료 사용자가 `reward_stock_options`에서 1개 선택 → 지급일 종가로 `shares = 가상 지급 금액 ÷ 종가`(소수 6자리) 계산해 `user_mock_holdings` 저장. 평가금액·수익률은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가 (제안) |
 | 맞춤 문제 | 6-1의 10단계가 매주 수료 사용자 관심 종목에 대해 `purpose = 'custom'` 문항 후보 생성, 도전 탭 "내 종목" 묶음으로 출제(최근 공시 위험 유형, 대장주 대비 흐름). 검수 부담을 줄이기 위해 맞춤 문항은 템플릿 자동 검사만 통과하면 출제하고 표본 검수 (제안, 11-2) |
-| 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 용어 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
+| 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
 | 출제 금지 | 매매 판단을 묻는 문항, 미래 예측 문항 |
 
 ### 6-7. 실데이터 문항 생성 (F-36, 도전)
@@ -331,6 +343,41 @@ Nov 30, 2026 · @안현우
 | 재현성 | 생성 규칙 버전(`rule_version`)과 정답 근거(`evidence`)를 문항과 함께 저장해 기준이 바뀌면 재생성 대상 식별 |
 | 품질 기록 | 유형별 자동 생성 건수, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록 |
 | 해설 원칙 | `jump_cause`는 "같은 시기에 나온 공시"로만 설명 |
+
+### 6-8. 커뮤니티 (심화: F-46\~F-49)
+
+필수 기능 구현 후 진행하는 심화 기능. 외부 커뮤니티 글은 수집하지 않고 서비스 안의 자체 커뮤니티로 운영함. 기능 정의는 기획안 2-12, 화면은 `docs/screen_spec.md` 18절(SCR-10, SCR-11, POP-05, POP-06), 테이블은 `docs/schema.sql` 6장
+
+| 항목 | 명세 |
+| --- | --- |
+| 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 최신순(`created_at DESC`) 또는 좋아요순(`like_count DESC`)으로 20개씩 커서 페이지. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 `corp_master`에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`) |
+| 권한 | 읽기는 세션 없이도 가능. 작성·수정·삭제·좋아요·신고는 로그인(`401 UNAUTHORIZED`). 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
+| 작성 제한 | 사용자별 1분 1건, 하루 20건(글·댓글 합산, 초안). 초과 시 `429 RATE_LIMITED`. 제목 50자, 본문 2,000자, 댓글 500자 초과는 `422` |
+| 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
+| 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
+| LLM 실패 대응 | 시간 초과(제안 5초)·오류 시 `shared/`의 금칙어 필터로 1차 판단: 걸리면 `hidden`(`method = 'keyword'`), 아니면 `pending`으로 게시(`verdict = 'pending'`). 다음 DB 스캔에서 다시 판별 |
+| 주기 DB 스캔 (F-48) | `pipeline/llm`의 스캔 배치(EC2 cron, 제안 30분 간격)가 글·댓글 테이블을 스캔해 재판별 대상을 고름. 대상과 처리 순서: ① `status = 'pending'` ② `last_reported_at > moderated_at`(마지막 판별 이후 신고 접수) ③ `prompt_version IS DISTINCT FROM 현재 버전`(판별 기준 변경 시 전체 재판별, 금칙어로만 판단해 버전이 비어 있는 글 포함, 최근 글부터). 1회 실행 처리 한도(제안 500건)를 두고 남은 대상은 다음 실행으로 넘김. 판별 결과로 `status`·`hidden_reason`·`moderated_at`·`prompt_version`을 갱신하고 `community_moderations`에 `trigger_type = 'scan'`으로 기록. 숨김 여부는 판별 결과로만 정함 |
+| 신고 | 같은 사용자는 같은 대상을 1회만 신고(`409 ALREADY_REPORTED`), 본인 글 신고 불가. 신고는 `community_reports`에 기록하고 대상의 `report_count`, `last_reported_at`만 갱신하며 게시 상태는 바꾸지 않음. 다음 DB 스캔의 ② 대상이 됨 |
+| 숨김 이후 | 작성자는 "숨김 처리됨: 사유"를 보고 글을 수정할 수 있으며, 수정하면 다시 판별(`trigger_type = 'edit'`). DB 스캔 재판별이 `ok`면 다시 `visible` |
+| 집계 값 | `like_count`, `comment_count`, `report_count`는 해당 행 추가·삭제와 같은 트랜잭션에서 갱신 |
+| 챗봇과의 관계 | 커뮤니티 글은 `public_docs`에 임베딩하지 않음. 챗봇은 커뮤니티 글을 근거로 쓰지 않음 |
+| 품질 기록 | 판별 정확도(기획안 2-10), 유형별 숨김 건수, DB 스캔 실행별 재판별 건수와 결과가 바뀐 건수(신고된 글 중 숨김으로 바뀐 비율 포함)를 `docs/experiments.md`에 기록 |
+
+### 6-9. 냥이 꾸미기 스토어와 코인 (F-50~F-52)
+
+| 항목 | 명세 |
+| --- | --- |
+| 진입 | 하단 [프로필] 탭(SCR-08)의 [냥이 꾸미기] 버튼 → SCR-12. 코인 잔액·충전 버튼은 SCR-12 위쪽에 표시 |
+| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
+| 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
+| 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
+| 적립 (F-51) | `award_coins(user_id, reason, ref_key)`를 서버 내부에서만 호출(레슨 완료 API 등). 사유별 금액은 카탈로그 `earn_rules`. 같은 사유·참조는 `coin_ledger` UNIQUE 키로 1회만 지급. 클라이언트가 직접 적립하는 API 없음 |
+| 구매 (F-50) | 판매 중 아이템 확인 → 보유 여부 확인 → 지갑 행 잠금(SELECT ... FOR UPDATE) → 잔액 확인 → 원장(음수) 기록·잔액 차감·보유 추가를 한 트랜잭션에서 처리. 동시 구매는 `user_items` 기본 키로 1회만 성공 |
+| 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
+| 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
+| 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
+| 인증 | 세션 로그인(F-03) 구현 전까지 `AUTH_MODE=dev`일 때만 `X-Dev-User` 헤더 닉네임으로 사용자 식별(없으면 생성). 운영 모드에서는 401. 세션 인증 구현 시 `get_current_user_id` 의존성만 교체 |
+| 코인 용도 제한 | 꾸미기 아이템 전용. 주식·모의 계좌·현금 전환 없음, 무작위 뽑기(확률형) 아이템 없음 |
 
 ## 7. 데이터 명세
 
@@ -392,23 +439,34 @@ Nov 30, 2026 · @안현우
 | mart | `mart_sector_trend` | 결산 기준일, 시장, 거래소 업종명, 업종 종목 수, 대장주 수익률·시장 수익률·초과 수익률(1·3·6개월), 표시 문구 | (기준일, 시장, 업종) |
 | mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전 | 접수번호 |
 | mart | `mart_price_jumps` | 종목코드, 급변일, 일 수익률, 120거래일 변동성, 원인 후보 공시, 후보 수, 문항 사용 가능 여부, 규칙 버전 | (종목코드, 급변일, 규칙 버전) |
-| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 자료 출현 빈도 | 용어 |
+| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도. 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
 | 학습 콘텐츠 | `learn_challenge_sets` | 세트 ID, 챕터, 자료 문단, 출처 유형·링크, 검수 여부 | 세트 ID |
 | 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
-| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어 (한 단어는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
+| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어·분류, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
+| 학습 콘텐츠 | `store_items` | 아이템 ID, 슬롯, 이름, 설명, 가격, 정렬 순서, 판매 여부 | 아이템 ID |
 | 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일 | `user_id` (닉네임 UNIQUE) |
 | 사용자 | `user_watchlist` | `user_id`, 종목코드, 등록일 (수량·금액 없음) | (`user_id`, 종목코드) |
 | 사용자 | `user_learning` | `user_id`, 경험치, 레벨, 연속 달성 주, 마지막 달성 주, 배지, 수료일 | `user_id` |
 | 사용자 | `user_lesson_progress` | `user_id`, 레슨 ID, 구분(today / extra), 시작일, 출제 문항(최대 5), 완료 시각 | (`user_id`, 레슨 ID) |
-| 사용자 | `user_words` | `user_id`, 단어, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어) |
+| 사용자 | `user_words` | `user_id`, 단어, 분류, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어, 분류) |
 | 사용자 | `user_challenge_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
 | 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
+| 사용자 | `user_wallets` | `user_id`, 학습 코인, 충전 코인, 갱신 시각 | `user_id` |
+| 사용자 | `coin_ledger` | 원장 ID, `user_id`, 코인 종류(free / paid), 증감, 사유, 참조 키, 시각 | 원장 ID (`user_id`·사유·참조 키·코인 종류 UNIQUE) |
+| 사용자 | `user_items` | `user_id`, 아이템 ID, 획득 시각 | (`user_id`, 아이템 ID) |
+| 사용자 | `user_equipped` | `user_id`, 슬롯, 아이템 ID | (`user_id`, 슬롯) |
+| 사용자 | `coin_orders` | 주문 ID, `user_id`, 상품 ID, 코인 수, 금액(원), 상태(pending / paid / failed / canceled), 결제 공급자, 결제 키, 생성·승인 시각 | 주문 ID |
 | 세션 | `sessions` | 세션 ID 해시, `user_id`(체험 모드는 NULL), 세션 데이터(체험 레슨 기록, 챗봇 대화), 만료 시각 | 세션 ID 해시 |
 | 세션 | `llm_usage` | 사용 키(사용자 또는 IP), 날짜, 요청 수 (`LLM_DAILY_REQUEST_LIMIT`) | (사용 키, 날짜) |
 | VectorDB | `public_docs` | 청크, 임베딩, `source_type`(lesson / disclosure / press), 출처 키, `chapter_no`, `corp_code`, `published_at`, `title`, `url`, 발행 기관, 임베딩 모델 | 문서 ID (출처 유형·출처 키·청크 순서 UNIQUE) |
+| 커뮤니티 (심화) | `community_posts` | 글 ID, `user_id`, 지정 종목코드(선택), 제목, 본문, 게시 상태(visible / pending / hidden), 숨김 사유, 좋아요·댓글·신고 수, 마지막 판별 시각·프롬프트 버전, 마지막 신고 시각, 작성·수정 시각 | 글 ID |
+| 커뮤니티 (심화) | `community_comments` | 댓글 ID, 글 ID, `user_id`, 본문, 게시 상태, 숨김 사유, 신고 수, 마지막 판별 시각·프롬프트 버전, 마지막 신고 시각, 작성·수정 시각 | 댓글 ID |
+| 커뮤니티 (심화) | `community_likes` | 글 ID, `user_id`, 누른 시각 | (글 ID, `user_id`) |
+| 커뮤니티 (심화) | `community_reports` | 신고 ID, 글 ID 또는 댓글 ID, 신고자 `user_id`, 사유 | 신고 ID (대상·신고자 UNIQUE) |
+| 커뮤니티 (심화) | `community_moderations` | 판별 ID, 글 ID 또는 댓글 ID, 계기(create / edit / scan), 방식(llm / keyword), 판별 유형, 사유, 모델·프롬프트 버전, 판별 시각 | 판별 ID |
 
 - 컬럼 정의의 기준은 `docs/schema.sql`. 위 표와 다르면 스키마를 따름
 - 모든 raw 테이블에 `source`, `collected_at` 컬럼 포함, 재실행 시 기본 키 기준 upsert
@@ -471,6 +529,7 @@ Nov 30, 2026 · @안현우
 | 공시 분류·요약 (배치) | 공시 원문 (공개 정보) | - |
 | 레슨·문항 초안 (작성 시) | 용어 정의, 상장 규정 기준값, 공개 데이터 예시 | 사용자 정보 일체 |
 | 챗봇 답변 | 질문, 근거 청크 (학습 자료·공시·보도자료) | 닉네임, `user_id`, 세션 ID, 학습 기록, 관심 종목 목록 |
+| 커뮤니티 게시물 판별 (심화) | 글 제목·본문 또는 댓글 본문, 지정 종목명 | 닉네임, `user_id`, 세션 ID, 다른 글·댓글, 신고자 정보 |
 
 - 사용자가 질문에 직접 입력한 개인 정보는 서버에서 막을 수 없으므로, 챗봇 입력창에 "개인 정보를 입력하지 마세요" 안내 표시 (제안)
 
@@ -478,7 +537,7 @@ Nov 30, 2026 · @안현우
 
 | 메서드 | 경로 | 기능 | 인증 | 요구사항 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/learn/today` | 용어 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률) | 세션 | F-34, F-37, F-39, F-40 |
+| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률) | 세션 | F-34, F-37, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
 | GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터 진도, 수료 여부 | 로그인 | F-38, F-34 |
 | GET | `/api/me/account` | 계정 화면: 로그인 여부, 닉네임, 가입일 | 세션 | F-03 |
@@ -503,6 +562,16 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
+| GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
+| GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-50 |
+| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
+| GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-50 |
+| PUT | `/api/me/avatar/{slot}` | 착용 (`item_id`). `403 ITEM_NOT_OWNED`, `422 SLOT_MISMATCH` | 로그인 | F-50 |
+| DELETE | `/api/me/avatar/{slot}` | 착용 해제 | 로그인 | F-50 |
+| GET | `/api/coins/packages` | 충전 상품 목록 | 불필요 | F-52 |
+| POST | `/api/coins/orders` | 충전 주문 생성 (`package_id`). 금액은 서버 값 | 로그인 | F-52 |
+| POST | `/api/coins/orders/{order_id}/confirm` | 결제 승인 후 충전 코인 지급 (`payment_key`, `amount_krw`). 같은 주문 반복 요청은 1회만 지급 | 로그인 | F-52 |
 | GET | `/api/stocks/{code}/peers` | 업종 대장주 비교 (업종, 대장주 3개, 업종 트렌드 1·3·6개월, 내 종목 vs 대장주 비교 문구, 재무비율) | 로그인 (수료) | F-33 |
 | GET | `/api/me/watchlist/sector-trends` | 관심 종목 전체의 업종과 업종 트렌드·내 종목 비교 요약 | 로그인 (수료) | F-02, F-33 |
 | POST | `/api/chat` | 챗봇 질의 | 세션 | F-13\~F-19 |
@@ -514,10 +583,21 @@ Nov 30, 2026 · @안현우
 | DELETE | `/api/me` | 내 데이터 전체 삭제 | 로그인 | F-03 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
+| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, 최신순·좋아요순, 20개씩). 심화 | 불필요 | F-46, F-47 |
+| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 불필요 | F-46, F-48 |
+| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 | F-46, F-47, F-49 |
+| PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 | F-46, F-49 |
+| DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 | F-46 |
+| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 | F-46, F-49 |
+| PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 | F-46, F-49 |
+| DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 | F-46 |
+| POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 | F-46 |
+| POST | `/api/community/reports` | 글 또는 댓글 신고 (대상, 사유). 기록만 하고 게시 상태는 바꾸지 않음, 다음 DB 스캔에서 우선 재판별. 심화 | 로그인 | F-48 |
+| GET | `/api/me/community/posts` | 내가 쓴 글 (숨김 포함, 숨김 사유 표시). 심화 | 로그인 | F-46, F-48 |
 
 설계 결정
 
-- 실시간 LLM 호출은 `/api/chat` 하나로 한정. LLM 실패 시 챗봇 영역만 `503 LLM_UNAVAILABLE`로 안내하고 학습 화면에는 영향을 주지 않음
+- 실시간 LLM 호출은 `/api/chat` 하나로 한정 (심화 커뮤니티 구현 시 글·댓글 작성·수정 요청의 1건 단위 판별 추가). LLM 실패 시 챗봇 영역만 `503 LLM_UNAVAILABLE`로 안내하고 학습 화면에는 영향을 주지 않음. 커뮤니티 판별 실패는 오류로 응답하지 않고 금칙어 1차 판단 후 `pending`으로 처리 (6-8)
 - 레슨 열림, 추가 학습 남은 횟수, 테스트 5문제 구성, 체험 1회 여부, 도전 유형 열림, 수료 여부는 서버에서 판단하고 클라이언트 값은 신뢰하지 않음. 정답·해설은 응답 제출 후에만 응답
 - `user_id`는 요청 본문·쿼리로 받지 않고 서버 세션에서만 읽음. 다른 사용자의 학습 기록·관심 종목 접근 차단
 - 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite` 쿠키 + CSRF 토큰)
@@ -585,6 +665,20 @@ Nov 30, 2026 · @안현우
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
+| `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
+| `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |
+| `ALREADY_REPORTED` | 409 | 같은 대상 중복 신고 또는 본인 글 신고 (심화) |
+| `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
+| `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
+| `INSUFFICIENT_COINS` | 409 | 코인 부족 (부족한 개수 안내) |
+| `ITEM_NOT_OWNED` | 403 | 보유하지 않은 아이템 착용 |
+| `SLOT_MISMATCH` | 422 | 아이템 슬롯과 다른 위치에 착용 |
+| `SLOT_NOT_FOUND` | 404 | 없는 착용 위치 |
+| `PACKAGE_NOT_FOUND` | 404 | 없는 충전 상품 |
+| `ORDER_NOT_FOUND` | 404 | 없는 주문 또는 다른 사용자의 주문 |
+| `ORDER_CLOSED` | 409 | 실패·취소된 주문 승인 요청 |
+| `AMOUNT_MISMATCH` | 400 | 결제 금액이 주문 금액과 다름 |
+| `PAYMENT_FAILED` | 402 | 결제 대행사 승인 실패 |
 
 ## 9. 설정 및 실행 환경
 
@@ -605,6 +699,11 @@ Nov 30, 2026 · @안현우
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | DB 계정 | db, pipeline, backend | 값 비어 있음 |
 | `SESSION_SECRET_KEY` | 세션 서명 키 | backend | 충분한 길이의 난수 사용 (예: `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
 | `LLM_DAILY_REQUEST_LIMIT` | 사용자별 일일 LLM 요청 한도 | backend | 기본값 `20` |
+| `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
+| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, `X-Dev-User` 헤더) / `session`(F-03 구현 후) |
+| `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
+| `DATABASE_URL` | DB 주소 (선택) | backend | 없으면 `POSTGRES_*`로 구성. 로컬 시험은 `sqlite:///./dev.db` 가능 |
+| `CREATE_TABLES` | 시작 시 테이블 자동 생성 | backend | `true`는 로컬 SQLite 시험용. PostgreSQL은 `docs/schema.sql`로 생성 |
 
 ### 9-2. 실행 절차 (README 기준)
 
@@ -612,6 +711,15 @@ Nov 30, 2026 · @안현우
 cp .env.example .env        # 값 입력
 docker compose up -d        # 현재는 db만 실행
 python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
+```
+
+backend·frontend 로컬 실행 (냥이 꾸미기 기능 시험)
+
+```bash
+cd backend && pip install -r requirements.txt
+DATABASE_URL=sqlite:///./dev.db CREATE_TABLES=true uvicorn app.main:app --reload --port 8000
+cd frontend && npm install && npm run dev   # http://localhost:5173, /api는 8000으로 전달
+cd backend && pytest                        # 스토어·코인 테스트
 ```
 
 - 호스트에서 `run_all.py`를 직접 실행하면 `POSTGRES_HOST=db`를 해석하지 못함. 파이프라인을 Compose 서비스로 실행하거나 호스트 실행 시 `POSTGRES_HOST=localhost`로 덮어써야 함
@@ -644,7 +752,7 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 
 ## 10. 테스트 및 품질
 
-`tests/`에는 KOSPI PBR 계산 단위 테스트만 있음. 기획안의 T-01\~T-29를 요구사항과 연결하고, 레슨 열림·추가 학습 횟수·테스트 5문제 구성·틀린 단어 재출제·채점·문항 정답 산출처럼 결정적인 로직은 단위 테스트로, 이관·삭제·수료 흐름은 통합 테스트로 자동화함
+`tests/`에는 KOSPI PBR 계산 단위 테스트만 있음. 기획안의 T-01\~T-35(T-30\~T-35는 심화 커뮤니티)를 요구사항과 연결하고, 레슨 열림·추가 학습 횟수·테스트 5문제 구성·틀린 단어 재출제·채점·문항 정답 산출처럼 결정적인 로직은 단위 테스트로, 이관·삭제·수료 흐름은 통합 테스트로 자동화함
 
 ### 10-1. 테스트 케이스와 자동화 수준
 
@@ -663,7 +771,7 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | T-11 | 정상 | 단어장 조회 | 상태와 관계없이 배운 단어 전부, `status`·`chapter`·`q` 필터 동작 | F-43 | 통합 |
 | T-12 | 정상 | 챕터 마지막 레슨 완료 | 챕터 완료 배지, 다음 챕터와 그 챕터 도전 유형 열림 | F-34, F-38, F-44 | 단위 |
 | T-13 | 예외 | 완료하지 않은 챕터의 도전 유형 요청 | `403 LESSON_LOCKED` | F-44 | 단위 |
-| T-14 | 정상 | 수료 사용자의 용어 학습 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39, F-40 | 단위 |
+| T-14 | 정상 | 수료 사용자의 학습 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39, F-40 | 단위 |
 | T-15 | 정상 | 3장 원인 공시 문항 | 정답이 `mart_price_jumps.cause_rcept_no`, 해설에 인과 단정 표현 없음 | F-36 | 단위 |
 | T-16 | 예외 | 검수 미완료 문항 | 도전·단어 테스트에 출제되지 않음 | F-36 | 단위 |
 | T-17 | 예외 | 도전 유형에 검수 완료 문항 없음 | `data_status = not_available`, 다른 유형 정상 | F-44, F-22 | 단위 |
@@ -679,6 +787,16 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | T-27 | 예외 | 업종 시가총액 1위 종목 | 자신을 뺀 다음 순위 3개를 대장주로 표시 | F-33 | 단위 |
 | T-28 | 예외 | 한 주에 오늘의 레슨 4일 이하 완료 | 다음 주 `streak_weeks`가 0부터 다시 시작, 경험치·배지 유지 | F-38 | 단위 |
 | T-29 | 예외 | 비로그인 사용자가 프로필 탭 요청 | `401 UNAUTHORIZED`, 화면은 "로그인하면 열려요" | F-03, F-45 | 통합 |
+| T-30 | 정상 (심화) | 로그인 사용자가 종목을 지정해 정상 글 작성 | `status = 'visible'`, 전체 목록과 `stock` 필터 목록에 모두 표시, `community_moderations` 1행(`method = 'llm'`) | F-46, F-47, F-49 | 통합 (LLM 모의 응답) |
+| T-31 | 예외 (심화) | 매수 권유 글 작성 | `status = 'hidden'`, `hidden_reason = 'advice'`, 작성자 응답에 사유, 다른 사용자 목록 제외·상세 `404 POST_NOT_FOUND` | F-48, F-49 | 통합 (LLM 모의 응답) + 평가셋 |
+| T-32 | 예외 (심화) | 등록 시 `ok`로 판별된 위반 글을 다른 사용자가 신고 | 신고 직후 `status` 변화 없음, `last_reported_at > moderated_at`이 되어 다음 DB 스캔에서 우선 재판별(`trigger_type = 'scan'`), 위반이면 `hidden` | F-48 | 통합 (LLM 모의 응답) |
+| T-33 | 예외 (심화) | LLM 시간 초과 중 금칙어 없는 글 작성 | `status = 'pending'`으로 게시, 다음 DB 스캔에서 재판별 후 상태 갱신(`trigger_type = 'scan'`) | F-48, F-49, F-22 | 단위 |
+| T-34 | 예외 (심화) | 비로그인 사용자가 글 작성·좋아요 요청 | 목록·상세 조회는 정상, 작성·좋아요는 `401 UNAUTHORIZED` | F-46 | 통합 |
+| T-35 | 정상 (심화) | 판별 프롬프트 버전 변경 후 DB 스캔 실행 | `prompt_version`이 이전 버전인 글·댓글이 처리 한도만큼 재판별, 남은 대상은 다음 실행에서 처리, 재실행 시 같은 글을 중복 판별하지 않음 | F-48 | 단위 |
+| T-36 | 정상 | 학습 코인으로 아이템 구매 후 착용 | 잔액 차감, 원장 기록, 착용 상태 유지 | F-50, F-51 | 단위 (`backend/tests/test_store.py`) |
+| T-37 | 예외 | 코인 부족 상태 구매 | `409 INSUFFICIENT_COINS`, 잔액 변화 없음 | F-50 | 단위 |
+| T-38 | 예외 | 같은 아이템 재구매, 같은 사건 재적립, 동시 첫 요청 | 재구매 `409 ALREADY_OWNED`, 적립 1회, 사용자·지갑 1개 | F-50, F-51 | 단위 |
+| T-39 | 정상 | 모의 결제 충전 후 같은 주문 승인 반복, 금액 위조 | 충전 코인 1회만 지급, 금액 위조는 `400 AMOUNT_MISMATCH` | F-52 | 단위 |
 
 ### 10-2. 추가 단위 테스트 (제안)
 
@@ -726,6 +844,7 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | 틀린 단어 재출제 효과 | 다시 나온 단어의 정답률, 맞힐 때까지 걸린 테스트 횟수, 추가 학습 사용 횟수 기록 (목표치 없음, 해석용) | 학습 로그 | 미측정 |
 | 학습 효과 | 테스터 5명 이상의 1장 학습 전·후 같은 문항 정답률 상승 | 사전·사후 비교 | 미측정 |
 | 사용자 만족도 | 4.0/5.0 이상 | 과제 후 설문 | 미측정 |
+| 커뮤니티 게시물 판별 (심화) | 팀 작성 표본 글 100건 중 위반 글 숨김 재현율 90% 이상, 정상 글 오숨김 10% 이하 | 판별 결과와 수작업 라벨 비교표 | 미측정 |
 
 ## 11. 보안, 제약사항, 한계 및 개선 제안
 
@@ -744,6 +863,8 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | 프롬프트 인젝션 | 정의 없음 | 공시·보도자료 원문과 사용자 질문을 지시문이 아닌 데이터로 구분하는 프롬프트 구조. 금칙어·인용 검증 후처리 유지 |
 | 비밀 값 | `.env`, 커밋 금지. db 컨테이너에는 DB 변수만 전달 (9-3) | 배포 시 `.env` 파일 권한 제한, 키 교체 절차 문서화 |
 | 투자 권유 | 금칙어, 매매 권유 거절, 면책 문구 | 금칙어 목록을 `shared/`에서 단일 관리 |
+| 코인·결제 | 잔액 변경과 원장 기록을 한 트랜잭션, 행 잠금, 금액은 서버 주문 값 사용, 승인 중복 방지 | 실제 결제 연동 시 결제 대행사 서명·웹훅 검증, 결제 키 원문 로그 금지, 환불 처리 절차, 개발용 헤더 인증 제거 확인 |
+| 커뮤니티 (심화) | 작성은 로그인 사용자만, 등록 시 LLM 판별과 주기 DB 스캔 재판별, 작성 횟수 제한 | 본문은 텍스트로만 저장·출력(HTML 이스케이프, XSS 방지), 링크 자동 변환 없음. 판별 프롬프트에서 글 본문을 지시문이 아닌 데이터로 구분(프롬프트 인젝션 대응). 숨긴 글 접근 권한을 서버에서 판단 |
 
 ### 11-2. 미확정 항목
 
@@ -756,12 +877,16 @@ python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 | 학습 운영 규칙 | 챕터별 레슨 수, 단어 카드·단어 문제 작성·검수 담당 | F-34 |
 | 문항 검수 운영 | 주간 검수 분량과 담당, 맞춤 문항의 표본 검수 허용 여부 | F-36, F-40 |
 | 수료 보상 기준 | 가상 지급 금액, 지급 종목 목록 기준 | F-39 |
+| 결제 대행사·판매 정책 | 결제 대행사 미정. 청약 철회·환불 규정, 미성년자 결제 기준 확인 필요(법률 검토) | F-52 |
+| 코인 가격·적립 규칙 | `shared/store_items.json` 초안 값 (레슨 10, 단어 정답 2, 챕터 100, 7일 연속 50, 수료 300 / 100코인 1,000원 등) | F-50~F-52 |
+| 꾸미기 아이템 그림 | 임시 도형(SVG). 실제 그림은 "옷을 입지 않은 기본 몸 + 같은 크기·자세의 아이템별 투명 이미지"로 제작 필요 | F-50 |
 | 재무제표 기준 | 연결·별도 선택 기준 미정 | 문항·대장주 재무비율 |
 | 금감원 원문 링크 통지 | 통지 시점·방법 미정 | 챗봇 출처 카드 |
 | LLM 모델·프롬프트 버전 관리 | OpenAI 키만 정의, 모델과 버전 관리 방식 미정 | 분류 재처리 기준, 품질 재현성, 비용 |
 | EC2 인스턴스 사양 | 6주차 제공 예정, 사양 미확인 (권장 t3.medium 이상) | 벡터 인덱스 메모리, 파이프라인 실행 위치 |
 | 배포 도메인·HTTPS 인증서 | 미정 (PWA 설치·서비스 워커에 HTTPS 필요) | F-45, nginx 설정, EC2 보안 그룹 |
 | 계정 설정 항목 | 닉네임·비밀번호 변경 등 계정 화면 항목 미정 | F-03, 계정 API |
+| 커뮤니티 운영 기준 (심화) | DB 스캔 주기(제안 30분)와 1회 처리 한도(제안 500건), 작성 횟수 제한(초안 1분 1건·하루 20건), LLM 판별 시간 초과 기준(제안 5초), 숨김 글 운영자 검토 방법(관리 화면 여부) 미정 | F-46\~F-49 |
 
 ### 11-3. 알려진 한계와 대응
 

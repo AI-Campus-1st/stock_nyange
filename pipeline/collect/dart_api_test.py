@@ -2,7 +2,7 @@
 
 - 확인 대상: 고유번호, 공시검색, 단일회사 전체 재무제표, 회계감사인·감사의견
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/dart_api_test.py`
-- 키는 `.env`의 DART_API_KEY 사용
+- 키는 `.env`의 DART_API_KEY 사용 (없으면 DART_API_KEY_1)
 - 원본 응답은 `data/raw/dart/`에 저장 (git 미포함)
 """
 import io
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RAW_DIR = ROOT / 'data' / 'raw' / 'dart'
 
 load_dotenv(ROOT / '.env')
-API_KEY = os.getenv('DART_API_KEY')
+API_KEY = os.getenv('DART_API_KEY') or os.getenv('DART_API_KEY_1')
 
 
 def call_json(endpoint, **params):
