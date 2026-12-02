@@ -25,7 +25,7 @@ Nov 30, 2026 · @안현우
 | `docs/schema.sql` | 테이블 53개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
 | `docs/requirements.md` | 요구사항 33개 (필수 22, 선택 5, 심화 6) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
-| `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님 |
+| `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님. 보도자료 수집 `press_collect.py`(금융위·금감원 본문·첨부, 첨부 텍스트 추출 `press_text.py`), ECOS 국고채 금리 `ecos_rates.py`, 기업기본정보 `corp_basic_info.py` (테스트 `tests/test_press.py`, `tests/test_api_collect.py`) |
 | `pipeline/process/` | `kospi_pbr.py` 1개 (6-1 파이프라인 단계와 연결되지 않음) |
 | `ml/notebooks/` | `price_volatility_distribution.py`(일 변동성 분포, 시세 보정 검증) |
 | `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |
@@ -240,7 +240,7 @@ Nov 30, 2026 · @안현우
 단계 목록 보완 필요 사항
 
 - `run_all.py`의 `STEPS` 주석에 종목 기준 정보·문항 관련 단계(`build_corp_master`, `load_bigkinds`\~`build_questions`)와 업종 산출에 필요한 기업기본정보 수집 단계가 없음 → `collect_corp_info`와 6-1의 5·7\~10단계 추가 제안. 기업기본정보는 `raw_corp_info`에 적재 (스키마에는 정의됨, 수집 단계만 없음)
-- 2장 금리 단어 카드 예시용 ECOS 국고채 금리는 선택 항목. 쓰기로 하면 `collect_ecos`를 추가하고 `raw_indicators`에 적재
+- 2장 금리 단어 카드 예시용 ECOS 국고채 금리: 수집 스크립트 `pipeline/collect/ecos_rates.py`(국고채 1·3·5·10년 → `raw_indicators`). 기업기본정보: `pipeline/collect/corp_basic_info.py`(→ `raw_corp_info`). 두 단계 모두 `run_all.py` `STEPS` 연결은 남은 작업
 - 일 단위 단계(1\~4, 6, 11)와 주 단위 단계(5, 8\~10), 1회 단계(7)가 한 진입점에 섞여 있음 → `run_all.py --schedule daily|weekly` 또는 단계 선택 인자 추가 제안
 - KIND는 클라우드 IP 접속 차단이 확인됨(이슈 #4) → `collect_kind`는 국내 IP 환경(팀원 PC)에서 실행하고 적재 결과만 이전. EC2에서 접속 가능한지는 미확인이며, 불가하면 F-23 자동 갱신 중 KIND 부분이 수동 실행에 의존
 - KIND 관리종목·투자주의환기·거래정지 메뉴는 기간 조회 없이 현재 목록만 제공 → 매일 스냅샷을 적재하고 직전 스냅샷과 비교해 지정·해제일 생성 (제안). 서비스 시작 이전의 과거 지정 이력은 KIND 공시 상세검색의 "관리종목지정" 공시로 수집 (2015년 이후 2,396건 확인, `pipeline/collect/kind_managed_disclosures.py`)
