@@ -235,13 +235,47 @@ CREATE TABLE corp_master (
 -- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
-    sector_code     VARCHAR(20)  NOT NULL,            -- 기업기본정보 업종 (분류 수준 확정 전)
-    rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위
+    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
+    sector_name     TEXT         NOT NULL,            -- 한국거래소 업종분류 현황의 업종명
+    rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위 (보통주)
     stock_code      VARCHAR(12)  NOT NULL,
     market_cap      NUMERIC(20, 0) NOT NULL,
     return_1m       REAL,
     return_6m       REAL,
-    PRIMARY KEY (base_date, sector_code, rank)
+    PRIMARY KEY (base_date, market, sector_name, rank)
+);
+
+-- 종목 -> 업종 대응표 (F-33): 한국거래소 업종분류 현황 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
+CREATE TABLE stock_sectors (
+    base_date       DATE         NOT NULL,
+    stock_code      VARCHAR(12)  NOT NULL,
+    stock_name      TEXT         NOT NULL,
+    market          VARCHAR(10)  NOT NULL,
+    sector_name     TEXT         NOT NULL,
+    market_cap      NUMERIC(20, 0),
+    PRIMARY KEY (base_date, stock_code)
+);
+
+-- 업종 트렌드 지표 (F-33): 대장주 3개 시가총액 합의 변화율과 같은 시장 전체 시가총액 변화율 비교
+-- - 지난 기간 흐름 요약이며 예측이 아님. 계산: pipeline/process/sector_trend.py
+CREATE TABLE mart_sector_trend (
+    base_date       DATE         NOT NULL,
+    market          VARCHAR(10)  NOT NULL,
+    sector_name     TEXT         NOT NULL,
+    sector_size     SMALLINT     NOT NULL,            -- 업종 보통주 종목 수
+    leader_return_1m  REAL,
+    market_return_1m  REAL,
+    excess_return_1m  REAL,
+    leader_return_3m  REAL,
+    market_return_3m  REAL,
+    excess_return_3m  REAL,
+    leader_return_6m  REAL,
+    market_return_6m  REAL,
+    excess_return_6m  REAL,
+    trend_1m        VARCHAR(10),                      -- 시장보다 강함 / 시장과 비슷 / 시장보다 약함 / 데이터 부족
+    trend_3m        VARCHAR(10),
+    trend_6m        VARCHAR(10),
+    PRIMARY KEY (base_date, market, sector_name)
 );
 
 -- 공시 위험 유형 분류·요약 (F-06). 3장 도전 문항 정답 근거
@@ -400,7 +434,10 @@ CREATE TABLE users (
     user_id         BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nickname        VARCHAR(30)  NOT NULL UNIQUE,
     password_hash   TEXT         NOT NULL,            -- Argon2id
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')), -- 관리자 정지 시 로그인 불가 (마이그레이션 0002)
+    must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- 관리자가 임시 비밀번호를 발급하면 TRUE, 다음 로그인 때 새 비밀번호 설정 강제
+    temp_password_expires_at TIMESTAMPTZ               -- 임시 비밀번호 유효 시각 (지나면 로그인 불가, 새 비밀번호 설정 후 NULL)
 );
 
 -- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 맞춤 문제(F-40)와 업종 대장주 비교(F-33) 대상
@@ -675,3 +712,112 @@ CREATE TABLE community_moderations (
 );
 CREATE INDEX idx_community_moderations_post ON community_moderations (post_id, decided_at DESC) WHERE post_id IS NOT NULL;
 CREATE INDEX idx_community_moderations_comment ON community_moderations (comment_id, decided_at DESC) WHERE comment_id IS NOT NULL;
+
+
+-- =========================================================
+-- 7. 관리자 웹 (Issue #122, 마이그레이션 0002)
+-- =========================================================
+
+-- 관리자 계정: 관리자마다 본인 계정으로 로그인. 일반 회원(users)과 분리, 생성은 admin/create_admin.py
+CREATE TABLE admin_users (
+    admin_id        BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    username        VARCHAR(30)  NOT NULL UNIQUE,
+    display_name    VARCHAR(30)  NOT NULL,
+    password_hash   TEXT         NOT NULL,            -- Argon2id
+    is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    last_login_at   TIMESTAMPTZ
+);
+
+-- 관리자 감사 기록: 로그인·실패, 변경·조치 1건마다 1행. 임시 비밀번호 원문은 저장하지 않음
+CREATE TABLE admin_audit_logs (
+    log_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    admin_id        BIGINT       REFERENCES admin_users (admin_id) ON DELETE SET NULL,
+    username        VARCHAR(30)  NOT NULL,            -- 로그인 실패도 기록하므로 admin_id 없이 아이디 보관
+    action          VARCHAR(30)  NOT NULL,            -- login / login_failed / glossary_add / user_temp_password / restriction_add 등
+    target_type     VARCHAR(20),                      -- user / glossary / post / restriction
+    target_id       TEXT,
+    detail          JSONB        NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_admin_audit_logs_recent ON admin_audit_logs (created_at DESC);
+CREATE INDEX idx_admin_audit_logs_login ON admin_audit_logs (username, action, created_at);
+
+-- 커뮤니티 수동 조치: 관리자가 선동 의심 점수·신고를 보고 내린 경고, 작성 횟수 제한, 작성 금지
+-- - 글 숨김은 여기서 하지 않음 (숨김은 LLM 판별 결과로만 결정, F-48)
+CREATE TABLE community_restrictions (
+    restriction_id  BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    kind            VARCHAR(15)  NOT NULL CHECK (kind IN ('warning', 'write_limit', 'write_ban')),
+    daily_limit     SMALLINT     CHECK (daily_limit > 0), -- write_limit일 때 하루 작성 가능 수
+    reason          TEXT         NOT NULL,
+    starts_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    ends_at         TIMESTAMPTZ,                      -- NULL이면 해제할 때까지
+    admin_id        BIGINT       REFERENCES admin_users (admin_id) ON DELETE SET NULL,
+    revoked_at      TIMESTAMPTZ,
+    revoked_by      BIGINT       REFERENCES admin_users (admin_id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK ((kind = 'write_limit') = (daily_limit IS NOT NULL))
+);
+CREATE INDEX idx_community_restrictions_user ON community_restrictions (user_id, revoked_at);
+
+-- 회원 접속일 (하루 1행): 로그인하거나 앱을 사용한 날 backend가 upsert (last_seen_at만 갱신)
+-- - 일·주·월 사용자 수(DAU·WAU·MAU), 가입 주별 잔존율, 이용 기간 계산에 사용 (관리자 웹 사용자 통계)
+CREATE TABLE user_activity_days (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    activity_date   DATE         NOT NULL,            -- 한국 시간 기준 날짜
+    first_seen_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    last_seen_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, activity_date)
+);
+CREATE INDEX idx_user_activity_days_date ON user_activity_days (activity_date);
+
+-- 탈퇴 사유 설문: 내 데이터 전체 삭제(POP-03) 때 선택 응답. user_id 없이 익명 저장 (회원 데이터 삭제 후에도 남음)
+-- - 응답 시점의 이용 일수·완료 레슨 수·수료 여부·마지막 챕터만 함께 저장 (닉네임·학습 기록 원본은 저장하지 않음)
+CREATE TABLE withdrawal_surveys (
+    survey_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    reasons         TEXT[]       NOT NULL DEFAULT '{}', -- too_hard / too_easy / no_time / not_useful / bugs / other_service / privacy / other
+    comment         TEXT         CHECK (char_length(comment) <= 500), -- 선택 입력
+    member_days     INTEGER      NOT NULL CHECK (member_days >= 0), -- 가입 후 경과 일수
+    lessons_completed INTEGER    NOT NULL DEFAULT 0,
+    course_completed BOOLEAN     NOT NULL DEFAULT FALSE,
+    last_chapter    SMALLINT,                         -- 마지막으로 완료한 레슨의 챕터
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 버그 제보: 회원 앱 계정 화면(SCR-09)의 [버그 제보]에서 등록, 관리자 웹에서 새 제보 알림과 처리 상태 관리
+-- - 회원이 데이터를 삭제해도 제보는 남기고 작성자만 NULL
+CREATE TABLE bug_reports (
+    report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       REFERENCES users (user_id) ON DELETE SET NULL,
+    screen          VARCHAR(30),                      -- 제보한 화면 ID (예: SCR-02), 회원이 고르거나 앱이 자동 입력
+    category        VARCHAR(10)  NOT NULL CHECK (category IN ('error', 'display', 'content', 'other')), -- 오류 / 화면 표시 / 내용(문제·단어) / 기타
+    body            TEXT         NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+    app_version     VARCHAR(30),
+    status          VARCHAR(12)  NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'resolved', 'wontfix')),
+    assignee_id     BIGINT       REFERENCES admin_users (admin_id) ON DELETE SET NULL,
+    admin_note      TEXT,                             -- 관리자 메모 (회원에게 보이지 않음)
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    resolved_at     TIMESTAMPTZ
+);
+CREATE INDEX idx_bug_reports_status ON bug_reports (status, created_at DESC);
+
+-- 문항 신고: 문항 카드(CMP-03-E05) "문제가 이상해요"에서 등록, 관리자 웹 버그 제보 화면의 [문항 신고] 탭에서 처리
+-- - 같은 회원은 같은 문항을 1번만 신고 (UNIQUE). 회원 데이터 삭제 시 신고는 남기고 작성자만 NULL
+-- - 관리자가 출제 중지하면 learn_questions.reviewed = FALSE (재검수 전까지 출제·재출제 제외)
+CREATE TABLE question_reports (
+    report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
+    user_id         BIGINT       REFERENCES users (user_id) ON DELETE SET NULL,
+    reason          VARCHAR(20)  NOT NULL CHECK (reason IN ('wrong_answer', 'ambiguous_choices', 'data_mismatch', 'other')), -- 정답이 틀림 / 보기가 헷갈림 / 자료가 맞지 않음 / 기타
+    comment         TEXT         CHECK (char_length(comment) <= 200), -- 선택 의견
+    status          VARCHAR(12)  NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'resolved', 'wontfix')),
+    assignee_id     BIGINT       REFERENCES admin_users (admin_id) ON DELETE SET NULL,
+    admin_note      TEXT,                             -- 관리자 메모 (회원에게 보이지 않음)
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    resolved_at     TIMESTAMPTZ,
+    UNIQUE (question_id, user_id)
+);
+CREATE INDEX idx_question_reports_status ON question_reports (status, created_at DESC);

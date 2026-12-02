@@ -2,7 +2,9 @@
 # - 기본 실행(docker compose up -d): db만 시작
 # - 서비스 실행(docker compose --profile app up -d): backend, frontend 추가. 각 폴더에 Dockerfile 작성 후 사용
 # - 배치 실행(docker compose run --rm pipeline): 수집·정제·추론·문항 생성·임베딩. EC2에서는 cron이 호출
+# - 관리자 웹(docker compose --profile admin up -d admin): 운영 관리자 전용. 호스트 ${ADMIN_BIND}:${ADMIN_PORT}(기본 127.0.0.1:8502)로만 연결
 # - 외부 개방 포트는 frontend의 80 하나. 나머지는 Compose 내부망에서 서비스 이름으로 접속 (예: db:5432)
+#   관리자 웹 포트는 외부에 열지 않고 SSH 터널(ssh -L 8502:127.0.0.1:8502 서버)이나 VPN으로 접속
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -13,10 +15,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"  # 로컬 개발용(이 PC에서만 접속). EC2에서는 제거
-    volumes:
+    volumes:  # 테이블은 Alembic으로 생성: 저장소 루트에서 `.venv/Scripts/alembic upgrade head`
       - db_data:/var/lib/postgresql/data
-      # 볼륨이 비어 있는 첫 실행 때만 스키마 적용. Alembic 도입 후 제거
-      - ./docs/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
@@ -56,6 +56,22 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  admin:  # 관리자 웹 (Streamlit): 용어 사전, 회원 계정, 임시 비밀번호, 커뮤니티 관리
+    build: ./admin
+    profiles: ["admin"]
+    restart: unless-stopped
+    environment:  # API 키가 관리자 웹 컨테이너에 전달되지 않도록 DB 변수만 지정
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8502}:8501"  # 기본은 이 서버에서만 접속. 외부 공개(0.0.0.0) 금지
 
 volumes:
   db_data:

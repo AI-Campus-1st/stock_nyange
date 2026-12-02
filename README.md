@@ -17,11 +17,45 @@
 # 1. 환경변수 준비
 cp .env.example .env   # 값 입력
 
-# 2. 전체 서비스 실행
+# 2. DB 실행
 docker compose up -d
 
-# 3. 파이프라인 실행
-python pipeline/run_all.py
+# 3. 테이블 생성 (Alembic 마이그레이션, 저장소 루트에서)
+pip install -r backend/requirements.txt -r pipeline/requirements.txt
+alembic upgrade head
+
+# 4. 파이프라인 실행 (daily / weekly / local)
+python pipeline/run_all.py --schedule daily
+```
+
+### DB 스키마 마이그레이션 (Alembic)
+
+- 테이블 생성·변경은 `migrations/versions/`의 마이그레이션 파일로 관리. `docs/schema.sql`은 설계 기준 문서
+- DB 주소는 `.env`의 `DATABASE_URL` 또는 `POSTGRES_*` 값 사용. 팀원 PC에서 실행하면 `POSTGRES_HOST=db`(또는 `localhost`)를 `127.0.0.1`로 바꿔 접속
+- 자주 쓰는 명령 (저장소 루트에서)
+  - `alembic upgrade head`: 아직 적용하지 않은 마이그레이션을 순서대로 적용
+  - `alembic current`: 이 DB에 적용된 마지막 리비전 확인
+  - `alembic downgrade -1`: 마지막 마이그레이션 1개 되돌리기
+- 이미 `docs/schema.sql`로 테이블을 만든 DB: 테이블을 다시 만들지 않도록 `alembic stamp 0001`로 적용 완료만 표시
+  - 그 DB가 현재 `docs/schema.sql`과 구조가 다르면 볼륨을 지우고(`docker compose down -v`, 데이터 삭제) `alembic upgrade head`로 새로 만드는 쪽이 안전
+- 스키마를 바꿀 때: `alembic revision -m "변경 내용"`으로 새 파일을 만들고 `upgrade()`·`downgrade()`를 직접 작성, `docs/schema.sql`도 같은 내용으로 수정
+
+### 관리자 웹 (운영 관리자 전용)
+
+- Streamlit 앱(`admin/`). 일반 회원은 접근할 수 없고 관리자 계정으로만 로그인
+- 기본 포트는 이 PC(서버)의 127.0.0.1:8502. 원격 서버에서는 SSH 터널로 접속 (`ssh -L 8502:127.0.0.1:8502 서버`)
+- 먼저 `alembic upgrade head`로 관리자 테이블(마이그레이션 0002)을 만든 뒤 실행
+- 메뉴: 홈, 사용자 통계, 매출, 버그 제보(앱 버그·문항 신고, 새 제보 수 표시), 용어 사전, 회원 계정, 커뮤니티 관리, 내 계정·감사 기록
+- 사용자 통계는 회원 앱이 기록하는 활동일(`user_activity_days`)이 있어야 값이 나옴 (backend 로그인 기능 구현 후)
+
+```bash
+docker compose --profile admin up -d admin
+```
+
+관리자 계정 만들기 (관리자마다 1번, 아이디·이름·비밀번호를 차례로 입력)
+
+```bash
+docker compose --profile admin run --rm admin python create_admin.py
 ```
 
 ### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)

@@ -91,7 +91,7 @@ flowchart LR
 
 | 순서 | 단계 (`run_all.py` 기준) | 주기 | 처리 내용 |
 |---|---|---|---|
-| 1 | `collect_dart` | 일 (재무제표는 분기) | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집 |
+| 1 | `collect_dart` | 일 (재무제표는 분기) | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집, 원문 본문 텍스트 추출 |
 | 2 | `collect_kind` | 일 | 관리종목 지정 공시 이력, 시장조치(투자주의·경고·위험, 거래정지) 수집 |
 | 3 | `collect_prices` | 일 | 일별 주가·시가총액, KOSPI 지수, 상장폐지 목록·사유 수집 |
 | 4 | `collect_press` | 일 | 금융위원회(금융위원회 홈페이지), 재정경제부·공정거래위원회(정책브리핑), 금융감독원(보도자료 API, 소비자경보는 홈페이지), 한국거래소(홈페이지) 보도자료 수집 |
@@ -170,7 +170,7 @@ sequenceDiagram
 | 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
 | 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 작성은 로그인 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
-| 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개, 챗봇 대화. 세션 종료·만료 시 삭제 |
+| 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개. 세션 종료·만료 시 삭제 (챗봇은 로그인 사용자만) |
 
 - 상세 컬럼 정의는 `docs/schema.sql`에서 관리
 

@@ -1,0 +1,8 @@
+# pipeline 의존성 (수집·적재·가공 스크립트, 설치 확인 버전으로 고정)
+# DB 마이그레이션(alembic)과 pytest는 backend/requirements.txt에 있음
+pandas==3.1.1
+numpy==2.5.5
+requests==2.34.2
+python-dotenv==1.2.4
+openpyxl==3.1.5  # 빅카인즈 엑셀 읽기
+psycopg[binary]==3.3.9

@@ -21,6 +21,7 @@
 │   └── notebooks/          #   EDA, 용어 출현 빈도 분석, 급변일 기준 분석
 ├── backend/                # API 서버 (FastAPI). 현재 냥이 꾸미기 스토어·코인 API, tests/
 ├── frontend/               # PWA: 학습·단어장·도전·프로필 탭, 계정·관심 종목·대장주 비교 화면, 플로팅 챗봇, 냥이 꾸미기 화면(프로필 탭에서 진입), 커뮤니티 탭(심화). React + Vite
+├── admin/                  # 관리자 웹 (Streamlit, 별도 포트): 용어 사전, 회원 계정·임시 비밀번호, 커뮤니티 관리
 ├── shared/                 # 공통 스키마·설정·용어 사전·학습 콘텐츠, 꾸미기 아이템 목록(store_items.json)
 ├── data/                   # 로컬 데이터 (git 미포함)
 └── tests/

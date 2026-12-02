@@ -1,7 +1,7 @@
 '''전체 파이프라인 순차 실행 진입점
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
-  - daily: 매일 cron 실행 (시세, 공시 목록·원문, 공시 적재)
+  - daily: 매일 cron 실행 (시세, 공시 목록·원문, 공시 적재, 공시 본문 추출)
   - weekly: 매주 cron 실행 (고유번호, 재무제표·감사의견과 그 적재)
   - local: KIND가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행 (관리종목 지정 공시, 상장폐지사유 감사의견)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
@@ -20,13 +20,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOG_PATH = ROOT / 'data' / 'logs' / 'run_all.log'
 
-# 수집 스크립트끼리 같은 폴더 기준으로 import하므로 collect 폴더를 경로에 추가
+# 수집 스크립트끼리 같은 폴더 기준으로 import하므로 collect·process 폴더를 경로에 추가
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'collect'))
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'process'))
 
 import dart_audit_opinions  # noqa: E402
 import dart_corp_codes  # noqa: E402
 import dart_disclosures_collect  # noqa: E402
 import dart_full_collect  # noqa: E402
+import disclosure_body  # noqa: E402
 import fsc_daily_prices  # noqa: E402
 import kind_managed_disclosures  # noqa: E402
 import load_raw  # noqa: E402
@@ -37,6 +39,7 @@ STEPS = {
         ('collect_prices', fsc_daily_prices.run),
         ('collect_disclosures', partial(dart_disclosures_collect.run, wait_on_limit=False)),
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
+        ('extract_disclosure_body', disclosure_body.run),
     ],
     'weekly': [
         ('collect_corp_codes', dart_corp_codes.run),
