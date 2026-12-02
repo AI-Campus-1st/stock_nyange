@@ -12,7 +12,7 @@ import io
 CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz.md 출제 분류
 CHAPTER_OF = {'주식·시장': '1장 주식', '금융·경제': '2장 금융', '기업·공시': '3장 공시'}
 LIMITS = {'category': 20, 'subcategory': 30, 'english': 120}
-CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '기존 사전 수록', '자료 빈도']
+CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도']
 
 
 def _clean(value):
@@ -59,6 +59,6 @@ def to_csv(rows):
     order = {c: i for i, c in enumerate(CATEGORIES)}
     for r in sorted(rows, key=lambda r: (order.get(r['category'], 9), r.get('subcategory') or '', r['term'])):
         writer.writerow([CHAPTER_OF.get(r['category'], ''), r['category'], r.get('subcategory') or '', r['term'],
-                         r.get('english') or '', r['explanation'], r.get('source_hint') or '', '',
+                         r.get('english') or '', r['explanation'], r.get('source_hint') or '',
                          '' if r.get('frequency') is None else r['frequency']])
     return buffer.getvalue()
