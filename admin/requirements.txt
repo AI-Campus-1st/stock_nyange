@@ -1,0 +1,6 @@
+# 관리자 웹 의존성 (설치 확인 버전으로 고정)
+streamlit==1.67.0
+pandas==3.1.1
+psycopg[binary]==3.3.9
+argon2-cffi==25.1.0
+python-dotenv==1.2.4

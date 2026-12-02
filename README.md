@@ -40,6 +40,24 @@ python pipeline/run_all.py --schedule daily
   - 그 DB가 현재 `docs/schema.sql`과 구조가 다르면 볼륨을 지우고(`docker compose down -v`, 데이터 삭제) `alembic upgrade head`로 새로 만드는 쪽이 안전
 - 스키마를 바꿀 때: `alembic revision -m "변경 내용"`으로 새 파일을 만들고 `upgrade()`·`downgrade()`를 직접 작성, `docs/schema.sql`도 같은 내용으로 수정
 
+### 관리자 웹 (운영 관리자 전용)
+
+- Streamlit 앱(`admin/`). 일반 회원은 접근할 수 없고 관리자 계정으로만 로그인
+- 기본 포트는 이 PC(서버)의 127.0.0.1:8502. 원격 서버에서는 SSH 터널로 접속 (`ssh -L 8502:127.0.0.1:8502 서버`)
+- 먼저 `alembic upgrade head`로 관리자 테이블(마이그레이션 0002)을 만든 뒤 실행
+- 메뉴: 홈, 사용자 통계, 매출, 버그 제보(앱 버그·문항 신고, 새 제보 수 표시), 용어 사전, 회원 계정, 커뮤니티 관리, 내 계정·감사 기록
+- 사용자 통계는 회원 앱이 기록하는 활동일(`user_activity_days`)이 있어야 값이 나옴 (backend 로그인 기능 구현 후)
+
+```bash
+docker compose --profile admin up -d admin
+```
+
+관리자 계정 만들기 (관리자마다 1번, 아이디·이름·비밀번호를 차례로 입력)
+
+```bash
+docker compose --profile admin run --rm admin python create_admin.py
+```
+
 ### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)
 
 backend (FastAPI, 로컬 시험은 SQLite 파일 DB 사용)

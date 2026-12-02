@@ -21,9 +21,10 @@ jobs:
           cache-dependency-path: |
             backend/requirements.txt
             pipeline/requirements.txt
+            admin/requirements.txt
 
       - name: Install dependencies
-        run: pip install -r backend/requirements.txt -r pipeline/requirements.txt
+        run: pip install -r backend/requirements.txt -r pipeline/requirements.txt -r admin/requirements.txt
 
       - name: Test pipeline (tests/)
         run: pytest tests -q
