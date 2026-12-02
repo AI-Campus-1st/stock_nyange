@@ -1,4 +1,4 @@
-'''보도자료 수집(pipeline/collect/press_collect.py, press_text.py) 테스트: HTML 해석, 첨부 형식 선택, 텍스트 추출, 연락처 제거'''
+'''보도자료 수집(pipeline/collect/press_collect.py, press_text.py) 테스트: 금융위·정책브리핑·소비자경보 HTML과 거래소 JSON 해석, 첨부 형식 선택, 텍스트 추출, 연락처 제거'''
 import io
 import struct
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'))
 
-from press_collect import Fsc, Fss  # noqa: E402
+from press_collect import FssAlert, Fsc, KoreaKr, Krx, is_investment_alert  # noqa: E402
 from press_text import (_hwp_para_text, choose_documents, html_to_text, hwpx_text, safe_filename,  # noqa: E402
                         scrub_contacts)
 
@@ -25,18 +25,6 @@ FSC_DETAIL = '''<div class="board-view-wrap"><div class="header"><div class="sub
 <a href="/comm/getFile?srvcId=BBSTY1&amp;upperNo=88297&amp;fileNo=1" title="자료.hwpx">y</a></div></div></div>
 <div class="board-view-btn">'''
 
-FSS_LIST = '''<table><tbody><tr><td class="num">21076</td>
-<td class="title"><a href="/fss/bbs/B0000188/view.do?nttId=250286&menuNo=200218&pageIndex=1">PRS 회계처리</a></td>
-<td>회계감독국</td><td> 2026-12-02 </td><td></td></tr></tbody></table>'''
-
-FSS_DETAIL = '''<div class="krds-bd-view"><div class="sub-info"><h3 class="subject">PRS 회계처리</h3><dl class="bd-info">
-<div class="info-wrap"><dt>담당부서</dt><dd>회계감독국</dd></div><div class="info-wrap"><dt>문의</dt><dd>3145-7970</dd></div>
-<div class="info-wrap"><dt>등록일</dt><dd> 2026-12-02 </dd></div></dl></div>
-<a href="/fss/cmmn/file/fileDown.do?menuNo=200218&atchFileId=ab&fileSn=1&bbsId=" class="btn-attach-download">
-<i></i> 자료.hwp (파일크기: 307KB) </a>
-<div class="n-dbdata">□ 첫 문단<br/><br/>□ 둘째 문단</div></div><div class="page-btn-wrap">'''
-
-
 def test_fsc_list_and_detail():
     items = Fsc.parse_list(FSC_LIST)
     assert [(i.key, i.title, i.published_at) for i in items] == [('88297', '가상자산 ‘시세조종’ 통보', date(2026, 12, 2))]
@@ -47,14 +35,53 @@ def test_fsc_list_and_detail():
     assert d.attachments[0]['url'] == 'https://www.fsc.go.kr/comm/getFile?srvcId=BBSTY1&upperNo=88297&fileNo=1'
 
 
-def test_fss_list_and_detail():
-    items = Fss.parse_list(FSS_LIST)
-    assert [(i.key, i.published_at) for i in items] == [('250286', date(2026, 12, 2))]
-    d = Fss().parse_detail(FSS_DETAIL)
-    assert (d.title, d.department, d.published_at) == ('PRS 회계처리', '회계감독국', date(2026, 12, 2))
-    assert d.body == '□ 첫 문단\n□ 둘째 문단'
-    assert d.attachments == [{'name': '자료.hwp',
-                              'url': 'https://www.fss.or.kr/fss/cmmn/file/fileDown.do?menuNo=200218&atchFileId=ab&fileSn=1&bbsId='}]
+KOREA_LIST = '''<div class="list_type"><ul><li>
+<a href="/briefing/pressReleaseView.do?newsId=156791930&amp;pageIndex=1"><span class="text"><strong>농협유통 &lsquo;제재&rsquo;</strong>
+<span class="lead">문의 담당 홍길동 (044-215-2822)</span><span class="source"><span>2026-12-02</span><span>공정거래위원회</span></span></span></a>
+</li></ul></div>'''
+
+KOREA_DETAIL = '''<div class="view_title"><h1>농협유통 제재</h1></div><div class="article_head"><div class="variety"><div class="info">
+<span>2026.12.02</span><span><a class="gotosite" href="/news">공정거래위원회<i class="tooltip">부처별 뉴스 이동</i></a></span></div></div>
+<div class="filedown"><dl><dt>첨부파일</dt><dd><p><span><a href="/common/download.do?fileId=1&amp;tblKey=GMN"><img alt="PDF파일">자료.pdf</a></span>
+<span><a class="down" href="/common/download.do?fileId=1&amp;tblKey=GMN">내려받기</a></span></p>
+<p><span><a href="/common/download.do?fileId=2&amp;tblKey=GMN"><img alt="한글파일">자료.hwpx</a></span></p></dd></dl></div></div>
+<div class="article_body"><iframe src="/docViewer"></iframe></div>'''
+
+ALERT_LIST = '''<table><tbody><tr><td class="num">56</td>
+<td class="title"><a href="/fss/bbs/B0000175/view.do?nttId=249833&menuNo=200204&pageIndex=1">(소비자경보 2026-28호) 보이스피싱</a></td>
+<td>금융사기대응단</td><td>2026-11-13</td><td></td></tr></tbody></table>'''
+
+ALERT_DETAIL = '''<div class="krds-bd-view"><div class="sub-info"><h3 class="subject">(소비자경보 2026-28호) 보이스피싱</h3>
+<dl class="bd-info"><div class="info-wrap"><dt>담당부서</dt><dd>금융사기대응단</dd></div><div class="info-wrap"><dt>문의</dt>
+<dd>3145-8150</dd></div><div class="info-wrap"><dt>등록일</dt><dd>2026-11-13</dd></div></dl></div>
+<a href="/fss/cmmn/file/fileDown.do?menuNo=200204&atchFileId=ab&fileSn=1&bbsId=" class="btn-attach-download"> 경보.pdf (파일크기: 1MB)</a>
+<div class="n-dbdata"><p><span>□ 최근 주민센터 직원을 사칭</span></p><div>□ 둘째 문단</div></div></div><div class="page-btn-wrap">'''
+
+
+def test_korea_kr_list_and_detail():
+    items = KoreaKr.parse_list(KOREA_LIST)
+    assert [(i.key, i.title, i.published_at) for i in items] == [('156791930', '농협유통 ‘제재’', date(2026, 12, 2))]
+    d = KoreaKr().parse_detail(KOREA_DETAIL)
+    assert (d.title, d.published_at, d.department, d.body) == ('농협유통 제재', date(2026, 12, 2), '공정거래위원회', '')
+    assert [a['name'] for a in d.attachments] == ['자료.pdf', '자료.hwpx']  # 본문 텍스트가 없어 첨부에서 추출
+    assert d.attachments[1]['url'] == 'https://www.korea.kr/common/download.do?fileId=2&tblKey=GMN'
+
+
+def test_fss_alert_list_and_detail():
+    items = FssAlert.parse_list(ALERT_LIST)
+    assert [(i.key, i.published_at) for i in items] == [('249833', date(2026, 11, 13))]
+    d = FssAlert().parse_detail(ALERT_DETAIL)
+    assert (d.department, d.published_at) == ('금융사기대응단', date(2026, 11, 13))
+    assert d.body == '□ 최근 주민센터 직원을 사칭\n□ 둘째 문단'  # 본문 안의 div에서 끊기지 않음
+    assert d.attachments[0]['name'] == '경보.pdf'
+
+
+def test_krx_records_and_alert_keywords():
+    payload = {'output': [{'noti_no': '9001', 'title': '코스닥 &amp; 상장', 'creat_ddtm': '2026-11-25 10:00:00', 'contn': '첨부 참조'},
+                          {'noti_no': '9002', 'title': '날짜 없음', 'creat_ddtm': ''}]}
+    records = Krx.parse_records(payload)
+    assert [(k, d.title, d.published_at, d.body) for k, d in records] == [('9001', '코스닥 & 상장', date(2026, 11, 25), '첨부 참조')]
+    assert is_investment_alert('(소비자경보) 단일종목 레버리지 ETF 투자 유의') and not is_investment_alert('보이스피싱 주의')
 
 
 def test_choose_one_format_per_document():
