@@ -40,12 +40,6 @@ python pipeline/run_all.py --schedule daily
   - 그 DB가 현재 `docs/schema.sql`과 구조가 다르면 볼륨을 지우고(`docker compose down -v`, 데이터 삭제) `alembic upgrade head`로 새로 만드는 쪽이 안전
 - 스키마를 바꿀 때: `alembic revision -m "변경 내용"`으로 새 파일을 만들고 `upgrade()`·`downgrade()`를 직접 작성, `docs/schema.sql`도 같은 내용으로 수정
 
-### 테스트와 CI
-
-- 로컬: 저장소 루트에서 `pytest tests -q`, `backend` 폴더에서 `pytest -q`
-- CI: develop·main 대상 PR과 push마다 GitHub Actions(`.github/workflows/ci.yml`)가 위 두 테스트를 자동 실행하고 PR 화면에 통과·실패 표시
-  - 테스트는 DB·API 키 없이 동작해야 함. DB나 외부 API가 필요한 확인은 테스트 대신 수동 확인으로 기록
-
 ### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)
 
 backend (FastAPI, 로컬 시험은 SQLite 파일 DB 사용)
