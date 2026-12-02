@@ -7,6 +7,7 @@
 - 입력: `data/raw/kind/managed_disclosures.csv` (`kind_managed_disclosures.py` 결과)
 - 결과: `data/raw/dart/audit_opinions_delisting_reason.csv` (git 미포함)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/dart_audit_opinions.py`
+  - 또는 `run_all.py --schedule local` (KIND 수집 다음 단계, 로컬 전용)
 """
 from pathlib import Path
 
@@ -59,7 +60,8 @@ def normalize(opinion):
     return '확인 불가'
 
 
-if __name__ == '__main__':
+def run():
+    '''상장폐지사유 관리종목 지정 건의 직전 보고서 감사의견을 조회해 CSV로 저장'''
     targets = load_targets()
     corps = load_corp_codes()
     code_map = corps[corps['stock_code'] != ''].set_index('stock_code')['corp_code'].to_dict()
@@ -83,3 +85,7 @@ if __name__ == '__main__':
     result.to_csv(OUT_PATH, index=False, encoding='utf-8-sig')
     print(result['status'].value_counts().to_string())
     print(pd.crosstab(result['opinion_group'], result['reprt_code']).to_string())
+
+
+if __name__ == '__main__':
+    run()

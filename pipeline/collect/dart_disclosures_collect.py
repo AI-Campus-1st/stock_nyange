@@ -1,6 +1,6 @@
 """DART 공시 목록·원문 수집 (최근 5년, API 키 2개 병행)
 
-- 기간: 2021-12-01 ~ 2026-11-30 (월 단위로 나눠 조회. 회사 지정 없는 목록 조회는 3개월 제한)
+- 기간: 2021-12-01 ~ 오늘 (월 단위로 나눠 조회. 회사 지정 없는 목록 조회는 3개월 제한)
 - 1단계 공시 목록 (`list.json`)
   - 상장사(유가 Y, 코스닥 K, 코넥스 N): 공시 유형 A~J 전체
   - 기타(E): 상장폐지 회사의 과거 공시가 E로 조회되므로 주요사항(B)·거래소(I)만 조회하고
@@ -16,6 +16,10 @@
 - 키: `.env`의 `DART_API_KEY_1`, `DART_API_KEY_2`. 키마다 작업 스레드 1개가 같은 작업 대기열에서 작업을 가져감
 - 일일 한도: 키마다 19,000회. 두 키가 모두 한도에 닿으면 다음 날 0시 5분(한국 시간)까지 대기
 - 재시작: 끝난 목록 구간과 받은 원문은 건너뜀
+- 증분 수집 (`run_all.py --schedule daily`)
+  - 최근 7일과 겹치는 월은 "끝난 구간"이어도 매번 다시 조회 (이번 달은 매일 새 공시가 추가되므로). 이미 저장한 접수번호는 다시 저장하지 않음
+  - 원문 단계는 새로 추가된 목록 중 원문이 없는 공시만 호출
+  - 한도에 닿으면 다음 날까지 대기하지 않고 종료 (`wait_on_limit=False`), 다음 실행 때 이어서 수집
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/dart_disclosures_collect.py`
   - `--stage list` 또는 `--stage docs`로 단계 지정, 시험 실행은 `--max-calls 20`
 """
@@ -45,7 +49,8 @@ DOC_DIR = OUT_DIR / 'documents'
 DOC_STATUS_PATH = OUT_DIR / 'doc_status.jsonl'
 COUNT_PATH = OUT_DIR / 'call_count.json'
 
-START, END = date(2021, 12, 1), date(2026, 11, 30)
+START = date(2021, 12, 1)
+REFRESH_DAYS = 7  # 오늘부터 이 일수 이전과 겹치는 월은 매번 다시 조회
 LISTED_CLASSES = ('Y', 'K', 'N')
 ALL_TYPES = tuple('ABCDEFGHIJ')
 DELISTED_TYPES = ('B', 'I')  # 기타(E) 법인은 주요사항·거래소 공시만 조회
@@ -156,13 +161,26 @@ def request(counter, name, endpoint, params, raw=False):
     raise RuntimeError(f'{endpoint} 5회 연속 실패: {params.get("rcept_no") or params.get("bgn_de")}')
 
 
-def months():
+def months(start, end):
     """수집 기간을 월 단위 (시작일, 종료일) 문자열로 나눔"""
-    cur = START
-    while cur <= END:
+    cur = start
+    while cur <= end:
         nxt = (cur.replace(day=28) + timedelta(days=4)).replace(day=1)
-        yield cur.strftime('%Y%m%d'), min(nxt - timedelta(days=1), END).strftime('%Y%m%d')
+        yield cur.strftime('%Y%m%d'), min(nxt - timedelta(days=1), end).strftime('%Y%m%d')
         cur = nxt
+
+
+def list_tasks(done, end, refresh_from):
+    '''조회할 (시장, 유형, 월 시작일, 월 종료일) 목록
+
+    - done: 이미 끝난 (시장, 유형, 월 시작일)
+    - refresh_from 이후 날짜가 포함된 월은 done이어도 다시 조회
+    '''
+    refresh = refresh_from.strftime('%Y%m%d')
+    return [(cls, ty, bgn, last) for bgn, last in months(START, end)
+            for cls in LISTED_CLASSES + ('E',)
+            for ty in (ALL_TYPES if cls != 'E' else DELISTED_TYPES)
+            if (cls, ty, bgn) not in done or last >= refresh]
 
 
 def load_targets():
@@ -236,8 +254,8 @@ def worker(name, tasks, run, counter, state, stopped):
                 log(f'{state["label"]} 진행 {state["done"]}/{state["total"]}, 오늘 호출 {used}')
 
 
-def run_stage(label, task_list, run, counter, state):
-    """작업 목록을 두 키로 처리. 두 키가 모두 한도에 닿으면 다음 날까지 대기 후 이어서 처리"""
+def run_stage(label, task_list, run, counter, state, wait_on_limit=True):
+    """작업 목록을 두 키로 처리. 두 키가 모두 한도에 닿으면 다음 날까지 대기 후 이어서 처리 (wait_on_limit=False면 종료)"""
     tasks = queue.Queue()
     for task in task_list:
         tasks.put(task)
@@ -249,6 +267,9 @@ def run_stage(label, task_list, run, counter, state):
         if not active:
             if len(stopped) == len(KEYS):
                 raise SystemExit('사용 가능한 키 없음')
+            if not wait_on_limit:
+                log(f'두 키 모두 오늘 한도 도달로 종료: {label} {tasks.qsize()}건 남음. 다음 실행 때 이어서 수집')
+                return
             now = datetime.now(KST)
             resume = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
             log(f'두 키 모두 오늘 한도 도달. {resume:%m-%d %H:%M}까지 대기')
@@ -265,34 +286,38 @@ def run_stage(label, task_list, run, counter, state):
     log(f'{label} 완료: {state["done"]}건')
 
 
-def stage_list(counter):
+def stage_list(counter, wait_on_limit=True):
     done = {(r['cls'], r['ty'], r['bgn']) for r in read_jsonl(LIST_DONE_PATH)}
-    tasks = [(cls, ty, bgn, end) for bgn, end in months()
-             for cls in LISTED_CLASSES + ('E',)
-             for ty in (ALL_TYPES if cls != 'E' else DELISTED_TYPES)
-             if (cls, ty, bgn) not in done]
+    end = datetime.now(KST).date()
+    tasks = list_tasks(done, end, end - timedelta(days=REFRESH_DAYS))
     state = {'targets': load_targets(), 'seen': {r['rcept_no'] for r in read_jsonl(LIST_PATH)}}
-    run_stage('공시 목록', tasks, list_task, counter, state)
+    run_stage('공시 목록', tasks, list_task, counter, state, wait_on_limit)
 
 
-def stage_docs(counter):
+def stage_docs(counter, wait_on_limit=True):
     have = {p.stem for p in DOC_DIR.glob('*/*.zip')} | {r['rcept_no'] for r in read_jsonl(DOC_STATUS_PATH)}
     items = [r for r in read_jsonl(LIST_PATH)
              if r['pblntf_ty'] == 'B' or (r['pblntf_ty'] == 'I' and any(w in r['report_nm'] for w in RISK_WORDS))]
     items = sorted((r for r in items if r['rcept_no'] not in have), key=lambda r: r['rcept_no'], reverse=True)
-    run_stage('공시 원문', items, doc_task, counter, {})
+    run_stage('공시 원문', items, doc_task, counter, {}, wait_on_limit)
 
 
-def main(stage, max_calls):
+def run(stage='all', max_calls=None, wait_on_limit=True):
+    '''공시 목록·원문 수집
+
+    - stage: list(목록만), docs(원문만), all(목록 후 원문)
+    - max_calls: 시험 실행용 최대 호출 수 (두 키 합계)
+    - wait_on_limit: 두 키가 모두 한도에 닿으면 다음 날까지 대기(True) 또는 종료(False)
+    '''
     if not all(KEYS.values()):
         raise SystemExit('.env에 DART_API_KEY_1, DART_API_KEY_2가 모두 있어야 함')
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     counter = Counter(max_calls)
     try:
         if stage in ('list', 'all'):
-            stage_list(counter)
+            stage_list(counter, wait_on_limit)
         if stage in ('docs', 'all'):
-            stage_docs(counter)
+            stage_docs(counter, wait_on_limit)
         log('수집 완료')
     except SystemExit as exit_:
         if exit_.code:
@@ -305,4 +330,4 @@ if __name__ == '__main__':
     parser.add_argument('--stage', choices=('list', 'docs', 'all'), default='all')
     parser.add_argument('--max-calls', type=int, default=None, help='시험 실행용 최대 호출 수 (두 키 합계)')
     args = parser.parse_args()
-    main(args.stage, args.max_calls)
+    run(args.stage, args.max_calls)
