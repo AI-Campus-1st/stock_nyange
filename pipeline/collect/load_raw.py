@@ -9,7 +9,7 @@
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
-- 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행하므로 POSTGRES_HOST가 `db`이면 `localhost`로 접속
+- 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
   - 대상: corp_codes, financials, audit, disclosures, news, glossary (생략 시 전체)
 """
@@ -17,6 +17,7 @@ import argparse
 import csv
 import json
 import re
+import socket
 import time
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -36,13 +37,32 @@ GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # 
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
 
+def resolvable(host):
+    try:
+        socket.gethostbyname(host)
+        return True
+    except OSError:
+        return False
+
+
+def db_host(host):
+    '''접속할 DB 호스트 (migrations/env.py와 같은 규칙)
+
+    - Compose 내부 이름 `db`를 호스트에서 찾지 못하면 127.0.0.1
+    - `localhost`도 127.0.0.1. Windows에서 localhost는 IPv6(::1)를 먼저 시도하는데,
+      compose가 DB 포트를 127.0.0.1에만 열어 두어 접속이 오래 멈춤
+    '''
+    host = host or 'localhost'
+    if host == 'localhost' or (host == 'db' and not resolvable(host)):
+        return '127.0.0.1'
+    return host
+
+
 def connect():
-    host = ENV.get('POSTGRES_HOST') or 'localhost'
-    if host == 'db':  # Compose 내부 이름은 호스트에서 해석되지 않음
-        host = 'localhost'
     return psycopg.connect(
-        host=host, port=ENV.get('POSTGRES_PORT') or 5432, dbname=ENV['POSTGRES_DB'],
-        user=ENV['POSTGRES_USER'], password=ENV['POSTGRES_PASSWORD'],
+        host=db_host(ENV.get('POSTGRES_HOST')), port=ENV.get('POSTGRES_PORT') or 5432,
+        dbname=ENV['POSTGRES_DB'], user=ENV['POSTGRES_USER'], password=ENV['POSTGRES_PASSWORD'],
+        connect_timeout=10,  # 접속이 안 될 때 무한 대기하지 않도록 10초 제한
     )
 
 
