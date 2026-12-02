@@ -1,0 +1,284 @@
+"""수집 원본 파일을 DB raw 테이블에 적재 (DART 고유번호·재무제표·감사의견·공시 목록, 빅카인즈 뉴스)
+
+- 대상 테이블과 원본
+  - `raw_corp_codes`: `data/raw/dart/corp_codes.csv`
+  - `raw_financials`: `data/raw/dart/full/financials.jsonl` (status 000인 보고서의 계정 행)
+  - `raw_audit_opinions`: `data/raw/dart/full/audit_opinions.jsonl` (status 000인 보고서의 응답 행 전체)
+  - `raw_disclosures`: `data/raw/dart/disclosures/list.jsonl` + 원문 ZIP 존재 여부, `doc_status.jsonl`
+  - `raw_news`: `data/raw/bigkinds/*.xlsx` (검색어 `코스피`)
+  - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
+    - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
+- 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
+- 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행하므로 POSTGRES_HOST가 `db`이면 `localhost`로 접속
+- 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
+  - 대상: corp_codes, financials, audit, disclosures, news, glossary (생략 시 전체)
+"""
+import argparse
+import csv
+import json
+import re
+import time
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+import pandas as pd
+import psycopg
+from dotenv import dotenv_values
+
+ROOT = Path(__file__).resolve().parents[2]
+ENV = dotenv_values(ROOT / '.env')
+DART_DIR = ROOT / 'data' / 'raw' / 'dart'
+DISC_DIR = DART_DIR / 'disclosures'
+NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
+GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
+GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz.md 출제 분류
+BATCH = 200_000  # COPY 한 번에 넣는 행 수
+
+
+def connect():
+    host = ENV.get('POSTGRES_HOST') or 'localhost'
+    if host == 'db':  # Compose 내부 이름은 호스트에서 해석되지 않음
+        host = 'localhost'
+    return psycopg.connect(
+        host=host, port=ENV.get('POSTGRES_PORT') or 5432, dbname=ENV['POSTGRES_DB'],
+        user=ENV['POSTGRES_USER'], password=ENV['POSTGRES_PASSWORD'],
+    )
+
+
+def log(message):
+    print(f'[{datetime.now():%H:%M:%S}] {message}', flush=True)
+
+
+def blank(value):
+    """빈 문자열·'-'·None을 None으로 통일"""
+    if value is None:
+        return None
+    value = str(value).strip()
+    return None if value in ('', '-') else value
+
+
+def to_date(value, fmt):
+    value = blank(value)
+    try:
+        return datetime.strptime(value, fmt).date() if value else None
+    except ValueError:
+        return None
+
+
+def to_amount(value):
+    """'1,234' 형식 문자열을 Decimal로. 숫자가 아니면 None"""
+    value = blank(value)
+    if value is None:
+        return None
+    try:
+        return Decimal(value.replace(',', ''))
+    except InvalidOperation:
+        return None
+
+
+def upsert(conn, table, columns, key, rows):
+    """rows(튜플 목록)를 임시 테이블에 COPY 후 기본 키 기준 upsert. 처리 행 수 반환"""
+    if not rows:
+        return 0
+    cols = ', '.join(columns)
+    updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in columns if c not in key) + ', collected_at = now()'
+    with conn.cursor() as cur:
+        cur.execute(f'CREATE TEMP TABLE IF NOT EXISTS tmp_{table} (LIKE {table} INCLUDING DEFAULTS) ON COMMIT DELETE ROWS')
+        with cur.copy(f'COPY tmp_{table} ({cols}) FROM STDIN') as copy:
+            for row in rows:
+                copy.write_row(row)
+        cur.execute(
+            f'INSERT INTO {table} ({cols}) SELECT DISTINCT ON ({", ".join(key)}) {cols} FROM tmp_{table} '
+            f'ON CONFLICT ({", ".join(key)}) DO UPDATE SET {updates}'
+        )
+        count = cur.rowcount
+    conn.commit()
+    return count
+
+
+def load_batches(conn, table, columns, key, row_iter):
+    """행 생성기를 BATCH 단위로 나눠 적재"""
+    total, rows, start = 0, [], time.time()
+    for row in row_iter:
+        rows.append(row)
+        if len(rows) >= BATCH:
+            total += upsert(conn, table, columns, key, rows)
+            rows = []
+            log(f'{table} {total:,}행')
+    total += upsert(conn, table, columns, key, rows)
+    log(f'{table} 완료: {total:,}행 ({time.time() - start:.0f}초)')
+
+
+def read_jsonl(path):
+    """한 줄씩 읽음. 수집 중인 파일의 마지막 줄이 덜 써졌으면 건너뜀"""
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+
+def load_corp_codes(conn):
+    def rows():
+        with open(DART_DIR / 'corp_codes.csv', encoding='utf-8-sig', newline='') as f:
+            for r in csv.DictReader(f):
+                yield (r['corp_code'], r['corp_name'], blank(r['stock_code']), to_date(r['modify_date'], '%Y%m%d'))
+    load_batches(conn, 'raw_corp_codes', ['corp_code', 'corp_name', 'stock_code', 'modify_date'], ['corp_code'], rows())
+
+
+def load_financials(conn):
+    columns = ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no', 'ord', 'account_id',
+               'account_nm', 'account_detail', 'thstrm_amount', 'frmtrm_amount', 'bfefrmtrm_amount', 'currency', 'rcept_no']
+
+    def rows():
+        for rec in read_jsonl(DART_DIR / 'full' / 'financials.jsonl'):
+            if rec['status'] != '000':
+                continue
+            for i, it in enumerate(rec['list'], start=1):
+                ord_ = blank(it.get('ord'))
+                yield (
+                    rec['corp_code'], rec['bsns_year'], it.get('reprt_code') or '11011', rec['fs_div'], it['sj_div'], i,
+                    int(ord_) if ord_ and ord_.isdigit() else None, blank(it.get('account_id')),
+                    it.get('account_nm') or '', blank(it.get('account_detail')),
+                    to_amount(it.get('thstrm_amount')), to_amount(it.get('frmtrm_amount')),
+                    to_amount(it.get('bfefrmtrm_amount')), blank(it.get('currency')), it['rcept_no'],
+                )
+    load_batches(conn, 'raw_financials', columns, ['corp_code', 'bsns_year', 'reprt_code', 'fs_div', 'sj_div', 'row_no'], rows())
+
+
+def term_of(text):
+    """'제56기(당기)' → 당기. 전전기를 먼저 확인 (전기가 전전기 안에 포함되므로)"""
+    for term in ('전전기', '당기', '전기'):
+        if text and term in text:
+            return term
+    return None
+
+
+def opinion_group(text):
+    """공백을 지운 원문에서 가장 심각한 의견 단어로 분류"""
+    text = re.sub(r'\s', '', text or '')
+    if not text or text == '-':
+        return '확인 불가'
+    # '공정하게 표시'는 적정의견의 옛 표기
+    for word, group in (('거절', '의견거절'), ('부적정', '부적정'), ('한정', '한정'), ('적정', '적정'), ('공정', '적정')):
+        if word in text:
+            return group
+    return '확인 불가'
+
+
+def load_audit(conn):
+    columns = ['corp_code', 'bsns_year', 'reprt_code', 'row_no', 'term_raw', 'term', 'auditor', 'opinion_raw',
+               'opinion_group', 'emphasis', 'key_audit_matters', 'special_matters', 'settlement_date', 'rcept_no']
+
+    def rows():
+        for rec in read_jsonl(DART_DIR / 'full' / 'audit_opinions.jsonl'):
+            if rec['status'] != '000':
+                continue
+            for i, it in enumerate(rec['list'], start=1):
+                yield (
+                    rec['corp_code'], rec['bsns_year'], '11011', i, blank(it.get('bsns_year')), term_of(it.get('bsns_year')),
+                    blank(it.get('adtor')), it.get('adt_opinion'), opinion_group(it.get('adt_opinion')),
+                    blank(it.get('emphs_matter')), blank(it.get('core_adt_matter')), blank(it.get('adt_reprt_spcmnt_matter')),
+                    to_date(it.get('stlm_dt'), '%Y-%m-%d'), blank(it.get('rcept_no')),
+                )
+    load_batches(conn, 'raw_audit_opinions', columns, ['corp_code', 'bsns_year', 'reprt_code', 'row_no'], rows())
+
+
+def load_disclosures(conn):
+    columns = ['rcept_no', 'corp_code', 'corp_name', 'corp_cls', 'stock_code', 'report_nm', 'rcept_dt',
+               'pblntf_ty', 'flr_nm', 'rm', 'doc_status', 'doc_path']
+    saved = {p.stem: p.relative_to(ROOT).as_posix() for p in (DISC_DIR / 'documents').glob('*/*.zip')}
+    status = {r['rcept_no']: r['status'] for r in read_jsonl(DISC_DIR / 'doc_status.jsonl')} \
+        if (DISC_DIR / 'doc_status.jsonl').exists() else {}
+
+    def rows():
+        for it in read_jsonl(DISC_DIR / 'list.jsonl'):
+            no = it['rcept_no']
+            yield (
+                no, it['corp_code'], it['corp_name'], blank(it.get('corp_cls')), blank(it.get('stock_code')),
+                it['report_nm'].strip(), to_date(it['rcept_dt'], '%Y%m%d'), it['pblntf_ty'], blank(it.get('flr_nm')),
+                blank(it.get('rm')), 'saved' if no in saved else status.get(no), saved.get(no),
+            )
+    load_batches(conn, 'raw_disclosures', columns, ['rcept_no'], rows())
+
+
+def split(value):
+    value = blank(value)
+    return [v.strip() for v in value.split(',') if v.strip()] if value else None
+
+
+def load_news(conn):
+    columns = ['news_id', 'news_date', 'press', 'title', 'body_head', 'categories', 'orgs', 'keywords',
+               'url', 'excluded', 'query', 'source_file']
+
+    def rows():
+        for path in sorted(NEWS_DIR.glob('NewsResult_*.xlsx')):
+            df = pd.read_excel(path, dtype=str)  # 뉴스 식별자는 숫자로 읽으면 자릿수가 깨지므로 문자열
+            df = df.astype(object).where(df.notna(), None)
+            log(f'{path.name} {len(df):,}건')
+            for r in df.to_dict('records'):
+                cats = [c for c in (r['통합 분류1'], r['통합 분류2'], r['통합 분류3']) if blank(c)]
+                yield (
+                    r['뉴스 식별자'], to_date(r['일자'], '%Y%m%d'), r['언론사'] or '', r['제목'] or '', blank(r['본문']),
+                    cats or None, split(r['기관']), split(r['키워드']), blank(r['URL']),
+                    blank(r['분석제외 여부']), '코스피', path.name,
+                )
+    load_batches(conn, 'raw_news', columns, ['news_id'], rows())
+
+
+def glossary_rows(path=GLOSSARY_PATH):
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency) 튜플로 변환
+
+    - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
+    - 분류는 docs/quiz.md의 3개 분류만 허용
+    - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
+    '''
+    rows, seen = [], set()
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for line_no, r in enumerate(csv.DictReader(f), start=2):
+            term, category = blank(r['용어']), blank(r['분류'])
+            if not term or not blank(r['쉬운 풀이']):
+                raise ValueError(f'{path.name} {line_no}행: 용어 또는 쉬운 풀이가 비어 있음')
+            if category not in GLOSSARY_CATEGORIES:
+                raise ValueError(f'{path.name} {line_no}행: 분류 "{category}"는 {sorted(GLOSSARY_CATEGORIES)} 중 하나여야 함')
+            if (term, category) in seen:
+                raise ValueError(f'{path.name} {line_no}행: ({term}, {category}) 중복')
+            seen.add((term, category))
+            freq = blank(r.get('자료 빈도'))
+            rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
+                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None))
+    return rows
+
+
+def load_glossary(conn):
+    rows = glossary_rows()
+    sql = '''
+        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (term, category) DO UPDATE SET
+            subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
+            source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
+            updated_at = now()
+    '''
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    conn.commit()
+    log(f'glossary 완료: {len(rows):,}행 (CSV에서 빠진 용어는 지우지 않음)')
+
+
+LOADERS = {
+    'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
+    'disclosures': load_disclosures, 'news': load_news, 'glossary': load_glossary,
+}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('targets', nargs='*', choices=list(LOADERS), help='생략 시 전체')
+    args = parser.parse_args()
+    with connect() as conn:
+        for name in args.targets or LOADERS:
+            log(f'{name} 적재 시작')
+            LOADERS[name](conn)

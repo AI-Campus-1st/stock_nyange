@@ -2,7 +2,7 @@
 -- - 대상: PostgreSQL 16 + pgvector (`pgvector/pgvector:pg16`)
 -- - 근거: docs/tech_spec.md 7-2 저장 구조, docs/data_spec.md
 -- - 실제 테이블 생성·변경은 Alembic 마이그레이션으로 관리하고, 이 파일은 설계 기준 문서로 유지
--- - 계층: raw(원본) → mart(가공·산출) → 학습 콘텐츠 → 사용자·세션 → 벡터
+-- - 계층: raw(원본) → mart(가공·산출) → 학습 콘텐츠 → 사용자·세션 → 벡터 → 커뮤니티(심화)
 -- - 모든 raw 테이블에 source, collected_at 컬럼과 중복 방지용 기본 키(또는 UNIQUE) 포함
 -- - 식별자: DART 고유번호 corp_code(8자리), 종목코드 stock_code(6자리, 신규 영문 혼합 코드 대비 VARCHAR)
 -- - 재실행 시 INSERT ... ON CONFLICT (기본 키) DO UPDATE 로 upsert
@@ -38,49 +38,68 @@ CREATE TABLE raw_corp_info (
 
 -- DART 단일회사 전체 재무제표 (fnlttSinglAcntAll)
 -- - 계정 1행 단위. 연결(CFS)이 없으면 별도(OFS)로 대체한 결과를 저장
+-- - 같은 재무제표 안에서 ord(표시 순서)가 반복되므로 응답 안의 순서(row_no)를 키로 사용
+-- - 금액은 주당 지표 등 소수 값이 있어 소수 4자리까지 저장. 빈 값·'-'는 NULL
 CREATE TABLE raw_financials (
     corp_code        CHAR(8)      NOT NULL,
     bsns_year        SMALLINT     NOT NULL,
     reprt_code       CHAR(5)      NOT NULL,           -- 11011 사업보고서, 11012 반기보고서 등
     fs_div           VARCHAR(3)   NOT NULL,           -- CFS 연결 / OFS 별도
     sj_div           VARCHAR(5)   NOT NULL,           -- BS 재무상태표, IS 손익계산서, CIS, CF, SCE
-    ord              INTEGER      NOT NULL,           -- 계정 표시 순서
+    row_no           INTEGER      NOT NULL,           -- API 응답 list 안의 순서 (1부터)
+    ord              INTEGER,                         -- 계정 표시 순서 (중복 가능)
     account_id       TEXT,
     account_nm       TEXT         NOT NULL,
     account_detail   TEXT,
-    thstrm_amount    NUMERIC(20, 0),                  -- 당기
-    frmtrm_amount    NUMERIC(20, 0),                  -- 전기
-    bfefrmtrm_amount NUMERIC(20, 0),                  -- 전전기
+    thstrm_amount    NUMERIC(24, 4),                  -- 당기
+    frmtrm_amount    NUMERIC(24, 4),                  -- 전기
+    bfefrmtrm_amount NUMERIC(24, 4),                  -- 전전기
     currency         VARCHAR(5),
     rcept_no         CHAR(14)     NOT NULL,           -- 앞 8자리가 제출일
     source           TEXT         NOT NULL DEFAULT 'dart',
     collected_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (corp_code, bsns_year, reprt_code, fs_div, sj_div, ord)
+    PRIMARY KEY (corp_code, bsns_year, reprt_code, fs_div, sj_div, row_no)
 );
 
--- DART 회계감사인·감사의견 (accnutAdtorNmNdAdtOpinion), 당기 행만 저장
+-- DART 회계감사인·감사의견 (accnutAdtorNmNdAdtOpinion)
+-- - 응답 행을 모두 저장. 보고서 1건에 당기 행이 없거나(기수 표기 없음) 연결·별도로 나뉘어 2행 이상인 경우가 있음
+-- - 당기 의견은 term = '당기'인 행으로 조회
 CREATE TABLE raw_audit_opinions (
     corp_code       CHAR(8)      NOT NULL,
     bsns_year       SMALLINT     NOT NULL,            -- 요청한 사업연도 (응답의 "제00기(당기)" 대신)
     reprt_code      CHAR(5)      NOT NULL,
+    row_no          SMALLINT     NOT NULL,            -- API 응답 list 안의 순서 (1부터)
+    term_raw        TEXT,                             -- 응답의 기수 표기 원문 ("제56기(당기)")
+    term            VARCHAR(5),                       -- 당기 / 전기 / 전전기, 표기가 없으면 NULL
     auditor         TEXT,
-    opinion_raw     TEXT,                             -- 원문 표기 ("적정", "의견거절" 등)
-    opinion_group   VARCHAR(10),                      -- 적정 / 비적정 / 확인 불가
+    opinion_raw     TEXT,                             -- 원문 표기 ("적정", "적 정", "의견거절" 등)
+    opinion_group   VARCHAR(10),                      -- 적정 / 한정 / 부적정 / 의견거절 / 확인 불가 (공백 제거 후 단어 기준 분류)
+    emphasis        TEXT,                             -- 강조사항 (emphs_matter)
+    key_audit_matters TEXT,                           -- 핵심감사사항 (core_adt_matter)
+    special_matters TEXT,                             -- 특기사항 (adt_reprt_spcmnt_matter)
+    settlement_date DATE,                             -- 결산일 (stlm_dt)
     rcept_no        CHAR(14),
     source          TEXT         NOT NULL DEFAULT 'dart',
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (corp_code, bsns_year, reprt_code)
+    PRIMARY KEY (corp_code, bsns_year, reprt_code, row_no)
 );
 
--- DART 공시 목록·원문
+-- DART 공시 목록·원문 (list.json, document.xml)
+-- - 원문은 대상 공시(주요사항, 거래소 위험 공시)만 ZIP으로 받아 파일로 보관하고, body는 텍스트 추출 단계에서 채움
 CREATE TABLE raw_disclosures (
     rcept_no        CHAR(14)     PRIMARY KEY,
     corp_code       CHAR(8)      NOT NULL,
+    corp_name       TEXT         NOT NULL,            -- 공시 당시 응답의 회사명
+    corp_cls        CHAR(1),                          -- 조회 시점 시장 구분 Y 유가 / K 코스닥 / N 코넥스 / E 기타(상장폐지 포함)
     stock_code      VARCHAR(12),
     report_nm       TEXT         NOT NULL,
     rcept_dt        DATE         NOT NULL,
-    pblntf_ty       CHAR(1),                          -- 공시 유형 (A 정기, B 주요사항, I 거래소 등)
-    body            TEXT,                             -- 원문 텍스트 (임베딩 대상만 수집)
+    pblntf_ty       CHAR(1),                          -- 조회한 공시 유형 (A 정기, B 주요사항, I 거래소 등)
+    flr_nm          TEXT,                             -- 공시 제출인
+    rm              TEXT,                             -- 비고 (유: 유가증권 소관, 코: 코스닥 소관, 정: 정정 등)
+    doc_status      VARCHAR(10),                      -- 원문 수집 상태: saved / API status 코드 / NULL(대상 아님)
+    doc_path        TEXT,                             -- 원문 ZIP 경로 (data/raw/dart/disclosures/documents/YYYY/<rcept_no>.zip)
+    body            TEXT,                             -- 원문 텍스트 (추출 후 채움)
     source          TEXT         NOT NULL DEFAULT 'dart',
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
@@ -173,9 +192,8 @@ CREATE TABLE raw_press_releases (
     PRIMARY KEY (source, source_key)
 );
 
--- 빅카인즈 뉴스 (F-31): 과거 3년치 + 매주 1주치 엑셀 다운로드 파일 적재
+-- 빅카인즈 뉴스: 과거 3년치 엑셀 다운로드 파일 1회 적재. 레슨 단어 선정(용어 출현 빈도)에 사용
 -- - 본문은 빅카인즈가 제공하는 첫 200자만 보관. 기고자(기자 이름)는 적재하지 않음
--- - 네이버 뉴스 검색 결과는 이용약관상 저장하지 않으므로 이 테이블에 넣지 않음
 CREATE TABLE raw_news (
     news_id         VARCHAR(40)  PRIMARY KEY,         -- 빅카인즈 뉴스 식별자 (문자열로 읽음)
     news_date       DATE         NOT NULL,            -- 일자
@@ -183,7 +201,7 @@ CREATE TABLE raw_news (
     title           TEXT         NOT NULL,
     body_head       TEXT,                             -- 본문 첫 200자
     categories      TEXT[],                           -- 통합 분류1 ~ 3
-    orgs            TEXT[],                           -- 기관 (쉼표 구분 → 배열), 종목 연결에 사용
+    orgs            TEXT[],                           -- 기관 (쉼표 구분 → 배열)
     keywords        TEXT[],                           -- 키워드
     url             TEXT,
     excluded        VARCHAR(20),                      -- 분석제외 여부 (중복 / 예외 / 중복, 예외 / NULL)
@@ -193,7 +211,6 @@ CREATE TABLE raw_news (
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
-CREATE INDEX idx_raw_news_orgs ON raw_news USING gin (orgs);
 
 
 
@@ -215,39 +232,6 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 뉴스 감성 분류 (F-31): 기사 1건당 긍정 / 중립 / 부정
-CREATE TABLE mart_news_sentiment (
-    news_id         VARCHAR(40)  NOT NULL REFERENCES raw_news (news_id),
-    sentiment       VARCHAR(10)  NOT NULL CHECK (sentiment IN ('positive', 'neutral', 'negative')),
-    stock_codes     VARCHAR(12)[],                    -- "기관" 컬럼으로 연결된 종목코드
-    main_stock_codes VARCHAR(12)[],                   -- 제목에도 종목명이 있는 종목코드 (주인공 기사)
-    classifier      VARCHAR(50)  NOT NULL DEFAULT 'keyword_list', -- 키워드 단어 목록 방식 (AI 미사용)
-    classifier_version VARCHAR(20) NOT NULL,          -- 단어 목록 버전 (shared/ 단어 목록 파일)
-    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    PRIMARY KEY (news_id, classifier_version)
-);
-
--- 공포지수 (F-31), 매주 토요일 결산. 1장 도전 문항 정답 근거
--- - 시장 단위는 target_code = 'MARKET', 종목 단위는 종목코드
-CREATE TABLE mart_fear_index (
-    scope           VARCHAR(10)  NOT NULL CHECK (scope IN ('market', 'stock')),
-    target_code     VARCHAR(12)  NOT NULL,
-    base_date       DATE         NOT NULL,            -- 결산 기준일 (그 주 마지막 거래일)
-    pos_count       INTEGER      NOT NULL,
-    neu_count       INTEGER      NOT NULL,
-    neg_count       INTEGER      NOT NULL,
-    net_negative    REAL,                             -- (부정 - 긍정) / 전체, 건수 부족 시 NULL
-    news_score      REAL,                             -- 시장 단위: 과거 분포 내 백분위 (0~100)
-    fear_score      REAL,                             -- 시장 단위 최종 점수 (0~100, 높을수록 공포)
-    change_vs_4w    REAL,                             -- 종목 단위: 직전 4주 평균 대비 순부정 비율 변화
-    disc_pos_count  INTEGER,                          -- 종목 단위: 최근 4주 공시 분위기 건수
-    disc_neu_count  INTEGER,
-    disc_neg_count  INTEGER,
-    status          VARCHAR(20)  NOT NULL,            -- ok / 뉴스 적음 / 갱신 지연
-    threshold_version VARCHAR(20) NOT NULL,
-    PRIMARY KEY (scope, target_code, base_date)
-);
-
 -- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
@@ -265,7 +249,6 @@ CREATE TABLE mart_disclosure_labels (
     rcept_no        CHAR(14)     PRIMARY KEY REFERENCES raw_disclosures (rcept_no),
     risk_type       VARCHAR(20)  NOT NULL,            -- 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음
     summary         TEXT,                             -- 3줄 쉬운 말 요약
-    sentiment       VARCHAR(10)  CHECK (sentiment IN ('positive', 'neutral', 'negative')), -- 공시 분위기 (F-31)
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
@@ -291,14 +274,19 @@ CREATE TABLE mart_price_jumps (
 -- =========================================================
 
 -- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
+-- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
+-- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 CREATE TABLE glossary (
-    term            TEXT         PRIMARY KEY,
-    explanation     TEXT         NOT NULL,            -- 쉬운 풀이
-    card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
-    category        VARCHAR(20),                      -- docs/quiz.md 출제 분류: 주식·시장 / 금융·경제 / 기업·공시. 레슨 단어만
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,            -- docs/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
     subcategory     VARCHAR(30),                      -- 하위 분류 (예: 매매·거래제도, 금리·통화정책, 자본 변동)
+    english         VARCHAR(120),                     -- 영문·약어 (예: PER, Convertible Bond, CB)
+    explanation     TEXT         NOT NULL,            -- 쉬운 풀이
+    source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
+    card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
-    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (term, category)
 );
 
 -- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 단어 테스트만 (도전 문항 없음)
@@ -326,8 +314,11 @@ CREATE TABLE learn_lessons (
 CREATE TABLE learn_lesson_words (
     lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
     word_no         SMALLINT     NOT NULL CHECK (word_no BETWEEN 1 AND 5),
-    term            TEXT         NOT NULL UNIQUE REFERENCES glossary (term), -- 한 단어는 한 레슨에서만 배움
-    PRIMARY KEY (lesson_id, word_no)
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    PRIMARY KEY (lesson_id, word_no),
+    UNIQUE (term, category),                          -- 같은 분류 안에서 한 단어는 한 레슨에서만 배움
+    FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 
 -- 도전 자료 세트 (F-44, docs/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
@@ -351,20 +342,21 @@ CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
-    term            TEXT         REFERENCES glossary (term), -- 단어 문항의 연결 단어 (purpose = 'word'만)
+    term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
+    term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
     set_id          BIGINT       REFERENCES learn_challenge_sets (set_id) ON DELETE CASCADE, -- 도전 자료 세트 문항만
     set_seq         SMALLINT,                         -- 자료 세트 안 문항 순서 (1~5)
     stage           VARCHAR(10),                      -- 인식 / 적용 / 해석 단계
     prereq_terms    TEXT[],                           -- 도전 문항의 선수 용어
     source_url      TEXT,                             -- 실제 자료 용례의 출처 링크 (예문이면 NULL)
-    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / fear_band / jump_cause / risk_type 등
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
     answer          TEXT         NOT NULL,
     explanation     TEXT         NOT NULL,
-    evidence        JSONB,                            -- 정답 근거 데이터 (공포지수 값·기준일, 공시 접수번호, 수익률 차이 등)
-    case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: fear:2024-08-09)
+    evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
+    case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
     stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
     generator       VARCHAR(50)  NOT NULL,            -- team / 생성 템플릿 이름 / LLM 모델명
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
@@ -372,7 +364,8 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category)
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
@@ -385,7 +378,7 @@ CREATE TABLE reward_stock_options (
     active          BOOLEAN      NOT NULL DEFAULT TRUE
 );
 
--- 냥이 꾸미기 스토어 아이템 (F-45): shared/store_items.json을 backend 시작 시 동기화
+-- 냥이 꾸미기 스토어 아이템 (F-50): shared/store_items.json을 backend 시작 시 동기화
 -- - 그림(SVG)은 화면에서 JSON을 직접 사용하므로 DB에는 이름·슬롯·가격만 저장
 -- - 카탈로그에서 빠진 아이템은 is_active = FALSE (보유자는 계속 착용 가능)
 CREATE TABLE store_items (
@@ -473,7 +466,8 @@ CREATE TABLE user_mock_holdings (
 -- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀌고 더 출제하지 않음
 CREATE TABLE user_words (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    term            TEXT         NOT NULL REFERENCES glossary (term),
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,            -- 같은 용어라도 챕터(분류)마다 따로 학습 상태 관리
     learned_on      DATE         NOT NULL,            -- 단어 카드를 본 날
     status          VARCHAR(10)  NOT NULL DEFAULT 'untested' CHECK (status IN ('untested', 'retry', 'correct')), -- 테스트 전 / 다시 나올 예정 / 맞힘
     correct_count   SMALLINT     NOT NULL DEFAULT 0,
@@ -481,7 +475,8 @@ CREATE TABLE user_words (
     last_answered_on DATE,
     last_wrong_on   DATE,
     retry_question_id BIGINT     REFERENCES learn_questions (question_id), -- 다시 낼 문항 (틀린 문항 그대로)
-    PRIMARY KEY (user_id, term)
+    PRIMARY KEY (user_id, term, category),
+    FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 CREATE INDEX idx_user_words_queue ON user_words (user_id, status, last_wrong_on);
 
@@ -504,7 +499,7 @@ CREATE TABLE llm_usage (
     PRIMARY KEY (usage_key, usage_date)
 );
 
--- 코인 지갑 (F-46, F-47): 학습 보상 코인(free)과 충전 코인(paid)을 나눠 보관
+-- 코인 지갑 (F-51, F-52): 학습 보상 코인(free)과 충전 코인(paid)을 나눠 보관
 -- - 구매 시 free를 먼저 쓰고 부족분을 paid에서 차감. 환불 대상은 쓰지 않은 paid만
 -- - 잔액 변경은 coin_ledger 기록과 같은 트랜잭션에서 수행, 행 잠금(FOR UPDATE)으로 음수 잔액 방지
 CREATE TABLE user_wallets (
@@ -529,7 +524,7 @@ CREATE TABLE coin_ledger (
 );
 CREATE INDEX idx_coin_ledger_user ON coin_ledger (user_id, created_at DESC);
 
--- 보유 아이템 (F-45): 같은 아이템은 한 번만 구매
+-- 보유 아이템 (F-50): 같은 아이템은 한 번만 구매
 CREATE TABLE user_items (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     item_id         VARCHAR(40)  NOT NULL REFERENCES store_items (item_id),
@@ -537,7 +532,7 @@ CREATE TABLE user_items (
     PRIMARY KEY (user_id, item_id)
 );
 
--- 착용 상태 (F-45): 슬롯마다 아이템 1개. 보유한 아이템만 착용 (backend에서 확인)
+-- 착용 상태 (F-50): 슬롯마다 아이템 1개. 보유한 아이템만 착용 (backend에서 확인)
 CREATE TABLE user_equipped (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     slot            VARCHAR(20)  NOT NULL,
@@ -545,7 +540,7 @@ CREATE TABLE user_equipped (
     PRIMARY KEY (user_id, slot)
 );
 
--- 코인 충전 주문 (F-47): 주문 시점의 코인 수·금액을 보관하고, 결제 승인 후 paid
+-- 코인 충전 주문 (F-52): 주문 시점의 코인 수·금액을 보관하고, 결제 승인 후 paid
 -- - 결제 금액은 클라이언트 값이 아닌 이 행의 amount_krw로 결제 대행사에 승인 요청
 CREATE TABLE coin_orders (
     order_id        VARCHAR(40)  PRIMARY KEY,         -- ord_<UUID>
@@ -586,3 +581,97 @@ CREATE TABLE public_docs (
 );
 CREATE INDEX idx_public_docs_embedding ON public_docs USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, corp_code, published_at);
+
+
+-- =========================================================
+-- 6. 커뮤니티 (심화: F-46~F-49, 필수 기능 구현 후 적용)
+-- =========================================================
+-- - 작성·좋아요·신고는 로그인 사용자만. 읽기는 체험 모드 포함 전체
+-- - 게시 상태: visible(게시) / pending(판별 대기, 게시 유지 후 DB 스캔에서 재판별) / hidden(숨김, 작성자 본인에게만 표시)
+-- - 판별 유형: ok(정상) / advice(투자 권유·종목 추천) / spam(홍보·스팸) / abuse(욕설·비방) / privacy(개인정보 노출)
+-- - 숨김 여부는 판별 결과로만 결정. 신고는 기록만 하고 게시 상태를 바꾸지 않음
+-- - 판별 시점: 등록·수정 시(backend) + 주기 DB 스캔(pipeline/llm scan_community)
+--   스캔 대상: ① status = 'pending' ② last_reported_at > moderated_at ③ prompt_version IS DISTINCT FROM 현재 버전 (NULL 포함)
+-- - 커뮤니티 글은 RAG 자료(public_docs)로 임베딩하지 않음
+-- - 내 데이터 전체 삭제(F-03) 시 users 행 삭제로 글·댓글·좋아요·신고가 함께 삭제 (ON DELETE CASCADE)
+
+-- 커뮤니티 글 (F-46, F-47): 종목 지정 시 종목별 게시판에 표시
+CREATE TABLE community_posts (
+    post_id         BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    stock_code      VARCHAR(12),                      -- 지정 종목 (최대 1개, corp_master.stock_code). NULL이면 전체 게시판에만 표시
+    title           VARCHAR(50)  NOT NULL,
+    body            TEXT         NOT NULL CHECK (char_length(body) <= 2000),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김 사유 = 판별 유형
+    like_count      INTEGER      NOT NULL DEFAULT 0,  -- community_likes 집계 캐시
+    comment_count   INTEGER      NOT NULL DEFAULT 0,  -- 게시 중인 댓글 수 캐시
+    report_count    INTEGER      NOT NULL DEFAULT 0,  -- 서로 다른 사용자 신고 수 캐시 (숨김 기준 아님)
+    moderated_at    TIMESTAMPTZ,                      -- 마지막 판별 시각 (금칙어 1차 판단 포함)
+    prompt_version  VARCHAR(20),                      -- 마지막 LLM 판별의 프롬프트 버전 (현재 버전과 다르면 스캔 대상)
+    last_reported_at TIMESTAMPTZ,                     -- 마지막 신고 시각 (moderated_at보다 나중이면 스캔 대상)
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_community_posts_list ON community_posts (status, created_at DESC);
+CREATE INDEX idx_community_posts_stock ON community_posts (stock_code, status, created_at DESC) WHERE stock_code IS NOT NULL;
+CREATE INDEX idx_community_posts_user ON community_posts (user_id, created_at DESC);
+CREATE INDEX idx_community_posts_scan ON community_posts (prompt_version, moderated_at);  -- DB 스캔 대상 조회용
+
+-- 커뮤니티 댓글 (F-46): 1단계 댓글만 (대댓글 없음)
+CREATE TABLE community_comments (
+    comment_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    body            TEXT         NOT NULL CHECK (char_length(body) <= 500),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')),
+    report_count    INTEGER      NOT NULL DEFAULT 0,
+    moderated_at    TIMESTAMPTZ,
+    prompt_version  VARCHAR(20),
+    last_reported_at TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_community_comments_post ON community_comments (post_id, created_at);
+CREATE INDEX idx_community_comments_scan ON community_comments (prompt_version, moderated_at);  -- DB 스캔 대상 조회용
+
+-- 좋아요 (F-46): 글 1개당 사용자 1회, 다시 누르면 행 삭제(취소)
+CREATE TABLE community_likes (
+    post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (post_id, user_id)
+);
+
+-- 신고 (F-48): 글 또는 댓글 중 하나만 대상. 같은 사용자는 같은 대상을 1회만 신고
+-- - 신고 시 대상의 report_count, last_reported_at만 갱신하고 게시 상태는 그대로 둠. 다음 DB 스캔에서 우선 재판별
+CREATE TABLE community_reports (
+    report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE, -- 신고자
+    reason          VARCHAR(10)  NOT NULL CHECK (reason IN ('advice', 'spam', 'abuse', 'privacy', 'other')),
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE UNIQUE INDEX uq_community_reports_post ON community_reports (post_id, user_id) WHERE post_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_community_reports_comment ON community_reports (comment_id, user_id) WHERE comment_id IS NOT NULL;
+
+-- 게시물 판별 기록 (F-49): 판별할 때마다 1행 추가. 판별 정확도 점검 표본으로 사용
+-- - 원문은 저장하지 않고 대상 ID로 연결 (대상 삭제 시 함께 삭제)
+CREATE TABLE community_moderations (
+    moderation_id   BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
+    comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
+    trigger_type    VARCHAR(10)  NOT NULL CHECK (trigger_type IN ('create', 'edit', 'scan')), -- 등록 / 수정 / 주기 DB 스캔
+    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / LLM 실패 시 금칙어 1차 판단
+    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: 금칙어 미검출, 다음 DB 스캔에서 재판별
+    reason          TEXT,                             -- 판별 사유 한 줄 (작성자 안내에 사용)
+    model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때)
+    prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm'일 때)
+    decided_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK ((post_id IS NULL) <> (comment_id IS NULL))
+);
+CREATE INDEX idx_community_moderations_post ON community_moderations (post_id, decided_at DESC) WHERE post_id IS NOT NULL;
+CREATE INDEX idx_community_moderations_comment ON community_moderations (comment_id, decided_at DESC) WHERE comment_id IS NOT NULL;
