@@ -351,7 +351,7 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 최신순(`created_at DESC`) 또는 좋아요순(`like_count DESC`)으로 20개씩 커서 페이지. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 `corp_master`에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`) |
-| 권한 | 읽기는 세션 없이도 가능. 작성·수정·삭제·좋아요·신고는 로그인(`401 UNAUTHORIZED`). 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
+| 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 로그인(`401 UNAUTHORIZED`). 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
 | 작성 제한 | 사용자별 1분 1건, 하루 20건(글·댓글 합산, 초안). 초과 시 `429 RATE_LIMITED`. 제목 50자, 본문 2,000자, 댓글 500자 초과는 `422` |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
 | 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
@@ -583,8 +583,8 @@ Nov 30, 2026 · @안현우
 | DELETE | `/api/me` | 내 데이터 전체 삭제 | 로그인 | F-03 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
-| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, 최신순·좋아요순, 20개씩). 심화 | 불필요 | F-46, F-47 |
-| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 불필요 | F-46, F-48 |
+| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, 최신순·좋아요순, 20개씩). 심화 | 로그인 | F-46, F-47 |
+| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 | F-46, F-48 |
 | POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 | F-46, F-47, F-49 |
 | PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 | F-46, F-49 |
 | DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 | F-46 |
@@ -791,7 +791,7 @@ cd backend && pytest                        # 스토어·코인 테스트
 | T-31 | 예외 (심화) | 매수 권유 글 작성 | `status = 'hidden'`, `hidden_reason = 'advice'`, 작성자 응답에 사유, 다른 사용자 목록 제외·상세 `404 POST_NOT_FOUND` | F-48, F-49 | 통합 (LLM 모의 응답) + 평가셋 |
 | T-32 | 예외 (심화) | 등록 시 `ok`로 판별된 위반 글을 다른 사용자가 신고 | 신고 직후 `status` 변화 없음, `last_reported_at > moderated_at`이 되어 다음 DB 스캔에서 우선 재판별(`trigger_type = 'scan'`), 위반이면 `hidden` | F-48 | 통합 (LLM 모의 응답) |
 | T-33 | 예외 (심화) | LLM 시간 초과 중 금칙어 없는 글 작성 | `status = 'pending'`으로 게시, 다음 DB 스캔에서 재판별 후 상태 갱신(`trigger_type = 'scan'`) | F-48, F-49, F-22 | 단위 |
-| T-34 | 예외 (심화) | 비로그인 사용자가 글 작성·좋아요 요청 | 목록·상세 조회는 정상, 작성·좋아요는 `401 UNAUTHORIZED` | F-46 | 통합 |
+| T-34 | 예외 (심화) | 비로그인 사용자가 글 목록·상세 조회와 작성·좋아요 요청 | 모두 `401 UNAUTHORIZED`, 화면은 탭 잠금 "로그인하면 열려요" | F-46 | 통합 |
 | T-35 | 정상 (심화) | 판별 프롬프트 버전 변경 후 DB 스캔 실행 | `prompt_version`이 이전 버전인 글·댓글이 처리 한도만큼 재판별, 남은 대상은 다음 실행에서 처리, 재실행 시 같은 글을 중복 판별하지 않음 | F-48 | 단위 |
 | T-36 | 정상 | 학습 코인으로 아이템 구매 후 착용 | 잔액 차감, 원장 기록, 착용 상태 유지 | F-50, F-51 | 단위 (`backend/tests/test_store.py`) |
 | T-37 | 예외 | 코인 부족 상태 구매 | `409 INSUFFICIENT_COINS`, 잔액 변화 없음 | F-50 | 단위 |
