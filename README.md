@@ -58,6 +58,23 @@ docker compose --profile admin up -d admin
 docker compose --profile admin run --rm admin python create_admin.py
 ```
 
+### RAG 챗봇 자료 적재와 API
+
+- `.env`에 `OPENAI_API_KEY`, `LLM_CHAT_MODEL`(답변 모델 ID)을 넣고 `alembic upgrade head`까지 마친 뒤 실행
+- 적재 전에 대상 수와 글자 수만 확인 (임베딩 호출 없음)
+
+```bash
+python pipeline/llm/rag_index.py all --dry-run
+```
+
+용어 사전·검수 문항·공시 본문·보도자료를 임베딩해 `public_docs`에 저장 (다시 실행하면 바뀐 문서만 임베딩)
+
+```bash
+python pipeline/llm/rag_index.py all
+```
+
+- backend를 실행하면 `POST /api/chat`(질문), `GET /api/chat/history`(대화 조회) 사용 가능. 개발 모드에서는 `X-Dev-User` 헤더로 사용자 지정
+
 ### 보도자료 크롤링 (금융위원회·정책브리핑·금감원 소비자경보·한국거래소)
 
 - 목록·본문·첨부를 받아 `raw_press_releases`에 저장하고, 첨부는 `data/raw/press/`에 보관 (git 미포함). 첨부 HWPX·HWP·PDF 텍스트 추출
