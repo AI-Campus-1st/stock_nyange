@@ -7,6 +7,7 @@
   - `raw_disclosures`: `data/raw/dart/disclosures/list.jsonl` + 원문 ZIP 존재 여부, `doc_status.jsonl`
   - `raw_news`: `data/raw/bigkinds/*.xlsx` (검색어 `코스피`)
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
+    - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행하므로 POSTGRES_HOST가 `db`이면 `localhost`로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
