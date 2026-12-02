@@ -410,18 +410,18 @@ Nov 30, 2026 · @안현우
 | mart | `mart_sector_leaders` | 결산 기준일, 업종, 순위, 종목코드, 시가총액, 1·6개월 수익률, 재무비율 | (기준일, 업종, 순위) |
 | mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전 | 접수번호 |
 | mart | `mart_price_jumps` | 종목코드, 급변일, 일 수익률, 120거래일 변동성, 원인 후보 공시, 후보 수, 문항 사용 가능 여부, 규칙 버전 | (종목코드, 급변일, 규칙 버전) |
-| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 자료 출현 빈도 | 용어 |
+| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도. 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
 | 학습 콘텐츠 | `learn_challenge_sets` | 세트 ID, 챕터, 자료 문단, 출처 유형·링크, 검수 여부 | 세트 ID |
 | 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
-| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어 (한 단어는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
+| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어·분류, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
 | 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일 | `user_id` (닉네임 UNIQUE) |
 | 사용자 | `user_watchlist` | `user_id`, 종목코드, 등록일 (수량·금액 없음) | (`user_id`, 종목코드) |
 | 사용자 | `user_learning` | `user_id`, 경험치, 레벨, 연속 달성 주, 마지막 달성 주, 배지, 수료일 | `user_id` |
 | 사용자 | `user_lesson_progress` | `user_id`, 레슨 ID, 구분(today / extra), 시작일, 출제 문항(최대 5), 완료 시각 | (`user_id`, 레슨 ID) |
-| 사용자 | `user_words` | `user_id`, 단어, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어) |
+| 사용자 | `user_words` | `user_id`, 단어, 분류, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어, 분류) |
 | 사용자 | `user_challenge_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
 | 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
 | 세션 | `sessions` | 세션 ID 해시, `user_id`(체험 모드는 NULL), 세션 데이터(체험 레슨 기록, 챗봇 대화), 만료 시각 | 세션 ID 해시 |
