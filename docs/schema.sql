@@ -235,13 +235,47 @@ CREATE TABLE corp_master (
 -- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
-    sector_code     VARCHAR(20)  NOT NULL,            -- 기업기본정보 업종 (분류 수준 확정 전)
-    rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위
+    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
+    sector_name     TEXT         NOT NULL,            -- 한국거래소 업종분류 현황의 업종명
+    rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위 (보통주)
     stock_code      VARCHAR(12)  NOT NULL,
     market_cap      NUMERIC(20, 0) NOT NULL,
     return_1m       REAL,
     return_6m       REAL,
-    PRIMARY KEY (base_date, sector_code, rank)
+    PRIMARY KEY (base_date, market, sector_name, rank)
+);
+
+-- 종목 -> 업종 대응표 (F-33): 한국거래소 업종분류 현황 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
+CREATE TABLE stock_sectors (
+    base_date       DATE         NOT NULL,
+    stock_code      VARCHAR(12)  NOT NULL,
+    stock_name      TEXT         NOT NULL,
+    market          VARCHAR(10)  NOT NULL,
+    sector_name     TEXT         NOT NULL,
+    market_cap      NUMERIC(20, 0),
+    PRIMARY KEY (base_date, stock_code)
+);
+
+-- 업종 트렌드 지표 (F-33): 대장주 3개 시가총액 합의 변화율과 같은 시장 전체 시가총액 변화율 비교
+-- - 지난 기간 흐름 요약이며 예측이 아님. 계산: pipeline/process/sector_trend.py
+CREATE TABLE mart_sector_trend (
+    base_date       DATE         NOT NULL,
+    market          VARCHAR(10)  NOT NULL,
+    sector_name     TEXT         NOT NULL,
+    sector_size     SMALLINT     NOT NULL,            -- 업종 보통주 종목 수
+    leader_return_1m  REAL,
+    market_return_1m  REAL,
+    excess_return_1m  REAL,
+    leader_return_3m  REAL,
+    market_return_3m  REAL,
+    excess_return_3m  REAL,
+    leader_return_6m  REAL,
+    market_return_6m  REAL,
+    excess_return_6m  REAL,
+    trend_1m        VARCHAR(10),                      -- 시장보다 강함 / 시장과 비슷 / 시장보다 약함 / 데이터 부족
+    trend_3m        VARCHAR(10),
+    trend_6m        VARCHAR(10),
+    PRIMARY KEY (base_date, market, sector_name)
 );
 
 -- 공시 위험 유형 분류·요약 (F-06). 3장 도전 문항 정답 근거
