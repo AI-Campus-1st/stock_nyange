@@ -1,0 +1,33 @@
+# PR과 develop·main push마다 테스트 자동 실행
+# - DB·API 키 없이 동작하는 테스트만 있으므로 .env 없이 실행
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            pipeline/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt -r pipeline/requirements.txt
+
+      - name: Test pipeline (tests/)
+        run: pytest tests -q
+
+      - name: Test backend (backend/tests/)
+        working-directory: backend
+        run: pytest -q

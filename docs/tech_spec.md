@@ -826,7 +826,7 @@ cd backend && pytest                        # 스토어·코인 테스트
 | 테스트 케이스 실행 결과 | `docs/test_cases.md`의 "확인" 열 |
 | 사용자 테스트 (5명 이상, 레슨 5분 이내, 틀린 단어 재출제 정답률·추가 학습 사용 횟수, 학습 전·후 정답률, 만족도 4.0/5.0 목표) | 별도 문서 (미정) |
 
-- CI(심화): PR마다 GitHub Actions로 `pytest`와 린트 실행 (제안)
+- CI: `.github/workflows/ci.yml`. develop·main 대상 PR과 push마다 GitHub Actions에서 `tests/`와 `backend/tests/`의 `pytest` 실행 (Python 3.12, DB·API 키 없이 실행). 린트는 미적용
 
 ### 10-5. 성능 목표와 결과 (기획안 2-10)
 
