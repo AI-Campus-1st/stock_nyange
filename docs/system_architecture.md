@@ -170,7 +170,7 @@ sequenceDiagram
 | 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
 | 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 작성은 로그인 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
-| 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개, 챗봇 대화. 세션 종료·만료 시 삭제 |
+| 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개. 세션 종료·만료 시 삭제 (챗봇은 로그인 사용자만) |
 
 - 상세 컬럼 정의는 `docs/schema.sql`에서 관리
 
