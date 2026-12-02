@@ -62,4 +62,4 @@ def test_missing_explanation_rejected(tmp_path):
 
 def test_shared_csv_is_valid():
     rows = lr.glossary_rows()
-    assert len(rows) == 285
+    assert len(rows) == 403
