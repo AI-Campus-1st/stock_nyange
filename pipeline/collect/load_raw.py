@@ -6,10 +6,12 @@
   - `raw_audit_opinions`: `data/raw/dart/full/audit_opinions.jsonl` (status 000인 보고서의 응답 행 전체)
   - `raw_disclosures`: `data/raw/dart/disclosures/list.jsonl` + 원문 ZIP 존재 여부, `doc_status.jsonl`
   - `raw_news`: `data/raw/bigkinds/*.xlsx` (검색어 `코스피`)
+  - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
+    - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행하므로 POSTGRES_HOST가 `db`이면 `localhost`로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, glossary (생략 시 전체)
 """
 import argparse
 import csv
@@ -29,6 +31,8 @@ ENV = dotenv_values(ROOT / '.env')
 DART_DIR = ROOT / 'data' / 'raw' / 'dart'
 DISC_DIR = DART_DIR / 'disclosures'
 NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
+GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
+GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz.md 출제 분류
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
 
@@ -224,17 +228,61 @@ def load_news(conn):
     load_batches(conn, 'raw_news', columns, ['news_id'], rows())
 
 
+def glossary_rows(path=GLOSSARY_PATH):
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency) 튜플로 변환
+
+    - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
+    - 분류는 docs/quiz.md의 3개 분류만 허용
+    - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
+    '''
+    rows, seen = [], set()
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for line_no, r in enumerate(csv.DictReader(f), start=2):
+            term, category = blank(r['용어']), blank(r['분류'])
+            if not term or not blank(r['쉬운 풀이']):
+                raise ValueError(f'{path.name} {line_no}행: 용어 또는 쉬운 풀이가 비어 있음')
+            if category not in GLOSSARY_CATEGORIES:
+                raise ValueError(f'{path.name} {line_no}행: 분류 "{category}"는 {sorted(GLOSSARY_CATEGORIES)} 중 하나여야 함')
+            if (term, category) in seen:
+                raise ValueError(f'{path.name} {line_no}행: ({term}, {category}) 중복')
+            seen.add((term, category))
+            freq = blank(r.get('자료 빈도'))
+            rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
+                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None))
+    return rows
+
+
+def load_glossary(conn):
+    rows = glossary_rows()
+    sql = '''
+        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (term, category) DO UPDATE SET
+            subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
+            source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
+            updated_at = now()
+    '''
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    conn.commit()
+    log(f'glossary 완료: {len(rows):,}행 (CSV에서 빠진 용어는 지우지 않음)')
+
+
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
-    'disclosures': load_disclosures, 'news': load_news,
+    'disclosures': load_disclosures, 'news': load_news, 'glossary': load_glossary,
 }
+
+
+def run(targets=None):
+    '''지정한 raw 테이블 적재 (targets 생략 시 전체)'''
+    with connect() as conn:
+        for name in targets or LOADERS:
+            log(f'{name} 적재 시작')
+            LOADERS[name](conn)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('targets', nargs='*', choices=list(LOADERS), help='생략 시 전체')
-    args = parser.parse_args()
-    with connect() as conn:
-        for name in args.targets or LOADERS:
-            log(f'{name} 적재 시작')
-            LOADERS[name](conn)
+    run(parser.parse_args().targets)

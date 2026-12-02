@@ -274,14 +274,19 @@ CREATE TABLE mart_price_jumps (
 -- =========================================================
 
 -- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
+-- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
+-- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 CREATE TABLE glossary (
-    term            TEXT         PRIMARY KEY,
-    explanation     TEXT         NOT NULL,            -- 쉬운 풀이
-    card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
-    category        VARCHAR(20),                      -- docs/quiz.md 출제 분류: 주식·시장 / 금융·경제 / 기업·공시. 레슨 단어만
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,            -- docs/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
     subcategory     VARCHAR(30),                      -- 하위 분류 (예: 매매·거래제도, 금리·통화정책, 자본 변동)
+    english         VARCHAR(120),                     -- 영문·약어 (예: PER, Convertible Bond, CB)
+    explanation     TEXT         NOT NULL,            -- 쉬운 풀이
+    source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
+    card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
-    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (term, category)
 );
 
 -- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 단어 테스트만 (도전 문항 없음)
@@ -309,8 +314,11 @@ CREATE TABLE learn_lessons (
 CREATE TABLE learn_lesson_words (
     lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
     word_no         SMALLINT     NOT NULL CHECK (word_no BETWEEN 1 AND 5),
-    term            TEXT         NOT NULL UNIQUE REFERENCES glossary (term), -- 한 단어는 한 레슨에서만 배움
-    PRIMARY KEY (lesson_id, word_no)
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    PRIMARY KEY (lesson_id, word_no),
+    UNIQUE (term, category),                          -- 같은 분류 안에서 한 단어는 한 레슨에서만 배움
+    FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 
 -- 도전 자료 세트 (F-44, docs/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
@@ -334,7 +342,8 @@ CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
-    term            TEXT         REFERENCES glossary (term), -- 단어 문항의 연결 단어 (purpose = 'word'만)
+    term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
+    term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
     set_id          BIGINT       REFERENCES learn_challenge_sets (set_id) ON DELETE CASCADE, -- 도전 자료 세트 문항만
     set_seq         SMALLINT,                         -- 자료 세트 안 문항 순서 (1~5)
     stage           VARCHAR(10),                      -- 인식 / 적용 / 해석 단계
@@ -355,7 +364,8 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
-    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category)
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
@@ -366,6 +376,19 @@ CREATE TABLE reward_stock_options (
     stock_code      VARCHAR(12)  PRIMARY KEY,
     selection_rule  TEXT         NOT NULL,            -- 예: 업종별 시가총액 1위 (기준일)
     active          BOOLEAN      NOT NULL DEFAULT TRUE
+);
+
+-- 냥이 꾸미기 스토어 아이템 (F-50): shared/store_items.json을 backend 시작 시 동기화
+-- - 그림(SVG)은 화면에서 JSON을 직접 사용하므로 DB에는 이름·슬롯·가격만 저장
+-- - 카탈로그에서 빠진 아이템은 is_active = FALSE (보유자는 계속 착용 가능)
+CREATE TABLE store_items (
+    item_id         VARCHAR(40)  PRIMARY KEY,
+    slot            VARCHAR(20)  NOT NULL,            -- background / outfit / neck / eyewear / hat / handheld
+    name            VARCHAR(40)  NOT NULL,
+    description     TEXT         NOT NULL DEFAULT '',
+    price           INTEGER      NOT NULL CHECK (price > 0),
+    sort_order      INTEGER      NOT NULL DEFAULT 0,
+    is_active       BOOLEAN      NOT NULL DEFAULT TRUE
 );
 
 -- =========================================================
@@ -443,7 +466,8 @@ CREATE TABLE user_mock_holdings (
 -- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀌고 더 출제하지 않음
 CREATE TABLE user_words (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
-    term            TEXT         NOT NULL REFERENCES glossary (term),
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,            -- 같은 용어라도 챕터(분류)마다 따로 학습 상태 관리
     learned_on      DATE         NOT NULL,            -- 단어 카드를 본 날
     status          VARCHAR(10)  NOT NULL DEFAULT 'untested' CHECK (status IN ('untested', 'retry', 'correct')), -- 테스트 전 / 다시 나올 예정 / 맞힘
     correct_count   SMALLINT     NOT NULL DEFAULT 0,
@@ -451,7 +475,8 @@ CREATE TABLE user_words (
     last_answered_on DATE,
     last_wrong_on   DATE,
     retry_question_id BIGINT     REFERENCES learn_questions (question_id), -- 다시 낼 문항 (틀린 문항 그대로)
-    PRIMARY KEY (user_id, term)
+    PRIMARY KEY (user_id, term, category),
+    FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 CREATE INDEX idx_user_words_queue ON user_words (user_id, status, last_wrong_on);
 
@@ -473,6 +498,63 @@ CREATE TABLE llm_usage (
     request_count   INTEGER      NOT NULL DEFAULT 0,
     PRIMARY KEY (usage_key, usage_date)
 );
+
+-- 코인 지갑 (F-51, F-52): 학습 보상 코인(free)과 충전 코인(paid)을 나눠 보관
+-- - 구매 시 free를 먼저 쓰고 부족분을 paid에서 차감. 환불 대상은 쓰지 않은 paid만
+-- - 잔액 변경은 coin_ledger 기록과 같은 트랜잭션에서 수행, 행 잠금(FOR UPDATE)으로 음수 잔액 방지
+CREATE TABLE user_wallets (
+    user_id         BIGINT       PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
+    free_coins      INTEGER      NOT NULL DEFAULT 0 CHECK (free_coins >= 0),
+    paid_coins      INTEGER      NOT NULL DEFAULT 0 CHECK (paid_coins >= 0),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 코인 거래 원장: 적립 +, 사용 -. 같은 사유·참조·코인 종류는 한 번만 기록 (중복 지급 방지)
+-- - reason: lesson_complete / word_correct / chapter_complete / streak_7 / course_complete / item_purchase / coin_charge
+-- - ref_key 예: lesson:12, item:hat_crown, ord_<주문 ID>
+CREATE TABLE coin_ledger (
+    ledger_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    coin_type       VARCHAR(10)  NOT NULL CHECK (coin_type IN ('free', 'paid')),
+    amount          INTEGER      NOT NULL,
+    reason          VARCHAR(30)  NOT NULL,
+    ref_key         VARCHAR(80)  NOT NULL,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    UNIQUE (user_id, reason, ref_key, coin_type)
+);
+CREATE INDEX idx_coin_ledger_user ON coin_ledger (user_id, created_at DESC);
+
+-- 보유 아이템 (F-50): 같은 아이템은 한 번만 구매
+CREATE TABLE user_items (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    item_id         VARCHAR(40)  NOT NULL REFERENCES store_items (item_id),
+    acquired_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, item_id)
+);
+
+-- 착용 상태 (F-50): 슬롯마다 아이템 1개. 보유한 아이템만 착용 (backend에서 확인)
+CREATE TABLE user_equipped (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    slot            VARCHAR(20)  NOT NULL,
+    item_id         VARCHAR(40)  NOT NULL REFERENCES store_items (item_id),
+    PRIMARY KEY (user_id, slot)
+);
+
+-- 코인 충전 주문 (F-52): 주문 시점의 코인 수·금액을 보관하고, 결제 승인 후 paid
+-- - 결제 금액은 클라이언트 값이 아닌 이 행의 amount_krw로 결제 대행사에 승인 요청
+CREATE TABLE coin_orders (
+    order_id        VARCHAR(40)  PRIMARY KEY,         -- ord_<UUID>
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    package_id      VARCHAR(30)  NOT NULL,
+    coins           INTEGER      NOT NULL CHECK (coins > 0),
+    amount_krw      INTEGER      NOT NULL CHECK (amount_krw > 0),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'canceled')),
+    provider        VARCHAR(20)  NOT NULL,            -- mock (개발용) / 실제 결제 대행사 이름
+    provider_payment_key VARCHAR(200) UNIQUE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    paid_at         TIMESTAMPTZ
+);
+CREATE INDEX idx_coin_orders_user ON coin_orders (user_id, created_at DESC);
 
 
 -- =========================================================

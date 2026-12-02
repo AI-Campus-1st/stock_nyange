@@ -5,6 +5,8 @@
 - KIND는 클라우드 IP를 차단하므로 국내 IP(팀원 PC)에서 실행
 - 결과: `data/raw/kind/managed_disclosures.csv` (git 미포함)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/kind_managed_disclosures.py`
+  - 또는 `run_all.py --schedule local` (팀원 PC에서 수동 실행하는 로컬 전용 단계)
+- 매 실행마다 2015년~올해 전체를 다시 받아 파일을 덮어씀 (건수가 적어 증분 처리하지 않음)
 """
 import html
 import math
@@ -93,13 +95,14 @@ def fetch_reason(session, acpt_no):
     return found.group(1).strip(' -') if found else None
 
 
-if __name__ == '__main__':
+def run(first_year=2015):
+    '''관리종목 지정 공시 이력을 수집해 CSV로 저장'''
     session = requests.Session()
     session.headers['User-Agent'] = 'Mozilla/5.0'
     session.get(f'{URL}?method=searchDetailsMain', timeout=30)  # 세션 쿠키 발급
 
     all_rows = []
-    for year in range(2015, date.today().year + 1):
+    for year in range(first_year, date.today().year + 1):
         rows = collect_year(session, '관리종목지정', year)
         print(f'{year}: {len(rows)}건', flush=True)
         all_rows.extend(rows)
@@ -118,3 +121,7 @@ if __name__ == '__main__':
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(OUT_PATH, index=False, encoding='utf-8-sig')
     print(f'저장: {OUT_PATH} ({len(result)}건)')
+
+
+if __name__ == '__main__':
+    run()
