@@ -76,5 +76,5 @@ def test_csv_export_matches_shared_columns():
                              'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3}])
     rows = list(csv.reader(io.StringIO(text.lstrip('﻿'))))
     assert rows[0] == shared_header
-    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수'] and rows[1][8] == '3'
+    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수'] and rows[1][7] == '3'
     assert rows[2][:4] == ['3장 공시', '기업·공시', '공시 제도', '공시']
