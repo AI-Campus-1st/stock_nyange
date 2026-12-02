@@ -3,6 +3,7 @@ fastapi==0.165.0
 uvicorn[standard]==0.55.0
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.9
+alembic==1.20.1  # DB 스키마 마이그레이션 (저장소 루트 alembic.ini)
 pydantic==2.14.4
 
 # 테스트
