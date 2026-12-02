@@ -274,11 +274,15 @@ LOADERS = {
 }
 
 
+def run(targets=None):
+    '''지정한 raw 테이블 적재 (targets 생략 시 전체)'''
+    with connect() as conn:
+        for name in targets or LOADERS:
+            log(f'{name} 적재 시작')
+            LOADERS[name](conn)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('targets', nargs='*', choices=list(LOADERS), help='생략 시 전체')
-    args = parser.parse_args()
-    with connect() as conn:
-        for name in args.targets or LOADERS:
-            log(f'{name} 적재 시작')
-            LOADERS[name](conn)
+    run(parser.parse_args().targets)
