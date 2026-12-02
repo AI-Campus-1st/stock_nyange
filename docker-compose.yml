@@ -13,10 +13,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"  # 로컬 개발용(이 PC에서만 접속). EC2에서는 제거
-    volumes:
+    volumes:  # 테이블은 Alembic으로 생성: 저장소 루트에서 `.venv/Scripts/alembic upgrade head`
       - db_data:/var/lib/postgresql/data
-      # 볼륨이 비어 있는 첫 실행 때만 스키마 적용. Alembic 도입 후 제거
-      - ./docs/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
