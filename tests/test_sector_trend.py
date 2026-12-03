@@ -1,5 +1,6 @@
 '''업종 대장주·업종 트렌드 지표 테스트 (합성 데이터)'''
 import importlib.util
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -192,3 +193,65 @@ def test_stock_sector_table_excludes_preferred(tmp_path):
     table = st.stock_sector_table(st.load_krx_sectors([path]))
     assert '000015' not in set(table['stock_code'])
     assert len(table) == 6
+
+
+def test_db_rows_match_table_columns(tmp_path):
+    path = tmp_path / 'kospi.csv'
+    write_sector_file(path, SECTOR_ROWS[:4])
+    sectors = st.load_krx_sectors([path])
+    leaders = st.select_leaders(sectors)
+    days = [f'202601{d:02d}' for d in range(1, 26)]  # 25거래일: 1개월(20일) 계산 가능, 6개월은 부족
+    caps = make_caps(days, {code: ('KOSPI', [100] * 4 + [100 + i for i in range(21)])
+                            for code in ('000010', '000020', '000030', '000040')})
+    trend = st.build_trend(leaders, caps, windows={'1m': 20, '3m': 60, '6m': 120})
+    base = trend['base_date'].iloc[0]
+
+    stock = list(st.stock_sector_rows(st.stock_sector_table(sectors), base))
+    assert stock[0] == (date(2026, 1, 25), '000010', '가전자', 'KOSPI', '전기·전자', 9000)
+
+    leader = list(st.leader_rows(leaders, caps, base))
+    assert leader[0][:6] == (date(2026, 1, 25), 'KOSPI', '전기·전자', 1, '000010', 120)  # 기준일 시세의 시가총액
+    assert leader[0][6] == pytest.approx(0.2) and leader[0][7] is None  # 6개월은 데이터 부족
+
+    rows = list(st.trend_rows(trend))
+    assert len(rows[0]) == len(st.TABLES['mart_sector_trend'])
+    assert rows[0][4] == pytest.approx(0.2) and rows[0][-3:] == ('시장과 비슷', '데이터 부족', '데이터 부족')
+    assert all(len(r) == len(st.TABLES['stock_sectors']) for r in stock)
+    assert all(len(r) == len(st.TABLES['mart_sector_leaders']) for r in leader)
+
+
+class FakeCursor:
+    def __init__(self, log):
+        self.log = log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.log.append(('execute', sql, params))
+
+    def executemany(self, sql, rows):
+        self.log.append(('executemany', sql, rows))
+
+
+class FakeConn:
+    def __init__(self):
+        self.log, self.committed = [], False
+
+    def cursor(self):
+        return FakeCursor(self.log)
+
+    def commit(self):
+        self.committed = True
+
+
+def test_save_db_replaces_rows_of_base_date():
+    conn = FakeConn()
+    st.save_db(conn, '20260125', {'mart_sector_trend': iter([('row',)])})
+    (kind1, delete, params), (kind2, insert, rows) = conn.log
+    assert kind1 == 'execute' and delete.startswith('DELETE FROM mart_sector_trend') and params == (date(2026, 1, 25),)
+    assert kind2 == 'executemany' and insert.count('%s') == len(st.TABLES['mart_sector_trend']) and rows == [('row',)]
+    assert conn.committed

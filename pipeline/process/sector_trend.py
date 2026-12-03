@@ -1,8 +1,11 @@
 '''업종 대장주와 업종 트렌드 지표 (F-33)
 
 - 업종 분류: 한국거래소 정보데이터시스템의 "업종분류 현황" 파일 (KOSPI·KOSDAQ 각각)
-  - 담당자가 사이트에서 직접 내려받아 `data/raw/krx/sector/`에 둠 (자동 수집 금지, `docs/data_spec.md` 이용 조건)
+  - 담당자가 사이트에 로그인해 직접 내려받아 `data/raw/krx/sector/`에 둠 (자동 수집 금지, `docs/data_spec.md` 이용 조건)
+    - pykrx `get_market_sector_classifications`도 같은 사이트 로그인이 필요해 사용하지 않음
+  - 파일 이름: `kospi_<기준일>.csv`, `kosdaq_<기준일>.csv` (기준일은 파일 안 종가의 거래일. 사이트 파일 이름의 날짜는 내려받은 날)
   - 필요한 열: 종목코드, 종목명, 시장구분, 업종명, 시가총액 (열 이름이 조금 달라도 아래 COLUMN_ALIASES로 맞춤)
+  - 업종 구성은 이 파일 기준으로 고정. 새 파일을 받기 전까지 대장주 선정도 이 파일의 시가총액 기준
 - 업종 단위: (시장, 업종명). 유가증권시장과 코스닥은 업종 체계가 달라 따로 묶음
 - 대장주: 업종별 시가총액 상위 3개 보통주 (종목코드 끝자리가 0이 아니면 우선주로 보고 제외)
 - 트렌드 지표: 대장주 3개 시가총액 합의 1·3·6개월(20·60·120거래일) 변화율과, 같은 시장 전체 시가총액 변화율의 차이
@@ -19,11 +22,17 @@
   - `data/processed/stock_sectors.csv`: 전체 보통주의 종목코드 -> (시장, 업종) 대응표 (관심 종목의 업종 찾기용)
   - `data/processed/sector_leaders.csv`, `data/processed/sector_trend.csv`: 업종별 대장주와 업종 트렌드
   - `data/processed/watchlist_sector_trend.csv`: `--stocks`를 준 경우 관심 종목별 업종 트렌드와 내 종목 비교
+- DB 적재(`--load-db`, `run_all.py` daily의 `sector_trend` 단계): `stock_sectors`, `mart_sector_leaders`, `mart_sector_trend`
+  - 기준일(시세 마지막 거래일) 행을 지우고 다시 넣음 → 같은 날 다시 실행해도 중복 없음, 지난 기준일 행은 이력으로 남음
+  - `mart_sector_leaders.market_cap`은 기준일 시세의 시가총액 (시세에 없으면 업종분류 파일 값)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_trend.py`
   - 기준일 지정: `--base-date 20261127` (없으면 시세 파일의 마지막 거래일)
+  - DB 적재: `--load-db`
   - 관심 종목 시험: `--stocks 005930,000660` (서비스에서는 user_watchlist의 종목코드를 넘김)
 '''
 import argparse
+import sys
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -262,6 +271,120 @@ def watchlist_trend(stock_codes, stock_sectors, trend, caps, base_date=None, win
     return pd.DataFrame(rows)
 
 
+def _num(value):
+    '''NaN·None은 None, 숫자는 파이썬 float (DB에 넣을 수 있는 형태)'''
+    return None if value is None or pd.isna(value) else float(value)
+
+
+def _day(text):
+    return datetime.strptime(str(text), '%Y%m%d').date()
+
+
+def stock_sector_rows(stock_sectors, base_date):
+    '''stock_sectors 행: (기준일, 종목코드, 종목명, 시장, 업종명, 시가총액)'''
+    for r in stock_sectors.itertuples(index=False):
+        cap = _num(r.market_cap)
+        yield _day(base_date), r.stock_code, r.name, r.market, r.sector, None if cap is None else int(cap)
+
+
+def leader_rows(leaders, caps, base_date, windows=WINDOWS):
+    '''mart_sector_leaders 행: 대장주별 기준일 시가총액과 1·6개월 시가총액 변화율'''
+    common = caps[caps['stock_code'].map(is_common_stock)]
+    cap_table = common.pivot_table(index='date', columns='stock_code', values='market_cap', aggfunc='last')
+    dates = [d for d in cap_table.index if d <= base_date]
+
+    def change(code, lookback):
+        if len(dates) <= lookback:
+            return None
+        value, _ = _window_change(cap_table, [code], base_date, dates[-1 - lookback])
+        return _num(value)
+
+    for r in leaders.itertuples(index=False):
+        cap = None
+        if base_date in cap_table.index and r.stock_code in cap_table.columns:
+            cap = _num(cap_table.at[base_date, r.stock_code])
+        cap = r.market_cap if cap is None else cap  # 기준일 시세에 없으면 업종분류 파일 값
+        yield (_day(base_date), r.market, r.sector, int(r.rank), r.stock_code, int(cap),
+               change(r.stock_code, windows['1m']), change(r.stock_code, windows['6m']))
+
+
+def trend_rows(trend):
+    '''mart_sector_trend 행 (sector_trend.csv와 같은 값, 열 이름만 테이블에 맞춤)'''
+    for r in trend.to_dict('records'):
+        yield (_day(r['base_date']), r['market'], r['sector'], int(r['sector_size']),
+               *(_num(r[f'{kind}_return_{label}']) for label in ('1m', '3m', '6m')
+                 for kind in ('leader', 'market', 'excess')),
+               r['trend_1m'], r['trend_3m'], r['trend_6m'])
+
+
+TABLES = {
+    'stock_sectors': ['base_date', 'stock_code', 'stock_name', 'market', 'sector_name', 'market_cap'],
+    'mart_sector_leaders': ['base_date', 'market', 'sector_name', 'rank', 'stock_code', 'market_cap',
+                            'return_1m', 'return_6m'],
+    'mart_sector_trend': ['base_date', 'market', 'sector_name', 'sector_size',
+                          'leader_return_1m', 'market_return_1m', 'excess_return_1m',
+                          'leader_return_3m', 'market_return_3m', 'excess_return_3m',
+                          'leader_return_6m', 'market_return_6m', 'excess_return_6m',
+                          'trend_1m', 'trend_3m', 'trend_6m'],
+}
+
+
+def save_db(conn, base_date, rows_by_table):
+    '''테이블마다 기준일 행을 지우고 새로 넣음 (한 트랜잭션: 중간에 실패하면 세 테이블 모두 이전 상태 유지)'''
+    with conn.cursor() as cur:
+        for table, rows in rows_by_table.items():
+            columns = TABLES[table]
+            cur.execute(f'DELETE FROM {table} WHERE base_date = %s', (_day(base_date),))
+            cur.executemany(f'INSERT INTO {table} ({", ".join(columns)}) VALUES ({", ".join(["%s"] * len(columns))})',
+                            list(rows))
+    conn.commit()
+
+
+def compute(sector_dir=SECTOR_DIR, price_dir=PRICE_DIR, base_date=None):
+    '''업종분류 파일과 시세로 (sectors, leaders, caps, trend, 실제 기준일) 계산'''
+    sectors = load_krx_sectors(sorted(Path(sector_dir).glob('*.csv')))
+    leaders = select_leaders(sectors)
+    # 6개월(120거래일) 계산에 충분하도록 기준일 약 9개월 전부터 읽음
+    start = (pd.Timestamp(base_date) - pd.Timedelta(days=270)).strftime('%Y%m%d') if base_date else None
+    caps = load_krx_caps(price_dir, start=start, end=base_date)
+    trend = build_trend(leaders, caps, base_date=base_date)
+    actual = trend['base_date'].iloc[0] if len(trend) else base_date
+    return sectors, leaders, caps, trend, actual
+
+
+def write_csv(out_dir, sectors, leaders, trend, base_date):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    leaders.assign(base_date=base_date)[
+        ['base_date', 'market', 'sector', 'rank', 'stock_code', 'name', 'market_cap', 'sector_size']].to_csv(
+        out_dir / 'sector_leaders.csv', index=False, encoding='utf-8-sig')
+    trend.to_csv(out_dir / 'sector_trend.csv', index=False, encoding='utf-8-sig')
+    stock_sector_table(sectors).assign(base_date=base_date).to_csv(
+        out_dir / 'stock_sectors.csv', index=False, encoding='utf-8-sig')
+
+
+def load_db(sectors, leaders, caps, trend, base_date):
+    sys.path.insert(0, str(ROOT / 'pipeline' / 'collect'))
+    from load_raw import connect  # DB 적재할 때만 불러옴 (계산·테스트는 DB 설정 없이 실행)
+    rows = {
+        'stock_sectors': stock_sector_rows(stock_sector_table(sectors), base_date),
+        'mart_sector_leaders': leader_rows(leaders, caps, base_date),
+        'mart_sector_trend': trend_rows(trend),
+    }
+    with connect() as conn:
+        save_db(conn, base_date, rows)
+        counts = {t: conn.execute(f'SELECT count(*) FROM {t} WHERE base_date = %s', (_day(base_date),)).fetchone()[0]
+                  for t in TABLES}
+    print(f'DB 적재 (기준일 {base_date}): ' + ', '.join(f'{t} {n:,}행' for t, n in counts.items()))
+
+
+def run(load=True):
+    '''run_all.py daily 단계: 최신 시세 기준으로 다시 계산해 CSV 저장과 DB 적재'''
+    sectors, leaders, caps, trend, base_date = compute()
+    write_csv(OUT_DIR, sectors, leaders, trend, base_date)
+    if load:
+        load_db(sectors, leaders, caps, trend, base_date)
+
+
 def main():
     parser = argparse.ArgumentParser(description='업종 대장주와 업종 트렌드 지표 계산')
     parser.add_argument('--sector-dir', type=Path, default=SECTOR_DIR, help='업종분류 현황 CSV 폴더')
@@ -269,35 +392,21 @@ def main():
     parser.add_argument('--base-date', default=None, help='기준일 YYYYMMDD (기본: 시세 파일 마지막 거래일)')
     parser.add_argument('--out-dir', type=Path, default=OUT_DIR)
     parser.add_argument('--stocks', default='', help='관심 종목 시험용 종목코드 목록 (쉼표 구분)')
+    parser.add_argument('--load-db', action='store_true', help='stock_sectors·mart_sector_leaders·mart_sector_trend 적재')
     args = parser.parse_args()
 
-    sector_files = sorted(args.sector_dir.glob('*.csv'))
-    sectors = load_krx_sectors(sector_files)
-    leaders = select_leaders(sectors)
-    # 6개월(120거래일) 계산에 충분하도록 기준일 약 9개월 전부터 읽음
-    end = args.base_date
-    start = None
-    if end:
-        start = (pd.Timestamp(end) - pd.Timedelta(days=270)).strftime('%Y%m%d')
-    caps = load_krx_caps(args.price_dir, start=start, end=end)
-    trend = build_trend(leaders, caps, base_date=end)
-
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    leaders_out = leaders.assign(base_date=trend['base_date'].iloc[0] if len(trend) else end)
-    leaders_out[['base_date', 'market', 'sector', 'rank', 'stock_code', 'name', 'market_cap', 'sector_size']].to_csv(
-        args.out_dir / 'sector_leaders.csv', index=False, encoding='utf-8-sig')
-    trend.to_csv(args.out_dir / 'sector_trend.csv', index=False, encoding='utf-8-sig')
-    stock_sectors = stock_sector_table(sectors)
-    stock_sectors.assign(base_date=leaders_out['base_date'].iloc[0] if len(leaders_out) else end).to_csv(
-        args.out_dir / 'stock_sectors.csv', index=False, encoding='utf-8-sig')
+    sectors, leaders, caps, trend, base_date = compute(args.sector_dir, args.price_dir, args.base_date)
+    write_csv(args.out_dir, sectors, leaders, trend, base_date)
     if args.stocks:
         codes = [c for c in args.stocks.split(',') if c.strip()]
-        report = watchlist_trend(codes, stock_sectors, trend, caps, base_date=end)
+        report = watchlist_trend(codes, stock_sector_table(sectors), trend, caps, base_date=args.base_date)
         report.to_csv(args.out_dir / 'watchlist_sector_trend.csv', index=False, encoding='utf-8-sig')
         cols = [c for c in ('stock_code', 'name', 'market', 'sector', 'status', 'sector_trend_1m', 'compare_1m') if c in report]
         print(report[cols].to_string(index=False))
-    print(f'업종 {len(trend)}개, 대장주 {len(leaders)}개, 기준일 {trend["base_date"].iloc[0] if len(trend) else "-"}')
+    print(f'업종 {len(trend)}개, 대장주 {len(leaders)}개, 기준일 {base_date or "-"}')
     print(trend['trend_1m'].value_counts().to_string())
+    if args.load_db:
+        load_db(sectors, leaders, caps, trend, base_date)
 
 
 if __name__ == '__main__':
