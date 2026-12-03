@@ -25,7 +25,7 @@ Nov 30, 2026 · @안현우
 | `docs/schema.sql` | 테이블 53개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
 | `docs/requirements.md` | 요구사항 33개 (필수 22, 선택 5, 심화 6) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
-| `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님 |
+| `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님. 보도자료 크롤링 `press_collect.py`(금융위원회·정책브리핑·금감원 소비자경보·한국거래소, 첨부 텍스트 추출 `press_text.py`, 테스트 `tests/test_press.py`) |
 | `pipeline/process/` | `kospi_pbr.py` 1개 (6-1 파이프라인 단계와 연결되지 않음) |
 | `ml/notebooks/` | `price_volatility_distribution.py`(일 변동성 분포, 시세 보정 검증) |
 | `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |

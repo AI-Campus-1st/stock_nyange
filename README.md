@@ -75,6 +75,22 @@ python pipeline/llm/rag_index.py all
 
 - backend를 실행하면 `POST /api/chat`(질문), `GET /api/chat/history`(대화 조회) 사용 가능. 개발 모드에서는 `X-Dev-User` 헤더로 사용자 지정
 
+### 보도자료 크롤링 (금융위원회·정책브리핑·금감원 소비자경보·한국거래소)
+
+- 목록·본문·첨부를 받아 `raw_press_releases`에 저장하고, 첨부는 `data/raw/press/`에 보관 (git 미포함). 첨부 HWPX·HWP·PDF 텍스트 추출
+- 한국거래소(`krx`)는 국내 IP에서만 접속되므로 팀원 PC에서 실행
+- 시험 수집 (출처별 5건)
+
+```bash
+python pipeline/collect/press_collect.py fsc korea_kr fss_alert krx --max-posts 5
+```
+
+최근 5년 전체 수집 (요청 간격 1초, 여러 시간 걸림. 중간에 멈춰도 다시 실행하면 이어서 수집)
+
+```bash
+python pipeline/collect/press_collect.py fsc korea_kr fss_alert krx
+```
+
 ### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)
 
 backend (FastAPI, 로컬 시험은 SQLite 파일 DB 사용)

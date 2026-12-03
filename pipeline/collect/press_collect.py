@@ -1,0 +1,522 @@
+'''보도자료 크롤링: 금융위원회·정책브리핑·금융감독원 소비자경보·한국거래소 → raw_press_releases
+
+- 대상 (data_spec 1-2, 4-1~4-5. API로 받는 자료(금감원 보도자료 등)는 별도 수집 담당)
+  | source | 출처 | source_key | 본문 |
+  | fsc | 금융위원회 홈페이지 보도자료 (www.fsc.go.kr/no010101) | 게시물 번호 | 상세 HTML + 첨부 |
+  | korea_kr | 정책브리핑 보도자료 (재정경제부 A00041, 공정거래위원회 C00001) | newsId | 상세에 본문 텍스트가 없어 첨부(PDF·HWPX)에서 추출 |
+  | fss_alert | 금융감독원 소비자경보 (B0000175) | nttId | 상세 HTML + 첨부. 전체를 받고, 주식·투자상품 관련 선별은 분류 단계(tech_spec 6-2) |
+  | krx | 한국거래소 보도자료 (open.krx.co.kr) | noti_no | 일회용 코드(OTP)를 받은 뒤 목록 JSON 조회. 본문(contn)은 대부분 "첨부 참조"라 첨부(HWP·PDF)에서 추출 |
+- 한국거래소는 클라우드(해외) IP에서 403으로 막혀 국내 IP(팀원 PC)에서 실행. 법적고지상 사전 동의 없는 복제·배포 금지라
+  내부 분석·RAG 검색용으로만 쓰고 서비스 화면에는 짧은 인용과 원문 링크만 표시 (data_spec 4-5)
+- 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
+  - 첨부 파일: data/raw/press/<source>/<연도>/<source_key>/<순번>_<파일명> (git 미포함)
+  - 첨부 텍스트: 같은 문서의 여러 형식 중 HWPX > HWP > PDF 하나만 추출 (press_text.py). 표·이미지 파일은 내려받기만 함
+  - attachments(JSONB): [{name, url, path, size, ext, text_status, text}]
+    text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / failed / too_large
+- 담당 공무원 이름·직급·연락처는 저장하지 않음: 상세 화면의 담당자·연락처 칸은 읽지 않고, 본문·첨부 텍스트에서 연락처 표와 전화번호 줄 제거
+- 요청 간격 REQUEST_INTERVAL초, 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
+- 실행 (저장소 루트, .env에 POSTGRES_* 필요)
+  - 최근 5년 전체: python pipeline/collect/press_collect.py fsc korea_kr fss_alert (krx는 국내 IP에서)
+  - 기간 지정: --start 2026-11-01 --end 2026-12-02, 시험: --max-posts 5
+  - 이후 RAG 적재: python pipeline/llm/rag_index.py press
+'''
+import argparse
+import json
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+from urllib.parse import unquote, unquote_plus
+
+import psycopg
+import requests
+from psycopg.types.json import Jsonb
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from load_raw import ROOT, connect, log  # noqa: E402
+from press_text import (EXTRACTORS, choose_documents, clean_text, extension, html_to_text, safe_filename,  # noqa: E402
+                        scrub_contacts)
+
+OUT_DIR = ROOT / 'data' / 'raw' / 'press'
+REQUEST_INTERVAL = 1.0
+RETRIES = 3
+TIMEOUT = 60
+MAX_FILE_BYTES = 50 * 1024 * 1024
+USER_AGENT = 'Mozilla/5.0 (compatible; StockNyangE-edu-collector/1.0)'
+# 소비자경보 중 주식·투자상품 관련 후보를 세는 제목 단어 (최종 선별은 분류 단계의 LLM)
+ALERT_KEYWORDS = ('레버리지', '인버스', 'ETF', 'ETN', '신탁', '공모주', '청약', '금현물', '금 투자', '주식', '증권', '상장')
+
+
+@dataclass
+class ListItem:
+    key: str
+    title: str
+    published_at: date
+
+
+@dataclass
+class Detail:
+    title: str
+    published_at: date
+    department: str | None
+    body: str
+    attachments: list[dict] = field(default_factory=list)   # [{name, url}]
+
+
+# ---------------------------------------------------------------------------
+# 사이트별 주소와 HTML 해석 (사이트 구조가 바뀌면 이 부분만 수정)
+# ---------------------------------------------------------------------------
+
+def _between(html_text: str, start: str, end: str) -> str:
+    i = html_text.find(start)
+    if i < 0:
+        return ''
+    j = html_text.find(end, i + len(start))
+    return html_text[i:j if j > 0 else len(html_text)]
+
+
+def _date(text: str) -> date:
+    '''2026-12-02, 2026.12.02, 20261202 형식의 날짜'''
+    m = re.search(r'(\d{4})[-.]?(\d{2})[-.]?(\d{2})', text)
+    return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+class ListSite:
+    '''목록 쪽 → 상세 쪽 구조의 게시판 공통 반복 (list_url, detail_url, parse_list, parse_detail을 구현)'''
+    source = publisher = base = ''
+
+    def posts(self, client, start: date, end: date):
+        '''(게시물 키, 상세 주소, 상세를 받는 함수)를 목록 쪽 순서대로'''
+        page = 1
+        while True:
+            items = self.parse_list(client.page(self.list_url(start, end, page)))
+            if not items:
+                return
+            for item in items:
+                url = self.detail_url(item.key)
+                yield item.key, url, (lambda u=url: self.parse_detail(client.page(u)))
+            log(f'{self.source}: 목록 {page}쪽')
+            page += 1
+
+
+class Fsc(ListSite):
+    source, publisher = 'fsc', '금융위원회'
+    base = 'https://www.fsc.go.kr'
+
+    def list_url(self, start, end, page):
+        return f'{self.base}/no010101?srchBeginDt={start}&srchEndDt={end}&curPage={page}'
+
+    def detail_url(self, key):
+        return f'{self.base}/no010101/{key}'
+
+    @staticmethod
+    def parse_list(page_html: str) -> list[ListItem]:
+        items = []
+        for li in re.findall(r'<li>\s*<div class="inner">(.*?)</li>', page_html, flags=re.S):
+            m = re.search(r'href="/no010101/(\d+)[^"]*"\s+title="([^"]*)"', li)
+            day = re.search(r'<div class="day">\s*(\d{4}-\d{2}-\d{2})', li)
+            if m and day:
+                items.append(ListItem(m.group(1), html_to_text(m.group(2)), _date(day.group(1))))
+        return items
+
+    def parse_detail(self, page_html: str) -> Detail:
+        wrap = _between(page_html, '<div class="board-view-wrap">', '<div class="board-view-btn')
+        header = _between(wrap, '<div class="header">', '<div class="body">')
+        dept = re.search(r'<strong>담당부서</strong>\s*([^<]+)', header)  # 담당자·연락처 칸은 읽지 않음
+        body = _between(wrap, '<div class="cont">', '<div class="file')
+        files = [{'name': html_to_text(title), 'url': self.base + href.replace('&amp;', '&')}
+                 for href, title in re.findall(r'<a href="(/comm/getFile\?[^"]+)"\s+title="([^"]+)"', wrap)]
+        return Detail(title=html_to_text(_between(header, '<div class="subject">', '</div>')),
+                      published_at=_date(_between(header, '<div class="day">', '</div>')),
+                      department=dept.group(1).strip() if dept else None,
+                      body=scrub_contacts(html_to_text(body)), attachments=_unique(files))
+
+
+class FssAlert(ListSite):
+    '''금융감독원 소비자경보 게시판 (보도자료 게시판과 같은 화면 구조)'''
+    source, publisher = 'fss_alert', '금융감독원'
+    base = 'https://www.fss.or.kr'
+    board, menu = 'B0000175', '200204'
+
+    def list_url(self, start, end, page):
+        return f'{self.base}/fss/bbs/{self.board}/list.do?menuNo={self.menu}&sdate={start}&edate={end}&pageIndex={page}'
+
+    def detail_url(self, key):
+        return f'{self.base}/fss/bbs/{self.board}/view.do?nttId={key}&menuNo={self.menu}'
+
+    @staticmethod
+    def parse_list(page_html: str) -> list[ListItem]:
+        items = []
+        for row in re.findall(r'<tr>(.*?)</tr>', _between(page_html, '<tbody', '</tbody>'), flags=re.S):
+            m = re.search(r'view\.do\?nttId=(\d+)[^"]*">(.*?)</a>', row, flags=re.S)
+            day = re.search(r'<td>\s*(\d{4}-\d{2}-\d{2})\s*</td>', row)
+            if m and day:
+                items.append(ListItem(m.group(1), html_to_text(m.group(2)), _date(day.group(1))))
+        return items
+
+    def parse_detail(self, page_html: str) -> Detail:
+        view = _between(page_html, '<div class="krds-bd-view">', '<div class="page-btn-wrap')
+        info = dict((html_to_text(k), html_to_text(v)) for k, v in
+                    re.findall(r'<dt>(.*?)</dt>\s*<dd>(.*?)</dd>', _between(view, '<dl class="bd-info">', '</dl>'), flags=re.S))
+        files = []  # 담당팀·문의(전화번호) 칸은 읽지 않음
+        for href, label in re.findall(r'<a href="(/fss/cmmn/file/fileDown\.do\?[^"]+)" class="btn-attach-download">(.*?)</a>',
+                                      view, flags=re.S):
+            name = re.sub(r'\(파일크기:[^)]*\)', '', html_to_text(label)).strip()
+            files.append({'name': name, 'url': self.base + href.replace('&amp;', '&')})
+        body = _between(view, '<div class="n-dbdata">', '<div class="page-btn-wrap')
+        return Detail(title=html_to_text(_between(view, '<h3 class="subject">', '</h3>')),
+                      published_at=_date(info.get('등록일', '')), department=info.get('담당부서') or None,
+                      body=scrub_contacts(html_to_text(body.replace('<br/>', '\n'))), attachments=_unique(files))
+
+
+class KoreaKr(ListSite):
+    '''정책브리핑 보도자료. 상세 본문은 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출'''
+    source, publisher = 'korea_kr', ''   # 발행 기관은 게시물마다 부처명
+    base = 'https://www.korea.kr'
+    ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회 (data_spec 4-2)
+
+    def list_url(self, start, end, page):
+        return (f'{self.base}/briefing/pressReleaseList.do?repCode={self.ministries}'
+                f'&startDate={start}&endDate={end}&pageIndex={page}')
+
+    def detail_url(self, key):
+        return f'{self.base}/briefing/pressReleaseView.do?newsId={key}'
+
+    @staticmethod
+    def parse_list(page_html: str) -> list[ListItem]:
+        items = []  # 목록의 요약문(lead)에는 담당자 이름·전화번호가 있어 읽지 않음
+        for a in re.findall(r'<a href="/briefing/pressReleaseView\.do\?newsId=\d+.*?</a>', _between(page_html, '<div class="list_type">', '</ul>'),
+                            flags=re.S):
+            key = re.search(r'newsId=(\d+)', a).group(1)
+            title = re.search(r'<strong>(.*?)</strong>', a, flags=re.S)
+            day = re.search(r'<span class="source">\s*<span>([^<]+)</span>', a)
+            if title and day:
+                items.append(ListItem(key, html_to_text(title.group(1)), _date(day.group(1))))
+        return items
+
+    def parse_detail(self, page_html: str) -> Detail:
+        head = _between(page_html, '<div class="article_head">', '<div class="article_body">')
+        spans = re.findall(r'<span>(.*?)</span>', _between(head, '<div class="info">', '</div>'), flags=re.S)
+        ministry = html_to_text(re.sub(r'<i class="tooltip">.*?</i>', '', spans[1])) if len(spans) > 1 else None
+        files = []
+        for href, label in re.findall(r'<span><a href="(/common/download\.do\?[^"]+)">(.*?)</a></span>',
+                                      _between(head, '<div class="filedown">', '</dl>'), flags=re.S):
+            files.append({'name': html_to_text(label), 'url': self.base + href.replace('&amp;', '&')})
+        return Detail(title=html_to_text(_between(page_html, '<div class="view_title">', '</div>')),
+                      published_at=_date(spans[0] if spans else ''), department=ministry or None, body='',
+                      attachments=_unique(files))
+
+
+def _find_records(node, key: str) -> list[dict]:
+    '''JSON 안에서 key 항목이 있는 객체를 모두 찾음 (응답을 감싸는 키 이름에 의존하지 않음)'''
+    if isinstance(node, dict):
+        if key in node:
+            return [node]
+        return [r for v in node.values() for r in _find_records(v, key)]
+    if isinstance(node, list):
+        return [r for v in node for r in _find_records(v, key)]
+    return []
+
+
+class Krx:
+    '''한국거래소 보도자료 (data_spec 4-5): 일회용 코드 발급 → 목록 JSON POST
+
+    - 첨부 내려받기 (2026-12-03 브라우저 개발자 도구로 확인)
+      1. GET GenerateOTP.jspx?name=fileDown&filetype=att&url=OPN/05/05000000/opn05000000t1_03&seq=<noti_no>&file_seq=<n>
+      2. POST https://file.krx.co.kr/download.jspx (폼 데이터 code=<1의 응답>)
+      - 파일 이름은 응답 머리글 Content-Disposition (URL 인코딩). file_seq 1은 HWP, 2는 PDF
+      - 상세 응답(block1)의 첨부 목록도 file_seq 1, 2, ... 순번이라, 상세를 따로 받지 않고 file_seq를 1부터 올리며
+        파일이 없을 때까지 요청 (최대 max_files개)
+    - 원문 재게시 금지: 내부 분석·RAG 검색용으로만 사용
+    '''
+    source, publisher = 'krx', '한국거래소'
+    base = 'https://open.krx.co.kr'
+    download_url = 'https://file.krx.co.kr/download.jspx'
+    list_bld = 'OPN/05/05000000/opn05000000t1_01'
+    file_bld = 'OPN/05/05000000/opn05000000t1_03'
+    page_size = 50
+    max_files = 5
+    view_url = base + '/contents/OPN/05/05000000/OPN05000000.jsp'
+
+    @staticmethod
+    def file_otp_params(key: str, file_seq: int) -> dict:
+        return {'name': 'fileDown', 'filetype': 'att', 'url': Krx.file_bld, 'seq': key, 'file_seq': file_seq}
+
+    @staticmethod
+    def filename_from(content_disposition: str | None) -> str | None:
+        '''Content-Disposition의 파일 이름 (filename*=UTF-8\'\'... 우선, 없으면 filename=...의 URL 인코딩 해제)'''
+        if not content_disposition:
+            return None
+        m = re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", content_disposition, flags=re.I)
+        if m:
+            return unquote(m.group(1).strip().strip('"')) or None
+        m = re.search(r'filename\s*=\s*"?([^";]+)"?', content_disposition, flags=re.I)
+        return unquote_plus(m.group(1).strip()) if m else None
+
+    def fetch_files(self, client, key: str, published_at: date) -> list[dict]:
+        '''첨부를 file_seq 순서대로 내려받아 process_attachments가 쓰는 경로에 저장하고 [{name, url}] 반환'''
+        files = []
+        for file_seq in range(1, self.max_files + 1):
+            code = self.otp_with(client, self.file_otp_params(key, file_seq))
+            try:
+                # 없는 순번은 오류로 응답할 수 있어 재시도하지 않음 (게시물마다 마지막 순번에서 한 번씩 발생)
+                response = client.request('POST', self.download_url, stream=True, data={'code': code}, retries=1)
+            except requests.RequestException:
+                break
+            with response:
+                name = self.filename_from(response.headers.get('Content-Disposition'))
+                if not name:
+                    break  # 파일이 없으면 이름 없이 응답
+                path = attachment_path(self, key, published_at, file_seq, name)
+                if not path.exists() and save_stream(response, path) < 0:
+                    log(f'krx {key}: 첨부 {file_seq} 50MB 초과로 건너뜀')
+                    continue
+            files.append({'name': name, 'url': f'{self.download_url}?seq={key}&file_seq={file_seq}'})
+        return files
+
+    def otp_with(self, client, params: dict) -> str:
+        return client.request('GET', f'{self.base}/contents/COM/GenerateOTP.jspx', params=params).text.strip()
+
+    def otp(self, client, bld: str, name: str) -> str:
+        return self.otp_with(client, {'bld': bld, 'name': name})
+
+    def fetch(self, client, bld: str, name: str, data: dict) -> dict:
+        code = self.otp(client, bld, name)
+        response = client.request('POST', f'{self.base}/contents/OPN/99/OPN99000001.jspx', params={'code': code}, data=data)
+        return response.json()
+
+    @staticmethod
+    def parse_records(payload) -> list[tuple[str, Detail]]:
+        out = []
+        for r in _find_records(payload, 'noti_no'):
+            key = str(r.get('noti_no') or '').strip()
+            when = str(r.get('creat_ddtm') or r.get('noti_dd') or '')
+            if not key or not re.search(r'\d{4}[-.]?\d{2}[-.]?\d{2}', when):
+                continue
+            body = html_to_text(str(r.get('contn') or ''))
+            out.append((key, Detail(title=html_to_text(str(r.get('title') or '')), published_at=_date(when),
+                                    department=None, body=scrub_contacts(body))))
+        return out
+
+    def posts(self, client, start: date, end: date):
+        page = 1
+        while True:
+            payload = self.fetch(client, self.list_bld, 'list', {
+                'sch_tp': 'title', 'sch_word': '', 'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}',
+                'curPage': page, 'pageSize': self.page_size})
+            records = self.parse_records(payload)
+            if not records:
+                if page == 1:
+                    log(f'krx: 0건 (응답 앞부분: {json.dumps(payload, ensure_ascii=False)[:150]})')
+                return
+            for key, detail in records:
+                yield key, f'{self.view_url}#{key}', (lambda k=key, d=detail: self.with_files(client, k, d))
+            log(f'krx: 목록 {page}쪽')
+            page += 1
+
+    def with_files(self, client, key: str, detail: Detail) -> Detail:
+        detail.attachments = self.fetch_files(client, key, detail.published_at)
+        return detail
+
+
+SITES = {'fsc': Fsc(), 'korea_kr': KoreaKr(), 'fss_alert': FssAlert(), 'krx': Krx()}
+
+
+def is_investment_alert(title: str) -> bool:
+    '''소비자경보 제목이 주식·투자상품 관련 후보인지 (1차 선별용, 최종 판단은 분류 단계)'''
+    return any(k in title for k in ALERT_KEYWORDS)
+
+
+def _unique(files: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for f in files:
+        if f['url'] not in seen:
+            seen.add(f['url'])
+            out.append(f)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 요청·내려받기
+# ---------------------------------------------------------------------------
+
+class Client:
+    def __init__(self):
+        self.session = requests.Session()
+        self.session.headers['User-Agent'] = USER_AGENT
+        self.last = 0.0
+
+    def get(self, url: str, stream: bool = False) -> requests.Response:
+        return self.request('GET', url, stream=stream)
+
+    def request(self, method: str, url: str, stream: bool = False, params: dict | None = None,
+                data: dict | None = None, retries: int = RETRIES) -> requests.Response:
+        for attempt in range(1, retries + 1):
+            wait = REQUEST_INTERVAL - (time.monotonic() - self.last)
+            if wait > 0:
+                time.sleep(wait)
+            self.last = time.monotonic()
+            try:
+                response = self.session.request(method, url, timeout=TIMEOUT, stream=stream, params=params, data=data)
+                response.raise_for_status()
+                return response
+            except requests.RequestException as exc:
+                if attempt == retries:
+                    raise
+                log(f'요청 실패 {attempt}/{retries} ({type(exc).__name__}), {attempt * 5}초 뒤 재시도')
+                time.sleep(attempt * 5)
+
+    def page(self, url: str) -> str:
+        response = self.get(url)
+        response.encoding = response.encoding if response.encoding and response.encoding.lower() != 'iso-8859-1' else 'utf-8'
+        return response.text
+
+    def download(self, url: str, path: Path) -> int:
+        '''파일 저장 후 크기 반환. MAX_FILE_BYTES를 넘으면 지우고 -1'''
+        with self.get(url, stream=True) as response:
+            return save_stream(response, path)
+
+
+def save_stream(response, path: Path) -> int:
+    '''응답 본문을 파일로 저장 후 크기 반환. MAX_FILE_BYTES를 넘으면 지우고 -1'''
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.part')
+    size = 0
+    with open(tmp, 'wb') as f:
+        for block in response.iter_content(1 << 16):
+            size += len(block)
+            if size > MAX_FILE_BYTES:
+                f.close()
+                tmp.unlink(missing_ok=True)
+                return -1
+            f.write(block)
+    tmp.replace(path)
+    return size
+
+
+def attachment_path(site, key: str, published_at: date, n: int, name: str) -> Path:
+    return OUT_DIR / site.source / str(published_at.year) / key / f'{n}_{safe_filename(unquote(name))}'
+
+
+def process_attachments(client: Client, site, key: str, published_at: date, files: list[dict]) -> list[dict]:
+    plan = choose_documents([f['name'] for f in files])
+    out = []
+    for n, f in enumerate(files, start=1):
+        path = attachment_path(site, key, published_at, n, f['name'])
+        entry = {'name': f['name'], 'url': f['url'], 'path': path.relative_to(ROOT).as_posix(), 'ext': extension(f['name']),
+                 'size': None, 'text_status': plan[f['name']], 'text': None}
+        try:
+            size = path.stat().st_size if path.exists() else client.download(f['url'], path)
+        except requests.RequestException as exc:
+            entry.update(text_status='failed', error=type(exc).__name__)
+            out.append(entry)
+            continue
+        if size < 0:
+            entry.update(text_status='too_large', path=None)
+        else:
+            entry['size'] = size
+            if entry['text_status'] == 'extract':
+                try:
+                    entry['text'] = scrub_contacts(EXTRACTORS[entry['ext']](path.read_bytes()))
+                    entry['text_status'] = 'extracted' if entry['text'] else 'failed'
+                except Exception as exc:  # 손상·암호화 문서 등: 그 파일만 실패로 기록하고 계속
+                    entry.update(text_status='failed', error=type(exc).__name__)
+        out.append(entry)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# DB
+# ---------------------------------------------------------------------------
+
+def saved_keys(conn, source: str) -> set[str]:
+    '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)'''
+    rows = conn.execute(
+        '''SELECT source_key FROM raw_press_releases
+           WHERE source = %s AND NOT EXISTS (
+               SELECT 1 FROM jsonb_array_elements(COALESCE(attachments, '[]'::jsonb)) a
+               WHERE a->>'text_status' = 'failed')''', (source,)).fetchall()
+    return {r[0] for r in rows}
+
+
+def _clean(value):
+    '''저장 직전 문자열·JSON 안의 제어 문자 제거 (추출 단계에서 놓친 경우까지 막음)'''
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items()}
+    return value
+
+
+def save(conn, site, key: str, url: str, detail: Detail, attachments: list[dict]) -> None:
+    dept = detail.department
+    publisher = dept if dept and dept.startswith(site.publisher) else (f'{site.publisher} {dept}' if dept else site.publisher)
+    conn.execute(
+        '''INSERT INTO raw_press_releases (source, source_key, title, published_at, publisher, body, url, attachments, collected_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
+           ON CONFLICT (source, source_key) DO UPDATE SET title = EXCLUDED.title, published_at = EXCLUDED.published_at,
+               publisher = EXCLUDED.publisher, body = EXCLUDED.body, url = EXCLUDED.url,
+               attachments = EXCLUDED.attachments, collected_at = now()''',
+        (site.source, key, _clean(detail.title), detail.published_at, _clean(publisher) or None, _clean(detail.body) or None, url,
+         Jsonb(_clean(attachments))))
+
+
+# ---------------------------------------------------------------------------
+# 실행
+# ---------------------------------------------------------------------------
+
+def collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None) -> None:
+    done = set() if refresh else saved_keys(conn, site.source)
+    saved = skipped = failed = 0
+    for key, url, get_detail in site.posts(client, start, end):
+        if max_posts is not None and saved >= max_posts:
+            log(f'{site.source}: 시험 수집 {max_posts}건 완료')
+            return
+        if key in done:
+            skipped += 1
+            continue
+        try:
+            detail = get_detail()
+            attachments = process_attachments(client, site, key, detail.published_at, detail.attachments)
+        except (requests.RequestException, AttributeError, ValueError) as exc:
+            failed += 1
+            log(f'{site.source} {key}: 상세 실패 ({type(exc).__name__}), 다음 실행 때 다시 시도')
+            continue
+        try:
+            save(conn, site, key, url, detail, attachments)
+            conn.commit()
+        except psycopg.DataError as exc:  # 저장할 수 없는 값이 있는 게시물 하나 때문에 전체 수집이 멈추지 않게
+            conn.rollback()
+            failed += 1
+            log(f'{site.source} {key}: 저장 실패 ({type(exc).__name__}), 건너뜀')
+            continue
+        done.add(key)
+        saved += 1
+        if site.source == 'fss_alert' and is_investment_alert(detail.title):
+            log(f'fss_alert {key}: 주식·투자상품 관련 후보 "{detail.title[:40]}"')
+        if saved % 50 == 0:
+            log(f'{site.source}: 저장 {saved}, 건너뜀 {skipped}, 실패 {failed}')
+    log(f'{site.source}: 완료 (저장 {saved}, 건너뜀 {skipped}, 실패 {failed})')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='보도자료 크롤링 (금융위원회, 정책브리핑, 금감원 소비자경보, 한국거래소)')
+    parser.add_argument('sources', nargs='+', choices=sorted(SITES))
+    parser.add_argument('--start', type=date.fromisoformat, default=date.today() - timedelta(days=5 * 365))
+    parser.add_argument('--end', type=date.fromisoformat, default=date.today())
+    parser.add_argument('--refresh', action='store_true', help='이미 저장한 게시물도 다시 수집')
+    parser.add_argument('--max-posts', type=int, help='출처별 최대 저장 건수 (시험 실행)')
+    args = parser.parse_args()
+    client = Client()
+    with connect() as conn:
+        for source in args.sources:
+            collect(conn, client, SITES[source], args.start, args.end, args.refresh, args.max_posts)
+
+
+if __name__ == '__main__':
+    main()
