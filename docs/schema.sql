@@ -319,6 +319,7 @@ CREATE TABLE glossary (
     source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
+    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz.md). 미지정이면 NULL
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );
@@ -369,21 +370,27 @@ CREATE TABLE learn_challenge_sets (
 );
 
 -- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz.md
--- - 단어 문항: 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개). 단어를 먼저 고른 뒤 연결된 문항 1개를 무작위 출제
+-- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 (진단 수준과 다른 값)
+-- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
+--   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 1개를 수준 구분 없이 무작위 출제
+-- - 단어 문항 원본: shared/word_questions/*.jsonl. question_key 기준 upsert로 재적재해도 question_id 유지
 -- - 틀린 단어 문항은 같은 문항 그대로 다시 출제 (user_words.retry_question_id)
 -- - 도전 문항: 자료 세트 문항(set_id) 또는 파이프라인 자동 생성 실데이터 문항, 챕터 완료 후 열림
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question_key    VARCHAR(60)  CONSTRAINT uq_learn_questions_key UNIQUE, -- 원본 문항 파일의 문항 키 (단어 문항: W<챕터>-<용어>-<번호>, 예: W1-상한가-1)
     purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
+    subcategory     VARCHAR(30),                      -- 문항의 하위 분류 (docs/quiz.md 출제 범위 및 분류). 분류별 정답률 점검용
     set_id          BIGINT       REFERENCES learn_challenge_sets (set_id) ON DELETE CASCADE, -- 도전 자료 세트 문항만
     set_seq         SMALLINT,                         -- 자료 세트 안 문항 순서 (1~5)
-    stage           VARCHAR(10),                      -- 인식 / 적용 / 해석 단계
+    level           VARCHAR(4)   CONSTRAINT ck_learn_questions_level CHECK (level IN ('하수', '중수', '고수')), -- 문항 난이도
+    stage           VARCHAR(10)  CONSTRAINT ck_learn_questions_stage CHECK (stage IN ('인식', '이해', '적용', '해석')), -- 인지 단계
     prereq_terms    TEXT[],                           -- 도전 문항의 선수 용어
     source_url      TEXT,                             -- 실제 자료 용례의 출처 링크 (예문이면 NULL)
-    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank(하수), result(중수), 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
@@ -399,7 +406,20 @@ CREATE TABLE learn_questions (
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category)
+    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category),
+    CONSTRAINT ck_learn_questions_level_stage CHECK (  -- 난이도와 인지 단계 대응
+        level IS NULL OR stage IS NULL
+        OR (level = '하수' AND stage = '인식')
+        OR (level = '중수' AND stage = '이해')
+        OR (level = '고수' AND stage IN ('적용', '해석'))
+    ),
+    CONSTRAINT ck_learn_questions_word CHECK (  -- 단어 문항 필수 열과 수준별 유형 (CHECK는 NULL 결과를 통과시키므로 IS NOT NULL 명시)
+        purpose <> 'word'
+        OR (question_key IS NOT NULL AND term IS NOT NULL AND level IS NOT NULL AND stage IS NOT NULL AND (
+            (level = '하수' AND qtype IN ('meaning', 'blank'))
+            OR (level = '중수' AND qtype = 'result')
+        ))
+    )
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';

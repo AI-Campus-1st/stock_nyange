@@ -8,10 +8,12 @@
   - `raw_news`: `data/raw/bigkinds/*.xlsx` (검색어 `코스피`)
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
+    - `최고 수준` 칼럼(하수 / 중수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지, DB 값이 고수면 유지
+  - `learn_chapters`: `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 챕터 번호와 이름 추출
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, glossary (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary (생략 시 전체)
 """
 import argparse
 import csv
@@ -34,6 +36,8 @@ DISC_DIR = DART_DIR / 'disclosures'
 NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
 GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz.md 출제 분류
+GLOSSARY_LEVELS = {'하수', '중수'}  # CSV로 지정하는 최고 수준. 고수는 도전 자료 세트 적재 시 지정 (docs/quiz_challenge_production_plan.md)
+CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
 
@@ -249,11 +253,12 @@ def load_news(conn):
 
 
 def glossary_rows(path=GLOSSARY_PATH):
-    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency) 튜플로 변환
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level) 튜플로 변환
 
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
     - 분류는 docs/quiz.md의 3개 분류만 허용
     - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
+    - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수만 허용
     '''
     rows, seen = [], set()
     with open(path, encoding='utf-8-sig', newline='') as f:
@@ -267,19 +272,57 @@ def glossary_rows(path=GLOSSARY_PATH):
                 raise ValueError(f'{path.name} {line_no}행: ({term}, {category}) 중복')
             seen.add((term, category))
             freq = blank(r.get('자료 빈도'))
+            level = blank(r.get('최고 수준'))
+            if level and level not in GLOSSARY_LEVELS:
+                raise ValueError(f'{path.name} {line_no}행: 최고 수준 "{level}"은 {sorted(GLOSSARY_LEVELS)} 중 하나여야 함')
             rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
-                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None))
+                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level))
     return rows
+
+
+def chapter_rows(path=GLOSSARY_PATH):
+    '''용어 CSV의 `챕터` 칼럼에서 (chapter_no, title) 목록 추출 (번호 순)
+
+    - 형식: `<번호>장 <이름>` (예: 1장 주식)
+    - 한 챕터는 이름 1개, 분류 1개에만 대응 (다르면 CSV 오류)
+    '''
+    titles, categories = {}, {}
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for line_no, r in enumerate(csv.DictReader(f), start=2):
+            m = CHAPTER_PATTERN.match((r['챕터'] or '').strip())
+            if not m:
+                raise ValueError(f'{path.name} {line_no}행: 챕터 "{r["챕터"]}"는 "<번호>장 <이름>" 형식이어야 함')
+            no, title, category = int(m.group(1)), m.group(2).strip(), blank(r['분류'])
+            if titles.setdefault(no, title) != title:
+                raise ValueError(f'{path.name} {line_no}행: {no}장 이름이 "{titles[no]}"와 "{title}"로 다름')
+            if categories.setdefault(no, category) != category:
+                raise ValueError(f'{path.name} {line_no}행: {no}장 분류가 "{categories[no]}"와 "{category}"로 다름')
+    return sorted(titles.items())
+
+
+def load_chapters(conn):
+    '''챕터 적재. 수료 조건 포함 여부는 현재 모든 챕터 TRUE (docs/tech_spec.md 학습 구조)'''
+    rows = chapter_rows()
+    sql = '''
+        INSERT INTO learn_chapters (chapter_no, title, required_for_completion) VALUES (%s, %s, TRUE)
+        ON CONFLICT (chapter_no) DO UPDATE SET title = EXCLUDED.title
+    '''
+    with conn.cursor() as cur:
+        cur.executemany(sql, rows)
+    conn.commit()
+    log(f'learn_chapters 완료: {len(rows)}행 ({", ".join(f"{n}장 {t}" for n, t in rows)})')
 
 
 def load_glossary(conn):
     rows = glossary_rows()
     sql = '''
-        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (term, category) DO UPDATE SET
             subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
             source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
+            max_level = CASE WHEN glossary.max_level = '고수' THEN '고수'
+                             ELSE COALESCE(EXCLUDED.max_level, glossary.max_level) END,
             updated_at = now()
     '''
     with conn.cursor() as cur:
@@ -290,7 +333,7 @@ def load_glossary(conn):
 
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
-    'disclosures': load_disclosures, 'news': load_news, 'glossary': load_glossary,
+    'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
 }
 
 

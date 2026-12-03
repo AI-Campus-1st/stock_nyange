@@ -7,8 +7,9 @@
 | 항목 | 목표 |
 |---|---|
 | 대상 용어 | `shared/glossary_terms.csv` 403행 (1장 148, 2장 114, 3장 141) 중 챕터별 자료 빈도 상위부터 |
-| 1차 목표 | 레슨 약 25개 분량, 용어 약 125개, 문항 약 375개 이상 (`docs/tech_spec.md` 9장 목표치) |
-| 용어당 문항 | 하수 3개 이상 + 최고 수준이 중수 이상인 용어는 중수 문항 추가 |
+| 1차 목표 | 레슨 약 25개 분량, 용어 약 125개, 문항 약 375개 이상 (`docs/tech_spec.md` 9장 목표치, 중수 문항 제외 기준) |
+| 용어당 문항 | 하수 3개 이상 + 최고 수준이 중수 이상인 용어는 중수 3개 이상 |
+| 초안 작성 | Claude 대화 세션에서 초안 작성 후 사람 검수 |
 | 출제 조건 | `reviewed = TRUE`인 문항만 출제 |
 | 추가 용도 | 검수 완료 문항을 RAG 검색 자료(`public_docs`)로 임베딩 |
 
@@ -31,7 +32,7 @@ learn_questions (PostgreSQL)
    │  ⑤ 적재: question_key 기준 upsert
    ▼
 public_docs (pgvector)
-      ⑥ 임베딩: 검수 완료 문항만, source_type = 'quiz'
+      ⑥ 임베딩: pipeline/llm/rag_index.py questions (검수 완료 문항만)
 ```
 
 * 원본 문항 파일이 단일 원천(source of truth). DB 수정은 원본 파일 수정 후 재적재로만 반영
@@ -44,7 +45,8 @@ public_docs (pgvector)
 * 용어마다 최고 수준(하수 / 중수 / 고수) 지정
   * 판단 기준은 `docs/quiz.md` '용어별 최고 수준' 표
   * 고수는 '도전' 탭 자료 세트 제작 시 확정하므로, 이번 작업에서는 하수 / 중수까지만 지정하고 고수 후보만 표시
-* 지정 결과는 `shared/glossary_terms.csv`에 `최고 수준` 칼럼으로 추가하고 `load_raw.py glossary`로 `glossary.max_level`에 적재
+* 지정 결과는 `shared/glossary_terms.csv`에 `최고 수준` 칼럼(하수 / 중수)으로 추가하고 `load_raw.py glossary`로 `glossary.max_level`에 적재
+  * 칼럼이 비어 있으면 DB 값을 유지하고, DB 값이 고수면 CSV 값으로 낮추지 않음
 * 여러 분류에 중복된 용어(거래정지, 투자주의종목, 투자경고종목, 투자위험종목, 자기자본이익률, 시가배당률, 총자산이익률)는 (용어, 분류) 단위로 문항을 따로 작성
   * 분류마다 다른 맥락의 용례를 사용해 같은 문항이 두 분류에 중복되지 않게 함
 
@@ -71,9 +73,13 @@ public_docs (pgvector)
   * 뜻 맞추기(`meaning`): 용례 문장 속 용어의 뜻을 질문
   * 빈 칸 채우기(`blank`): 용례 문장의 용어를 빈 칸으로 바꾸고 용어를 고르게 함. 정답이 하나로 정해지지 않으면 문장 수정
 * 중수: 결과 맞추기(`result`)
-  * 최고 수준이 중수 이상인 용어만 작성
+  * 최고 수준이 중수 이상인 용어만 작성, 용어당 3개 이상
+  * 한 개념에서 효과·부작용 등 여러 결과가 나타나므로, 서로 다른 결과를 문항마다 하나씩 정답으로 설정
+    * 예: 유상증자 → 기존 주주 지분율 하락(참여하지 않은 주주) / 회사 자본 증가 / 차입금 상환 시 부채비율 하락
+    * 한 문항의 선택지에 다른 중수 문항의 정답(같은 용어의 다른 결과)이 오답으로 들어가지 않게 구성
   * `docs/quiz.md` '중수 질문 작성 기준'(중립 표현, 결과는 요인으로 표현) 적용
 * 공통
+  * 초안은 Claude 대화 세션에서 레슨 단위(용어 5개)로 작성하고 `generator`에 모델명 기록
   * 선택지 4개, 정답 위치는 용어 안에서 고르게 분산
   * 오답은 같은 하위 분류의 혼동 용어 또는 문장 맥락상 혼동할 만한 내용
   * 오답마다 '어떤 용어의 설명인지 / 왜 틀렸는지' 해설을 선택지 단위로 작성 (RAG 활용 시 필요, 6장 참고)
@@ -90,7 +96,8 @@ public_docs (pgvector)
 | 선택지 | 중복 선택지 없음, 정답 선택지만 유독 긴 경우 경고 (최장 선택지 길이 / 평균 길이 기준) |
 | 출처 | 용례 문항은 `source_url` 필수, 예문 문항은 `source_url` 없음 |
 | 문체 | 해설에 '~다' 종결 없음, 이모지 없음 |
-| 용어당 개수 | 용어당 하수 문항 3개 이상 |
+| 용어당 개수 | 용어당 하수 문항 3개 이상, 최고 수준이 중수 이상인 용어는 중수 문항 3개 이상 |
+| 중수 정답 중복 | 같은 용어의 중수 문항끼리 정답 내용이 겹치지 않음 |
 
 * 사람 검수
   * 검수자가 원본 파일에서 `reviewed`, `reviewed_by`, `reviewed_at` 기록
@@ -101,18 +108,19 @@ public_docs (pgvector)
 * 스크립트: `pipeline/collect/load_raw.py`에 `questions` 대상 추가 (`python pipeline/collect/load_raw.py questions`)
   * 기존 `glossary` 적재와 같은 upsert 방식
 * 적재 규칙
-  * 키: `question_key` (예: `상한가-1`). 재적재해도 `question_id`가 바뀌지 않아 `user_words.retry_question_id`, `question_reports` 참조 유지
+  * 키: `question_key` (형식 `W<챕터>-<용어>-<번호>`, 예: `W1-상한가-1`). 같은 용어가 여러 분류에 있어도 챕터로 구분. 재적재해도 `question_id`가 바뀌지 않아 `user_words.retry_question_id`, `question_reports` 참조 유지
   * 원본 파일에서 빠진 문항은 지우지 않고 `reviewed = FALSE`로 전환 (사용자 풀이 기록 보존)
   * 원본 파일의 `reviewed`가 TRUE여도 관리자가 출제 중지한 문항은 원본 내용이 바뀌지 않았으면 FALSE 유지 (중지 사유 해결 전 자동 재개 방지)
 * 칼럼 매핑
 
 | 원본 필드 | `learn_questions` 칼럼 | 값 |
 |---|---|---|
-| `question_key` | `question_key` (신규) | `상한가-1` |
+| `question_key` | `question_key` | `W1-상한가-1` |
 | - | `purpose` | `word` |
 | `chapter` | `chapter_no` | 1 / 2 / 3 |
 | `term`, `category` | `term`, `term_category` | (용어, 분류) |
-| `level` | `level` (신규) | 하수 / 중수 |
+| `subcategory` | `subcategory` | 하위 분류 |
+| `level` | `level` | 하수 / 중수 |
 | `stage` | `stage` | 인식 / 이해 |
 | `qtype` | `qtype` | `meaning` / `blank` / `result` |
 | `prompt` | `prompt` | 질문 문장 |
@@ -134,7 +142,7 @@ public_docs (pgvector)
 
 ```json
 {
-  "question_key": "상한가-1",
+  "question_key": "W1-상한가-1",
   "chapter": 1, "category": "주식·시장", "subcategory": "매매·거래제도", "term": "상한가",
   "level": "하수", "stage": "인식", "qtype": "meaning",
   "prompt": "다음 문장에서 '상한가'는 무엇을 뜻하나?",
@@ -147,7 +155,7 @@ public_docs (pgvector)
   "choice_notes": {"2": {"term": "신고가", "note": "상장 이후 최고 가격"},
                    "3": {"term": "목표주가", "note": "증권사가 제시하는 예상 가격"},
                    "4": {"term": "종가", "note": "장 마감 시 마지막 체결 가격"}},
-  "generator": "team",
+  "generator": "claude-opus-5-5",
   "reviewed": false, "reviewed_by": null, "reviewed_at": null
 }
 ```
@@ -155,61 +163,47 @@ public_docs (pgvector)
 * 검수 편의를 위해 `jsonl → xlsx` 변환 스크립트로 검수용 표를 만들 수 있음 (원천은 jsonl 유지)
 
 ## 5. 스키마 보완 (Alembic 0003)
-* `docs/quiz.md`의 하수·중수 체계와 현재 `docs/schema.sql` 사이의 차이를 보완
+* 마이그레이션: `migrations/versions/0003_question_levels.py`, 설계 문서 `docs/schema.sql` 동시 반영
 
 | 대상 | 변경 | 이유 |
 |---|---|---|
-| `learn_questions.question_key` | `VARCHAR(60) UNIQUE` 추가 | 재적재 시 `question_id` 유지, 원본 파일과 1:1 대응 |
+| `learn_questions.question_key` | `VARCHAR(60)` 추가, UNIQUE | 재적재 시 `question_id` 유지, 원본 파일과 1:1 대응 |
 | `learn_questions.level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 문항 난이도 기록. 진단 수준(`docs/quiz.md` 초기 레벨)과 구분 |
-| `learn_questions.stage` | 주석의 값 목록에 '이해' 추가 | 중수 = 이해 단계 |
-| `learn_questions.qtype` | 단어 문항 값에 `result` 추가 (주석) | 중수 결과 맞추기 |
-| `glossary.max_level` | `VARCHAR(4)` 추가 | 용어별 최고 수준 |
-| `public_docs.source_type` | CHECK에 `quiz` 추가 | 문항 RAG 청크 구분 |
+| `learn_questions.subcategory` | `VARCHAR(30)` 추가 | 분류별 정답률 점검 (`docs/quiz.md` '운영 중 기준 조정') |
+| `learn_questions.stage` | CHECK (인식 / 이해 / 적용 / 해석) 추가 | 중수 = 이해 단계 |
+| `learn_questions` 난이도·단계 대응 | CHECK 추가: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 | 난이도와 단계 불일치 차단 |
+| `learn_questions` 단어 문항 조건 | CHECK 추가: `purpose = 'word'`이면 `question_key`·`term`·`level`·`stage` 필수, 하수는 `meaning` / `blank`, 중수는 `result` | 적재 단계에서 형식 오류 차단 |
+| `glossary.max_level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 용어별 최고 수준 |
 
-* 함께 수정할 문서: `docs/schema.sql`, `docs/tech_spec.md`(6-2 임베딩 대상, 6-6 단어 테스트, 데이터 모델 표)
+* 도전 자료 세트 관련 변경(`learn_challenge_sets.set_key` 등)은 `docs/quiz_challenge_production_plan.md` 7장 기준으로 별도 마이그레이션(0004)에서 처리
+* `public_docs`는 변경 없음 (6장 참고)
 
-## 6. RAG 활용 설계
+## 6. RAG 활용
 
-### 임베딩 단위와 내용
-* 청크 단위: 검수 완료 문항 1개 = 청크 1개 (`chunk_index = 0`)
-* 청크 본문은 문제 형식이 아닌 설명문 형식으로 재구성
-  * 선택지 번호('2번은 ~')는 검색 결과만 읽어서는 뜻이 없으므로 `choice_notes`의 용어명으로 바꿔 서술
-
-```
-용어: 상한가 (Upper Limit)
-분류: 주식·시장 > 매매·거래제도
-용례: "신약 임상 결과 발표 직후 A제약 주가가 상한가로 직행했다."
-뜻: 하루 동안 주가가 오를 수 있는 최대 한도까지 오른 가격
-해설: 국내 주식시장은 하루 주가 변동 폭을 전날 종가 기준 위아래 30%로 제한 ...
-혼동하기 쉬운 용어: 신고가(상장 이후 최고 가격), 목표주가(증권사가 제시하는 예상 가격), 종가(장 마감 시 마지막 체결 가격)
-```
-
-* 중수 문항 청크는 '뜻' 대신 '투자자에게 생기는 변화' 항목으로 정답 내용을 서술
-
-### `public_docs` 칼럼 값
+### 현재 구현 (`pipeline/llm/rag_docs.py`, `rag_index.py`)
+* 실행: `python pipeline/llm/rag_index.py questions`
+* 대상: `learn_questions` 중 `reviewed = TRUE`
+* `public_docs` 저장값
 
 | 칼럼 | 값 |
 |---|---|
-| `source_type` | `quiz` |
-| `source_key` | `question_key` |
-| `chapter_no` | 문항 챕터 |
-| `title` | `[학습 문항] 상한가` |
-| `url` | 용례 원문 링크, 예문 문항은 서비스 내 용어 화면 경로 |
-| `published_at` | 용례 원문 날짜, 예문 문항은 검수일 |
-| `publisher` | 용례 원문 기관·언론사, 예문 문항은 `스톡냥이 학습 자료` |
-| `metadata` | `{"question_id", "term", "category", "subcategory", "level", "qtype", "content_hash"}` |
+| `source_type` | `lesson` (챗봇 출처 카드 [학습 자료]) |
+| `source_key` | `question:<문항 ID>` |
+| `chunk_index` | 문항 1개 = 청크 1개 |
+| `title` | `학습 문항: <용어>` |
+| `url` | `/questions/<문항 ID>` |
+| `published_at` | 검수일 |
+| `metadata` | `question_id`, `purpose`, `qtype`, `content_hash` |
 
-### 동기화
-* 파이프라인 11단계 `embed_documents`(`pipeline/llm`, 일 단위)에 문항 대상 추가
-  * 대상: `purpose = 'word' AND reviewed = TRUE`
-  * `content_hash`가 같으면 재임베딩 생략, 바뀌면 재임베딩
-  * `reviewed = FALSE`로 바뀐 문항(출제 중지 포함)의 청크는 삭제
+* 청크 본문: 문제, 보기 1~4, 정답 번호, 해설
+* 동기화: `content_hash`가 같으면 재임베딩 생략, 출제 중지(`reviewed = FALSE`)된 문항의 청크는 삭제
+* 정답 노출: 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재 (`docs/tech_spec.md` 6-2)
 
-### 챗봇 사용 시 기준
-* 출처 카드 유형은 [학습 자료]로 표시 (F-14)
-* 용례 원문이 공시·보도자료인 경우에도 사실 근거는 원문 청크를 우선하고, 문항 청크는 개념 설명 근거로 사용 (F-15)
-* 테스트 진행 중 정답 노출 방지
-  * 오늘 진행 중인 테스트의 문항(`user_lesson_progress.question_ids` 중 미응답 문항)은 검색에서 `metadata.question_id`로 제외
+### 문항 작성 시 RAG를 위한 기준
+* 해설의 오답 설명은 '2번은 ~' 대신 보기 번호와 함께 해당 용어명을 적어, 청크만 검색돼도 뜻이 통하게 작성
+  * 예: '2번 신고가는 상장 이후 최고 가격'
+* 용례 문장과 해설에 용어의 영문·약어를 함께 적어 영문 질문에도 검색되게 함 (예: PER, ROE)
+* `question_id`가 바뀌면 `source_key`와 출처 링크가 바뀌므로, 재적재는 반드시 `question_key` 기준 upsert로 수행
 
 ## 7. 진행 순서
 
@@ -223,8 +217,5 @@ public_docs (pgvector)
 | 5 | RAG 품질 확인: 학습 자료 질문 표본으로 문항 청크 검색 결과 점검 | 검색 품질 기록 (`docs/experiments.md`) |
 
 ## 8. 확인 필요 사항
-* 문항 초안 작성 주체 (팀 직접 작성 / OpenAI API 배치 초안 후 검수 / Claude 대화 세션 초안 후 검수)
-* 중수 문항 개수 (용어당 1개 / 용례 수와 동일하게 3개 이상)
-* 원본 문항 파일 위치와 형식 (`shared/word_questions/*.jsonl` 제안)
-* RAG 청크 단위 (문항 1개 = 청크 1개 / 용어 1개에 문항 해설을 묶어 청크 1개)
 * DB의 `raw_news`·`raw_press_releases` 적재 현황 (용례 추출 가능 범위 확인)
+* RAG 청크에 문항의 용어·난이도·용례 출처를 넣는 `rag_docs.py` 보완 여부 (RAG 담당 C와 협의)

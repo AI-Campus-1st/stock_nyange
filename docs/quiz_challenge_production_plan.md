@@ -220,11 +220,11 @@ glossary.max_level 갱신
 
 | 원본 필드 | `learn_questions` 칼럼 | 값 |
 |---|---|---|
-| `question_key` | `question_key` (`docs/quiz_production_plan.md` 5장에서 신규) | `C3-001-2` |
+| `question_key` | `question_key` (Alembic 0003) | `C3-001-2` |
 | - | `purpose` | `challenge` |
 | (세트) | `chapter_no`, `set_id` | 세트의 챕터, 세트 ID |
 | `seq` | `set_seq` | 1~5 |
-| - | `level` (`docs/quiz_production_plan.md` 5장에서 신규) | 고수 |
+| - | `level` (Alembic 0003) | 고수 |
 | `stage` | `stage` | 적용 / 해석 |
 | `category`, `subcategory` | `term_category`, `subcategory` (신규) | 문항 분류. 도전 문항은 `term`이 NULL이므로 외래 키 검사 대상 아님 |
 | `prereq` | `prereq_terms` | 선수 용어 이름 배열 |
@@ -285,7 +285,7 @@ glossary.max_level 갱신
 * 검수 편의를 위해 `jsonl → xlsx` 변환 스크립트로 세트별 검수 표를 만들 수 있음 (원천은 jsonl 유지)
 
 ## 7. 스키마 보완
-* `docs/quiz_production_plan.md` 5장(Alembic 0003)과 같은 마이그레이션에 포함하거나 0004로 분리
+* 별도 마이그레이션(0004)으로 추가. `learn_questions`의 `question_key`·`level`·`subcategory`와 `stage` 값 제한은 Alembic 0003(`docs/quiz_production_plan.md` 5장)에서 반영 완료
 
 | 대상 | 변경 | 이유 |
 |---|---|---|
@@ -295,8 +295,6 @@ glossary.max_level 갱신
 | `learn_challenge_sets.source_key`, `source_title`, `publisher`, `published_at` | 추가 | 원문 대조 검사, 자료 기준일·발행 기관 표시 (CMP-03-E02) |
 | `learn_challenge_sets.source_type` | CHECK (`disclosure` / `press`) 추가 | 원문 게재 불가 자료(뉴스) 차단 |
 | `learn_challenge_sets.generator`, `auto_check` | 추가 | 작성 주체와 세트 단위 자동 검사 결과 기록 |
-| `learn_questions.subcategory` | `VARCHAR(30)` 추가 | 문항별 하위 분류 기록, 분류별 정답률 점검 (`docs/quiz.md` '운영 중 기준 조정') |
-| `learn_questions.stage` | 주석의 값 목록을 인식 / 이해 / 적용 / 해석으로 정리 | 하수·중수·고수 단계 통합 |
 
 * 함께 수정할 문서: `docs/schema.sql`, `docs/tech_spec.md`(데이터 모델 표의 `learn_challenge_sets`, 6-6 도전)
 
