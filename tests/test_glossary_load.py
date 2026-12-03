@@ -23,12 +23,12 @@ def write_csv(path, rows):
 
 def test_parses_row_and_blank_fields(tmp_path):
     path = write_csv(tmp_path / 'g.csv', [
-        ['3', '기업·공시', '공시 일반', '공시', 'Disclosure', ' 회사가 알리는 정보 ', '사업보고서', '12'],
+        ['3장 공시', '기업·공시', '공시 일반', '공시', 'Disclosure', ' 회사가 알리는 정보 ', '사업보고서', '12'],
         ['1', '주식·시장', '', 'PER', '', '주가 / 주당순이익', '', ''],
     ])
     rows = lr.glossary_rows(path)
-    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12)
-    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None)
+    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12, None)
+    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None, None)
 
 
 def test_same_term_in_two_categories_allowed(tmp_path):
@@ -63,3 +63,65 @@ def test_missing_explanation_rejected(tmp_path):
 def test_shared_csv_is_valid():
     rows = lr.glossary_rows()
     assert len(rows) == 403
+
+
+def write_level_csv(path, rows):
+    '''`최고 수준` 칼럼을 추가한 CSV'''
+    with open(path, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(HEADER + ['최고 수준'])
+        w.writerows(rows)
+    return path
+
+
+def test_max_level_column_parsed(tmp_path):
+    path = write_level_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '하수'],
+        ['3장 공시', '기업·공시', '', '유상증자', '', '풀이', '', '', '중수'],
+        ['3장 공시', '기업·공시', '', '공시', '', '풀이', '', '', ''],
+        ['3장 공시', '기업·공시', '', '지분 희석', '', '풀이', '', '', '고수'],
+    ])
+    assert [r[7] for r in lr.glossary_rows(path)] == ['하수', '중수', None, '고수']
+
+
+def test_max_level_rejects_other_values(tmp_path):
+    path = write_level_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '초보']])
+    with pytest.raises(ValueError, match='최고 수준'):
+        lr.glossary_rows(path)
+
+
+def test_chapter_rows(tmp_path):
+    path = write_csv(tmp_path / 'g.csv', [
+        ['3장 공시', '기업·공시', '', '공시', '', '풀이', '', ''],
+        ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', ''],
+        ['1장 주식', '주식·시장', '', '하한가', '', '풀이', '', ''],
+    ])
+    assert lr.chapter_rows(path) == [(1, '주식'), (3, '공시')]
+
+
+def test_chapter_format_rejected(tmp_path):
+    path = write_csv(tmp_path / 'g.csv', [['1', '주식·시장', '', '상한가', '', '풀이', '', '']])
+    with pytest.raises(ValueError, match='형식'):
+        lr.chapter_rows(path)
+
+
+def test_chapter_with_two_titles_rejected(tmp_path):
+    path = write_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', ''],
+        ['1장 증권', '주식·시장', '', '하한가', '', '풀이', '', ''],
+    ])
+    with pytest.raises(ValueError, match='이름'):
+        lr.chapter_rows(path)
+
+
+def test_chapter_with_two_categories_rejected(tmp_path):
+    path = write_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', ''],
+        ['1장 주식', '금융·경제', '', '환율', '', '풀이', '', ''],
+    ])
+    with pytest.raises(ValueError, match='분류'):
+        lr.chapter_rows(path)
+
+
+def test_shared_csv_chapters():
+    assert lr.chapter_rows() == [(1, '주식'), (2, '금융'), (3, '공시')]

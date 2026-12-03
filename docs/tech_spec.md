@@ -22,7 +22,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/run_all.py` | 실행 골격만 존재. 단계 목록 `STEPS`는 전부 주석 |
 | `docker-compose.yml` | `db`(pgvector/pgvector:pg16)는 기본 실행. backend·frontend는 `app` 프로필, pipeline은 `batch` 프로필로 정의만 있고 Dockerfile 미작성. 관리자 웹은 `admin` 프로필(`admin/Dockerfile`, 호스트 127.0.0.1:8502) |
 | `docs/data_spec.md` | 보도자료 4개 출처 수집 상세, KIND·한국거래소 수집 확인 결과, DART·금융위 주식시세정보·FinanceDataReader 시험 결과, 용도별 데이터 기간 작성됨 |
-| `docs/schema.sql` | 테이블 53개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
+| `docs/schema.sql` | 테이블 55개 초안 (raw 12, mart 6, 학습 콘텐츠 10, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
 | `docs/requirements.md` | 요구사항 33개 (필수 22, 선택 5, 심화 6) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
 | `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님. 보도자료 크롤링 `press_collect.py`(금융위원회·정책브리핑·금감원 소비자경보·한국거래소, 첨부 텍스트 추출 `press_text.py`, 테스트 `tests/test_press.py`) |
@@ -228,6 +228,7 @@ Nov 30, 2026 · @안현우
 | 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
+| 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
 | 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
 | 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (제안, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
 
@@ -250,8 +251,8 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 명세 |
 | --- | --- |
-| 공시 분류 클래스 | 자금조달 / 감사·회계 / 지배구조 / 영업·법적. 위험과 무관한 공시를 위한 "해당 없음" 클래스 추가 제안. 검수된 분류 결과는 3장 "공시 위험 유형 고르기" 문항 정답으로 사용 |
-| 공시 출력 | 위험 유형, 3줄 쉬운 말 요약 → `mart_disclosure_labels` |
+| 공시 분류 클래스 | 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음. "해당 없음"은 위험과 무관한 공시용이며 3장 `jump_cause` 문항의 오답 공시 선정에 사용. 검수된 분류 결과는 3장 "공시 위험 유형 고르기" 문항 정답으로 사용 |
+| 공시 출력 | 위험 유형, 3줄 쉬운 말 요약 → `mart_disclosure_labels`. 사람 검수 결과는 `reviewed`·`reviewed_by`·`reviewed_at`에 기록 |
 | 소비자경보 선별 | 주식·투자상품 관련 경보만 대상 (단일종목 레버리지·인버스, ETF 신탁, 금 기초자산 금융상품, 공모주 청약 대행 등). 제목 키워드 필터로 1차 선별 후 LLM으로 확정. 대상은 연 2건 수준 |
 | 보도자료 본문 확보 | 금융위: 상세 페이지 HTML / 금감원 보도자료: API `contentsKor` / 금감원 소비자경보: 상세 HTML / 정책브리핑·거래소: 첨부 PDF에서 추출 |
 | 재처리 기준 | 출처별 고유 키(공시 접수번호, 게시물 번호, `newsId`, `contentId`, `nttId`, `noti_no`)로 이미 처리한 문서는 건너뜀. 프롬프트·모델 버전을 함께 저장해 재분류 대상 식별 (제안) |
@@ -344,14 +345,14 @@ Nov 30, 2026 · @안현우
 | 오늘의 레슨 | 하루 1개 (날짜 기준 Asia/Seoul 자정). 진도상 다음 레슨을 `session_kind = 'today'`로 시작 |
 | 추가 학습 | 오늘의 레슨 완료 후 하루 최대 4회, 1회 = 다음 레슨 1개 (`session_kind = 'extra'`). 오늘의 레슨 미완료면 `409 TODAY_LESSON_REQUIRED`, 오늘 `extra` 4건이면 `409 EXTRA_LIMIT_REACHED`. 판단은 `user_lesson_progress`의 `learned_on`·`session_kind`로 서버에서 수행 |
 | 챕터 열림 | 챕터의 레슨을 모두 완료하면 다음 챕터 첫 레슨과 그 챕터의 도전 자료 세트·실데이터 유형 열림. 잠긴 챕터는 `403 LESSON_LOCKED` |
-| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz.md` |
+| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md` |
 | 레슨 구성 | `learn_lesson_words`의 단어 5개 카드(`glossary.explanation`, `glossary.card`). 시작 시 단어 5개를 `user_words`에 `status = 'untested'`로 추가하고 테스트 5문제를 정해 `user_lesson_progress.question_ids`에 고정 |
-| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(단어당 3개 이상) 중 1개를 무작위 선택 |
+| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택 |
 | 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음) |
 | 틀린 문항 재출제 (F-37) | 틀리면 그 문항을 `retry_question_id`에 저장하고 다음 날부터 같은 문항 그대로 출제(`last_wrong_on < 오늘` 조건), 맞힐 때까지 계속 출제. 관리자가 출제 중지한 문항(`reviewed = FALSE`, 6-10)이면 같은 단어의 다른 검수 완료 문항으로 대신 출제. 응답에 이전 출제 여부(`retry = true`)를 담아 화면에 "다시" 표시. 이번 레슨 단어 중 칸이 모자라 나오지 못한 단어는 `untested`로 남아 다음 테스트에 출제 |
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음 |
-| 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
+| 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
 | 보상 | 경험치(문제당 지급), 레벨, 주 5회 학습 목표, 배지(챕터 완료, 4주 연속 달성 등) → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
 | 수료 | 1~3장 레슨 모두 완료 시 `user_learning.completed_on` 기록 |
@@ -365,15 +366,20 @@ Nov 30, 2026 · @안현우
 | 문항 유형 (`qtype`) | 챕터 | 제시 자료 (`materials`) | 정답 산출 (`evidence`) | 자동 검사 |
 | --- | --- | --- | --- | --- |
 | `vol_pick` 변동폭 큰 종목 | 1 | 4개 종목 6개월 차트 | `raw_prices`로 계산한 120거래일 일 수익률 표준편차 최대 종목 | 1위와 2위 변동성 차이 0.5%p 이상 |
-| `mdd_range` 최대낙폭 구간 | 1 | 1개 종목 1년 차트 | `raw_prices`로 계산한 최대낙폭 고점·저점 일자 | 보기 구간끼리 겹치지 않음 |
-| `mcap_order` 시가총액 순서 | 1 | 4개 종목 주가·발행주식수 | 시가총액 순서 | 인접 순위 시가총액 차이 10% 이상 |
-| `jump_cause` 원인 공시 | 3 | 종목 차트(급변일 표시), 같은 시기 공시 제목 4개 | `mart_price_jumps.cause_rcept_no` | `usable = TRUE`, 오답 보기는 같은 종목 다른 시기 공시 또는 같은 시기 정기 공시 |
-| `risk_type` 공시 위험 유형 | 3 | 공시 제목 + 3줄 요약 | `mart_disclosure_labels.risk_type` (검수 완료분) | 분류 신뢰도 기준 이상, 요약에 유형명이 그대로 나오지 않음 |
+| `mdd_range` 최대낙폭 구간 | 1 | 1개 종목 1년 차트 | `raw_prices`로 계산한 최대낙폭 고점·저점 일자 | 보기 구간끼리 겹치지 않음, 최대낙폭과 2위 하락 구간 낙폭 차이 5%p 이상, 오답 하락 구간 3개 이상 |
+| `mcap_order` 시가총액 순서 | 1 | 4개 종목 주가·발행주식수(기준일 표시) | 시가총액 순서 | 인접 순위 시가총액 차이 10% 이상 (작은 쪽 기준) |
+| `jump_cause` 원인 공시 | 3 | 종목 차트(급변일 표시), 같은 시기 공시 제목 4개 | `mart_price_jumps.cause_rcept_no` | `usable = TRUE`, 오답 공시 3건 확보 |
+| `risk_type` 공시 위험 유형 | 3 | 공시 제목 + 3줄 요약 | `mart_disclosure_labels.risk_type` (`reviewed = TRUE`) | 요약에 유형명이 그대로 나오지 않음 |
 
 | 항목 | 명세 |
 | --- | --- |
 | 급변일 기준 (`price_jumps`) | 일 수익률 절댓값 ≥ 그 종목 120거래일 일 변동성 × 3. KOSPI 일 수익률 절댓값 2% 이상인 날, 분할·병합·권리락일, 거래정지 직후 첫 거래일 제외 |
 | 원인 공시 연결 | 급변일 당일 장 마감(15:30) 전 또는 전 거래일 장 마감 후 접수된 위험 유형 공시. 후보가 정확히 1건일 때만 `usable = TRUE` |
+| 종목 선정 (`vol_pick`) | 생성일 직전 거래일 KOSPI 시가총액 상위 200개 종목 중 업종(`corp_master`)이 서로 다른 4개를 무작위 선택. 관리종목·거래정지 종목, 120거래일 주가가 모자라는 종목 제외 |
+| 오답 구간 (`mdd_range`) | 하락 구간: 고점(그때까지의 최고 종가)부터 그 고점을 회복하기 전까지의 최저 종가(저점)까지. 1년 차트 안 하락 구간을 낙폭 순으로 정렬해 1위를 정답, 2\~4위를 오답 보기로 사용. 하락 구간은 정의상 서로 겹치지 않음 |
+| 기준일·차이 계산 (`mcap_order`) | 주가·발행주식수는 생성일 직전 거래일 `raw_prices`의 종가·`listed_shares`. 기준일을 제시 자료에 표시. 차이 = (큰 값 − 작은 값) / 작은 값 |
+| 오답 공시 (`jump_cause`) | 같은 종목의 급변일 전후 20거래일 안에 접수된 공시 중 위험 유형이 "해당 없음"인 공시 3건. 3건 미만이면 후보 폐기 |
+| 위험 유형 검수 (`risk_type`) | 사람이 검수를 마친 라벨(`mart_disclosure_labels.reviewed = TRUE`)만 정답 근거로 사용 |
 | 생성 주기·상태 | 매주 생성, `reviewed = FALSE`로 적재. 검수 화면(또는 스프레드시트 내보내기)에서 검수자가 승인하면 `reviewed = TRUE` |
 | 재현성 | 생성 규칙 버전(`rule_version`)과 정답 근거(`evidence`)를 문항과 함께 저장해 기준이 바뀌면 재생성 대상 식별 |
 | 품질 기록 | 유형별 자동 생성 건수, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록 |
@@ -498,14 +504,16 @@ Nov 30, 2026 · @안현우
 | mart | `mart_sector_leaders` | 결산 기준일, 시장, 거래소 업종명, 순위, 종목코드, 시가총액, 1·6개월 수익률 | (기준일, 시장, 업종, 순위) |
 | mart | `stock_sectors` | 기준일, 종목코드, 종목명, 시장, 거래소 업종명, 시가총액 (관심 종목의 업종 찾기용 대응표) | (기준일, 종목코드) |
 | mart | `mart_sector_trend` | 결산 기준일, 시장, 거래소 업종명, 업종 종목 수, 대장주 수익률·시장 수익률·초과 수익률(1·3·6개월), 표시 문구 | (기준일, 시장, 업종) |
-| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전 | 접수번호 |
+| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전, 검수 여부 | 접수번호 |
 | mart | `mart_price_jumps` | 종목코드, 급변일, 일 수익률, 120거래일 변동성, 원인 후보 공시, 후보 수, 문항 사용 가능 여부, 규칙 버전 | (종목코드, 급변일, 규칙 버전) |
-| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도. 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
-| 학습 콘텐츠 | `learn_challenge_sets` | 세트 ID, 챕터, 자료 문단, 출처 유형·링크, 검수 여부 | 세트 ID |
-| 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부 | 챕터 번호 |
+| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도, 최고 수준(하수 / 중수 / 고수, `docs/quiz/quiz.md`). 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 최고 수준은 CSV `최고 수준` 칼럼(하수 / 중수)으로 지정하고 고수는 도전 자료 세트 적재 시 지정(CSV 재적재로 고수가 낮아지지 않음). 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
+| 학습 콘텐츠 | `learn_challenge_sets` | 세트 키(원본 세트 파일 키, 재적재 시 세트 ID 유지), 챕터, 카드 제목, 자료 문단, 자료 형식(text / list), 출처 유형(disclosure / press)·원천 키·링크·제목, 발행처(공시 회사·발행 기관), 자료 기준일, 작성 주체, 자동 검사 결과, 검수 여부. 제작 기준은 `docs/quiz/quiz_prod_plan_high.md` | 세트 ID (세트 키 UNIQUE) |
+| 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부. `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 추출해 `load_raw.py chapters`로 적재 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
 | 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어·분류, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge / custom), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_term_examples` | 단어 문항 용례 후보: 용어·분류, 출처 종류(news / disclosure / press)·출처 키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키, 탈락 사유. 문항은 유효기간 없이 유지 | 후보 번호 ((용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE) |
+| 학습 콘텐츠 | `learn_example_scans` | 용례 증분 추출 기록: 용어·분류, 출처 종류, 검색한 마지막 날짜 | (용어, 분류, 출처 종류) |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
 | 학습 콘텐츠 | `store_items` | 아이템 ID, 슬롯, 이름, 설명, 가격, 정렬 순서, 판매 여부 | 아이템 ID |
 | 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일, 상태(active / suspended), 새 비밀번호 설정 필요 여부, 임시 비밀번호 유효 시각 | `user_id` (닉네임 UNIQUE) |
@@ -547,7 +555,7 @@ Nov 30, 2026 · @안현우
 | --- | --- |
 | 일별 주가 | 금융위 API 최근 5년: 약 2,900종목 × 연 250거래일 × 5년 ≈ 360만 행. FinanceDataReader 2015년 이후 과거 수정주가는 별도 (추정) |
 | RAG 공용 문서 | 검수 완료 레슨·용어 사전, 최근 2\~3년 위험 유형 공시, 최근 5년 보도자료 |
-| 학습 콘텐츠 | 레슨 약 25개, 단어 약 125개(레슨당 5개), 단어 문항 약 375문항(단어당 3개 이상, `docs/quiz.md`), 도전 자료 세트 챕터별 확보, 도전 실데이터 문항 1장·3장 각각 검수 완료 30문항 이상 |
+| 학습 콘텐츠 | 레슨 약 25개, 단어 약 125개(레슨당 5개), 단어 문항 약 375문항 이상(하수 단어당 3개 이상 + 중수 해당 단어당 3개 이상, `docs/quiz/quiz.md`), 도전 자료 세트 챕터별 확보, 도전 실데이터 문항 1장·3장 각각 검수 완료 30문항 이상 |
 | 뉴스 | 빅카인즈 `코스피` 기사 3년치 199,380건 (1회 적재) |
 
 ### 7-4. 데이터 품질 규칙
@@ -669,6 +677,7 @@ Nov 30, 2026 · @안현우
 
 - 실시간 LLM 호출은 `/api/chat` 하나로 한정 (심화 커뮤니티 구현 시 글·댓글 작성·수정 요청의 1건 단위 판별 추가). LLM 실패 시 챗봇 영역만 `503 LLM_UNAVAILABLE`로 안내하고 학습 화면에는 영향을 주지 않음. 커뮤니티 판별 실패는 오류로 응답하지 않고 금칙어 1차 판단 후 `pending`으로 처리 (6-8)
 - 레슨 열림, 추가 학습 남은 횟수, 테스트 5문제 구성, 체험 1회 여부, 도전 유형 열림, 수료 여부는 서버에서 판단하고 클라이언트 값은 신뢰하지 않음. 정답·해설은 응답 제출 후에만 응답
+- 문항 작성자(`generator`), 생성 규칙 버전, 자동 검사 결과, 검수 기록은 내부 관리 정보로 사용자 API 응답에 포함하지 않음. 관리자 웹에서만 조회 (`docs/quiz/quiz.md` '문항 작성자 기록')
 - `user_id`는 요청 본문·쿼리로 받지 않고 서버 세션에서만 읽음. 다른 사용자의 학습 기록·관심 종목 접근 차단
 - 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite` 쿠키 + CSRF 토큰)
 

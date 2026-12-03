@@ -4,15 +4,16 @@
   - 관리자 웹 컨테이너에는 admin/ 폴더만 들어가므로 pipeline 코드를 불러오지 않고 규칙을 여기에 둠
 - 기본 키는 (용어, 분류). 같은 용어도 분류(챕터)가 다르면 별도 행
 - CSV 내보내기는 shared/glossary_terms.csv와 같은 열 순서. 관리자 웹에서 고친 내용을 원본 CSV에 반영할 때 사용
+  - 최고 수준(max_level)은 관리자 웹에서 고치지 않고 내보내기에만 포함 (문항 제작 단계에서 CSV로 지정)
   - load_raw.py glossary를 다시 실행하면 CSV 내용으로 덮어쓰므로, 웹에서 고친 용어는 CSV에도 반영해야 유지됨
 '''
 import csv
 import io
 
-CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz.md 출제 분류
+CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz/quiz.md 출제 분류
 CHAPTER_OF = {'주식·시장': '1장 주식', '금융·경제': '2장 금융', '기업·공시': '3장 공시'}
 LIMITS = {'category': 20, 'subcategory': 30, 'english': 120}
-CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도']
+CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도', '최고 수준']
 
 
 def _clean(value):
@@ -60,5 +61,5 @@ def to_csv(rows):
     for r in sorted(rows, key=lambda r: (order.get(r['category'], 9), r.get('subcategory') or '', r['term'])):
         writer.writerow([CHAPTER_OF.get(r['category'], ''), r['category'], r.get('subcategory') or '', r['term'],
                          r.get('english') or '', r['explanation'], r.get('source_hint') or '',
-                         '' if r.get('frequency') is None else r['frequency']])
+                         '' if r.get('frequency') is None else r['frequency'], r.get('max_level') or ''])
     return buffer.getvalue()

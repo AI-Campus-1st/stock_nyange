@@ -3,7 +3,7 @@
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (KRX 시세, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
     공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재)
-  - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재)
+  - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 상장폐지사유 감사의견, 한국거래소 보도자료)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
@@ -37,6 +37,7 @@ import dart_disclosures_collect  # noqa: E402
 import dart_full_collect  # noqa: E402
 import disclosure_body  # noqa: E402
 import ecos_rates  # noqa: E402
+import extract_term_examples  # noqa: E402
 import fsc_corp_info  # noqa: E402
 import fss_press  # noqa: E402
 import kind_managed_disclosures  # noqa: E402
@@ -67,6 +68,7 @@ STEPS = {
         ('load_corp_info', partial(load_raw.run, ['corp_info'])),
         ('collect_financials', partial(dart_full_collect.run, wait_on_limit=False)),
         ('load_financials', partial(load_raw.run, ['financials', 'audit'])),
+        ('scan_term_examples', extract_term_examples.run),  # 단어 문항 용례 후보 증분 추출 (매일 적재한 공시·보도자료 반영)
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),

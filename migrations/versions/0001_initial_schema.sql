@@ -312,7 +312,7 @@ CREATE TABLE mart_price_jumps (
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
-    category        VARCHAR(20)  NOT NULL,            -- docs/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
+    category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
     subcategory     VARCHAR(30),                      -- 하위 분류 (예: 매매·거래제도, 금리·통화정책, 자본 변동)
     english         VARCHAR(120),                     -- 영문·약어 (예: PER, Convertible Bond, CB)
     explanation     TEXT         NOT NULL,            -- 쉬운 풀이
@@ -355,7 +355,7 @@ CREATE TABLE learn_lesson_words (
     FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 
--- 도전 자료 세트 (F-44, docs/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
+-- 도전 자료 세트 (F-44, docs/quiz/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
 CREATE TABLE learn_challenge_sets (
     set_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
@@ -368,7 +368,7 @@ CREATE TABLE learn_challenge_sets (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz.md
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
 -- - 단어 문항: 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개). 단어를 먼저 고른 뒤 연결된 문항 1개를 무작위 출제
 -- - 틀린 단어 문항은 같은 문항 그대로 다시 출제 (user_words.retry_question_id)
 -- - 도전 문항: 자료 세트 문항(set_id) 또는 파이프라인 자동 생성 실데이터 문항, 챕터 완료 후 열림
