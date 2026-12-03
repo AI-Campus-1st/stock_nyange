@@ -176,6 +176,7 @@ class FssAlert(ListSite):
 class KoreaKr(ListSite):
     '''정책브리핑 보도자료. 상세 본문은 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출'''
     source, publisher = 'korea_kr', ''   # 발행 기관은 게시물마다 부처명
+    needs_attachments = True              # 본문이 없어 첨부가 없으면 다시 수집
     base = 'https://www.korea.kr'
     ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회 (data_spec 4-2)
 
@@ -227,7 +228,9 @@ class Krx:
 
     - 첨부 내려받기 (2026-12-03 브라우저 개발자 도구로 확인)
       1. GET GenerateOTP.jspx?name=fileDown&filetype=att&url=OPN/05/05000000/opn05000000t1_03&seq=<noti_no>&file_seq=<n>
-      2. POST https://file.krx.co.kr/download.jspx (폼 데이터 code=<1의 응답>)
+         (+ 브라우저가 함께 보내는 sch_tp, sch_word, fromdate, todate, pagePath, curPage, pageSize)
+      2. POST https://file.krx.co.kr/download.jspx (폼 데이터 code=<1의 응답>, tabCode, tabNumber, 출처 머리글 Referer)
+      - 브라우저 요청과 같게 맞춤 (code만 보내면 파일 대신 이름 없는 응답이 옴, 2026-12-03 PC 시험)
       - 파일 이름은 응답 머리글 Content-Disposition (URL 인코딩). file_seq 1은 HWP, 2는 PDF
       - 상세 응답(block1)의 첨부 목록도 file_seq 1, 2, ... 순번이라, 상세를 따로 받지 않고 file_seq를 1부터 올리며
         파일이 없을 때까지 요청 (최대 max_files개)
@@ -241,10 +244,20 @@ class Krx:
     page_size = 50
     max_files = 5
     view_url = base + '/contents/OPN/05/05000000/OPN05000000.jsp'
+    page_path = '/contents/OPN/05/05000000/OPN05000000T1.jsp'
+    tab_code = 'fe3647848b826aa1ddee224c4b5526f4'   # 보도자료 "한국거래소" 탭 (페이지 주소의 # 뒤 값)
+    needs_attachments = True                         # 본문이 "첨부 참조"라 첨부가 없으면 다시 수집
+
+    def __init__(self):
+        self.range = (date.today() - timedelta(days=5 * 365), date.today())
+        self.visited = False
 
     @staticmethod
-    def file_otp_params(key: str, file_seq: int) -> dict:
-        return {'name': 'fileDown', 'filetype': 'att', 'url': Krx.file_bld, 'seq': key, 'file_seq': file_seq}
+    def file_otp_params(key: str, file_seq: int, start: date, end: date) -> dict:
+        '''브라우저 요청과 같은 항목·순서'''
+        return {'name': 'fileDown', 'filetype': 'att', 'url': Krx.file_bld, 'sch_tp': 'title', 'sch_word': '',
+                'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}', 'pagePath': Krx.page_path,
+                'curPage': 1, 'pageSize': 6, 'seq': key, 'file_seq': file_seq}
 
     @staticmethod
     def filename_from(content_disposition: str | None) -> str | None:
@@ -260,16 +273,27 @@ class Krx:
     def fetch_files(self, client, key: str, published_at: date) -> list[dict]:
         '''첨부를 file_seq 순서대로 내려받아 process_attachments가 쓰는 경로에 저장하고 [{name, url}] 반환'''
         files = []
+        if not self.visited:  # 화면을 한 번 열어 쿠키를 받아 둠 (브라우저와 같은 상태)
+            client.request('GET', self.view_url)
+            self.visited = True
         for file_seq in range(1, self.max_files + 1):
-            code = self.otp_with(client, self.file_otp_params(key, file_seq))
+            code = self.otp_with(client, self.file_otp_params(key, file_seq, *self.range))
             try:
                 # 없는 순번은 오류로 응답할 수 있어 재시도하지 않음 (게시물마다 마지막 순번에서 한 번씩 발생)
-                response = client.request('POST', self.download_url, stream=True, data={'code': code}, retries=1)
-            except requests.RequestException:
+                response = client.request('POST', self.download_url, stream=True, retries=1,
+                                          data={'code': code, 'tabCode': self.tab_code, 'tabNumber': '0'},
+                                          headers={'Referer': self.view_url, 'Origin': self.base})
+            except requests.RequestException as exc:
+                if file_seq == 1:
+                    log(f'krx {key}: 첫 첨부 요청 실패 ({exc})')
                 break
             with response:
                 name = self.filename_from(response.headers.get('Content-Disposition'))
                 if not name:
+                    if file_seq == 1:  # 첫 파일부터 없으면 요청 형식 문제일 수 있어 응답 정보를 남김
+                        head = next(response.iter_content(200), b'')[:200].decode('utf-8', 'replace')
+                        log(f'krx {key}: 첫 첨부에 파일 이름 없음 (상태 {response.status_code}, '
+                            f'형식 {response.headers.get("Content-Type")}, 본문 앞부분 {head!r})')
                     break  # 파일이 없으면 이름 없이 응답
                 path = attachment_path(self, key, published_at, file_seq, name)
                 if not path.exists() and save_stream(response, path) < 0:
@@ -303,6 +327,7 @@ class Krx:
         return out
 
     def posts(self, client, start: date, end: date):
+        self.range = (start, end)
         page = 1
         while True:
             payload = self.fetch(client, self.list_bld, 'list', {
@@ -357,14 +382,15 @@ class Client:
         return self.request('GET', url, stream=stream)
 
     def request(self, method: str, url: str, stream: bool = False, params: dict | None = None,
-                data: dict | None = None, retries: int = RETRIES) -> requests.Response:
+                data: dict | None = None, retries: int = RETRIES, headers: dict | None = None) -> requests.Response:
         for attempt in range(1, retries + 1):
             wait = REQUEST_INTERVAL - (time.monotonic() - self.last)
             if wait > 0:
                 time.sleep(wait)
             self.last = time.monotonic()
             try:
-                response = self.session.request(method, url, timeout=TIMEOUT, stream=stream, params=params, data=data)
+                response = self.session.request(method, url, timeout=TIMEOUT, stream=stream, params=params, data=data,
+                                                headers=headers)
                 response.raise_for_status()
                 return response
             except requests.RequestException as exc:
@@ -436,13 +462,18 @@ def process_attachments(client: Client, site, key: str, published_at: date, file
 # DB
 # ---------------------------------------------------------------------------
 
-def saved_keys(conn, source: str) -> set[str]:
-    '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)'''
+def saved_keys(conn, source: str, needs_attachments: bool = False) -> set[str]:
+    '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)
+
+    - needs_attachments: 본문을 첨부에서만 얻는 출처(정책브리핑, 한국거래소)는 첨부가 하나도 없는 게시물도 다시 시도
+    '''
     rows = conn.execute(
         '''SELECT source_key FROM raw_press_releases
            WHERE source = %s AND NOT EXISTS (
                SELECT 1 FROM jsonb_array_elements(COALESCE(attachments, '[]'::jsonb)) a
-               WHERE a->>'text_status' = 'failed')''', (source,)).fetchall()
+               WHERE a->>'text_status' = 'failed')
+             AND (NOT %s OR jsonb_array_length(COALESCE(attachments, '[]'::jsonb)) > 0)''',
+        (source, needs_attachments)).fetchall()
     return {r[0] for r in rows}
 
 
@@ -475,7 +506,7 @@ def save(conn, site, key: str, url: str, detail: Detail, attachments: list[dict]
 # ---------------------------------------------------------------------------
 
 def collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None) -> None:
-    done = set() if refresh else saved_keys(conn, site.source)
+    done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False))
     saved = skipped = failed = 0
     for key, url, get_detail in site.posts(client, start, end):
         if max_posts is not None and saved >= max_posts:
