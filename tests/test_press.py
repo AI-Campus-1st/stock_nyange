@@ -78,9 +78,11 @@ def test_fss_alert_list_and_detail():
 
 def test_krx_records_and_alert_keywords():
     payload = {'output': [{'noti_no': '9001', 'title': '코스닥 &amp; 상장', 'creat_ddtm': '2026-11-25 10:00:00', 'contn': '첨부 참조'},
-                          {'noti_no': '9002', 'title': '날짜 없음', 'creat_ddtm': ''}]}
+                          {'noti_no': '9002', 'title': '날짜 없음', 'creat_ddtm': ''},
+                          {'noti_no': '9003', 'title': '슬래시 날짜', 'creat_ddtm': '2026/12/02'}]}  # 2026-12-03 실제 응답 형식
     records = Krx.parse_records(payload)
-    assert [(k, d.title, d.published_at, d.body) for k, d in records] == [('9001', '코스닥 & 상장', date(2026, 11, 25), '첨부 참조')]
+    assert [(k, d.title, d.published_at, d.body) for k, d in records] == [('9001', '코스닥 & 상장', date(2026, 11, 25), '첨부 참조'),
+                                                                         ('9003', '슬래시 날짜', date(2026, 12, 2), '')]
     assert is_investment_alert('(소비자경보) 단일종목 레버리지 ETF 투자 유의') and not is_investment_alert('보이스피싱 주의')
 
 

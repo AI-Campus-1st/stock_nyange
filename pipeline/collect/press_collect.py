@@ -46,6 +46,7 @@ RETRIES = 3
 TIMEOUT = 60
 MAX_FILE_BYTES = 50 * 1024 * 1024
 USER_AGENT = 'Mozilla/5.0 (compatible; StockNyangE-edu-collector/1.0)'
+DATE_PATTERN = r'(\d{4})[-./]?(\d{2})[-./]?(\d{2})'  # 구분자 없음, -, ., / (한국거래소 creat_ddtm은 2026/12/02)
 # 소비자경보 중 주식·투자상품 관련 후보를 세는 제목 단어 (최종 선별은 분류 단계의 LLM)
 ALERT_KEYWORDS = ('레버리지', '인버스', 'ETF', 'ETN', '신탁', '공모주', '청약', '금현물', '금 투자', '주식', '증권', '상장')
 
@@ -79,8 +80,8 @@ def _between(html_text: str, start: str, end: str) -> str:
 
 
 def _date(text: str) -> date:
-    '''2026-12-02, 2026.12.02, 20261202 형식의 날짜'''
-    m = re.search(r'(\d{4})[-.]?(\d{2})[-.]?(\d{2})', text)
+    '''2026-12-02, 2026.12.02, 2026/12/02(한국거래소), 20261202 형식의 날짜'''
+    m = re.search(DATE_PATTERN, text)
     return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
@@ -294,7 +295,7 @@ class Krx:
         for r in _find_records(payload, 'noti_no'):
             key = str(r.get('noti_no') or '').strip()
             when = str(r.get('creat_ddtm') or r.get('noti_dd') or '')
-            if not key or not re.search(r'\d{4}[-.]?\d{2}[-.]?\d{2}', when):
+            if not key or not re.search(DATE_PATTERN, when):
                 continue
             body = html_to_text(str(r.get('contn') or ''))
             out.append((key, Detail(title=html_to_text(str(r.get('title') or '')), published_at=_date(when),
@@ -310,7 +311,10 @@ class Krx:
             records = self.parse_records(payload)
             if not records:
                 if page == 1:
-                    log(f'krx: 0건 (응답 앞부분: {json.dumps(payload, ensure_ascii=False)[:150]})')
+                    raw = _find_records(payload, 'noti_no')
+                    dates = [str(r.get('creat_ddtm') or r.get('noti_dd')) for r in raw[:3]]
+                    log(f'krx: 0건 (응답 게시물 {len(raw)}건, 날짜 값 예시 {dates}, '
+                        f'응답 앞부분: {json.dumps(payload, ensure_ascii=False)[:150]})')
                 return
             for key, detail in records:
                 yield key, f'{self.view_url}#{key}', (lambda k=key, d=detail: self.with_files(client, k, d))
