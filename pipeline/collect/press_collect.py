@@ -606,6 +606,40 @@ def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, 
     log(f'{site.source}: 완료 (저장 {saved}, 건너뜀 {skipped}, 실패 {failed})')
 
 
+DAILY_SOURCES = ('fsc', 'korea_kr', 'fss_alert')  # 클라우드에서 실행 가능한 출처 (krx는 국내 IP 필요라 local 일정)
+LOOKBACK_DAYS = 7  # 늦게 올라오거나 첨부가 뒤늦게 붙는 게시물을 다시 확인하는 기간
+
+
+def incremental_start(conn, source: str, today: date) -> date:
+    '''출처별 마지막 저장 게시일에서 LOOKBACK_DAYS만큼 앞선 날. 저장한 게시물이 없으면 오늘 기준 LOOKBACK_DAYS 전'''
+    last = conn.execute('SELECT max(published_at) FROM raw_press_releases WHERE source = %s', (source,)).fetchone()[0]
+    return (last or today) - timedelta(days=LOOKBACK_DAYS)
+
+
+def run(sources=DAILY_SOURCES, end: date | None = None) -> None:
+    '''증분 수집 (`run_all.py`의 daily·local 단계)
+
+    - 출처별로 마지막 저장 게시일 직전부터 오늘까지 조회하고, 이미 저장한 게시물은 건너뜀
+    - 한 출처가 실패해도 나머지 출처를 계속 수집한 뒤, 실패한 출처가 있으면 예외를 냄
+    - 5년치 첫 수집은 명령줄 실행(`--start`)으로 따로 진행
+    '''
+    end = end or date.today()
+    client = Client()
+    failed = []
+    with connect() as conn:
+        for source in sources:
+            start = incremental_start(conn, source, end)
+            log(f'{source}: 증분 수집 {start}~{end}')
+            try:
+                collect(conn, client, SITES[source], start, end, refresh=False, max_posts=None)
+            except Exception as exc:  # noqa: BLE001 - 출처 하나의 사이트 변경·차단이 다른 출처 수집을 막지 않게
+                conn.rollback()
+                failed.append(source)
+                log(f'{source}: 증분 수집 실패 ({type(exc).__name__}: {exc})')
+    if failed:
+        raise RuntimeError(f'보도자료 증분 수집 실패: {", ".join(failed)}')
+
+
 def main():
     parser = argparse.ArgumentParser(description='보도자료 크롤링 (금융위원회, 정책브리핑, 금감원 소비자경보, 한국거래소)')
     parser.add_argument('sources', nargs='+', choices=sorted(SITES))

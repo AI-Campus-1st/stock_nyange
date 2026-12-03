@@ -147,11 +147,12 @@ CREATE TABLE raw_delisting (
 );
 
 -- 일별 종목 시세
--- - 금융위 주식시세정보(source='fsc', 수정주가 아님)와 FinanceDataReader 수정주가(source='fdr')를 출처별로 보관
+-- - 금융위 주식시세정보(source='fsc', 2026-12-01까지), KRX Open API 일별매매정보(source='krx', 일 갱신),
+--   FinanceDataReader 수정주가(source='fdr')를 출처별로 보관. fsc·krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
 CREATE TABLE raw_prices (
     stock_code      VARCHAR(12)  NOT NULL,
     trade_date      DATE         NOT NULL,
-    source          TEXT         NOT NULL,            -- fsc / fdr
+    source          TEXT         NOT NULL,            -- fsc / krx / fdr
     open            NUMERIC(14, 2),
     high            NUMERIC(14, 2),
     low             NUMERIC(14, 2),
@@ -821,3 +822,21 @@ CREATE TABLE question_reports (
     UNIQUE (question_id, user_id)
 );
 CREATE INDEX idx_question_reports_status ON question_reports (status, created_at DESC);
+
+-- =========================================================
+-- 8. 파이프라인 운영 (Issue #147, 마이그레이션 0003)
+-- =========================================================
+
+-- 파이프라인 단계별 실행 기록: pipeline/run_all.py가 단계마다 1행 기록
+-- - 단계별 마지막 성공 시각으로 데이터 갱신 지연 표시 (관리자 웹·서비스 화면 기준 시각)
+-- - running으로 남은 행은 실행 중이거나 비정상 종료된 단계
+CREATE TABLE pipeline_runs (
+    run_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'local')),
+    step            VARCHAR(40)  NOT NULL,            -- run_all.py STEPS 이름 (예: collect_prices)
+    status          VARCHAR(10)  NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'failed')),
+    started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    finished_at     TIMESTAMPTZ,
+    error           TEXT                              -- 실패 시 오류 요약 (앞 500자)
+);
+CREATE INDEX idx_pipeline_runs_step ON pipeline_runs (step, status, started_at DESC);

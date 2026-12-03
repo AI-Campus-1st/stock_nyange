@@ -1,0 +1,13 @@
+# 스톡냥이 데이터 자동 갱신 cron 예시 (EC2, `crontab -e`에 붙여 넣음)
+# - 서버 시계는 UTC 기준. 한국 시간(KST) = UTC + 9시간
+#   - daily: 매일 08:30 KST (= 전날 23:30 UTC). 한국거래소는 전 거래일 시세를 08시 전후에 공개
+#   - weekly: 매주 일요일 03:00 KST (= 토요일 18:00 UTC)
+# - 같은 schedule이 아직 실행 중이면 run_all.py가 잠금을 확인하고 바로 종료 (종료 코드 2)
+# - 실행별 출력은 data/logs/cron_<schedule>_<날짜>.log, 30일 지난 로그는 매일 삭제
+# - 단계별 성공·실패는 DB pipeline_runs와 data/logs/run_all.log에도 기록
+# - APP_DIR은 서버의 저장소 경로로 바꿔 사용. crontab에서 %는 \% 로 씀
+APP_DIR=/home/ubuntu/finance_final_prj
+
+30 23 * * * cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule daily >> data/logs/cron_daily_$(date +\%Y\%m\%d).log 2>&1
+0 18 * * 6 cd $APP_DIR && docker compose --profile batch run --rm pipeline python pipeline/run_all.py --schedule weekly >> data/logs/cron_weekly_$(date +\%Y\%m\%d).log 2>&1
+0 0 * * * find $APP_DIR/data/logs -name 'cron_*.log' -mtime +30 -delete

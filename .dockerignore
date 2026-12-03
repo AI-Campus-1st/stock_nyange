@@ -1,0 +1,11 @@
+# 저장소 루트를 빌드 컨텍스트로 쓰는 이미지(pipeline)에 키·수집 데이터·개발 파일이 들어가지 않도록 제외
+.env
+.env.*
+!.env.example
+.git
+.venv
+data
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+frontend/dist
