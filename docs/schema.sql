@@ -285,7 +285,10 @@ CREATE TABLE mart_disclosure_labels (
     summary         TEXT,                             -- 3줄 쉬운 말 요약
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
-    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    reviewed        BOOLEAN      NOT NULL DEFAULT FALSE, -- 사람 검수 완료 여부. TRUE인 라벨만 3장 risk_type 문항 정답 근거
+    reviewed_by     VARCHAR(30),
+    reviewed_at     TIMESTAMPTZ
 );
 
 -- 주가 급변일과 원인 후보 공시 (F-36, 3장 "원인 공시 고르기" 문항)
