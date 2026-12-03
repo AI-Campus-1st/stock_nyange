@@ -162,7 +162,12 @@ def pdf_text(content):
 
 
 PHONE = re.compile(r'\(?0\d{1,2}\)?[-.\s]?\d{3,4}[-.\s]\d{4}')
+PAREN_PHONE = re.compile(r'\(\s*0\d{1,2}[-.\s]?\d{3,4}[-.\s]\d{4}\s*\)')  # `(02-3145-5392)` 괄호까지 삭제
 CONTACT_LINE = re.compile(r'^\s*(책\s*임\s*자|담\s*당\s*자)\b')
+# 본문의 `<FSS 스피치>` 같은 꺾쇠 표현은 남기도록 HTML 태그 이름만 대상으로 함
+TAG_NAMES = r'(?:br|p|div|dd|dt|dl|li|ul|ol|tr|td|th|table|tbody|thead|h[1-6]|span|strong|b|i|u|em|a|font|img|hr)'
+LINE_TAG = re.compile(rf'<\s*(?:br|hr)\b[^>]*>|<\s*/\s*(?:p|div|dd|dt|li|tr|h[1-6])\s*>', re.I)
+HTML_TAG = re.compile(rf'<\s*/?\s*{TAG_NAMES}\b[^>]*>', re.I)
 
 
 def clean_summary(text):
@@ -170,12 +175,16 @@ def clean_summary(text):
 
     - 서버가 `\\n`, `\\u203B`의 역슬래시를 빼고 보내므로 `nn`, `u203B` 형태로 옴 → 줄바꿈·문자로 복원
     - `&rsquo;`, `&#39;` 같은 HTML 엔티티 변환, 여러 개 겹친 작은따옴표는 하나로
+    - 엔티티를 바꾸면 `&lt;p&gt;`가 `<p>` 태그로 드러남 → 줄 끝 태그(`<br>`, `</p>` 등)는 줄바꿈, 나머지 태그는 삭제
+    - 담당 부서 전화번호 제거 (PDF 본문과 같은 규칙)
     '''
     text = text or ''
     text = re.sub(r'(?<=n)u([0-9A-Fa-f]{4})', lambda m: chr(int(m.group(1), 16)), text)
     text = re.sub(r'(?<![A-Za-z])(?:nn)+(?![a-z])', '\n', text)
     text = html.unescape(html.unescape(text))
+    text = HTML_TAG.sub('', LINE_TAG.sub('\n', text))
     text = re.sub(r"'{2,}", "'", text)
+    text = PHONE.sub('', PAREN_PHONE.sub('', text))
     return '\n'.join(line.strip() for line in text.splitlines() if line.strip())
 
 

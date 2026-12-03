@@ -36,6 +36,13 @@ def test_clean_summary_restores_broken_escapes():
     ]
 
 
+def test_clean_summary_strips_html_tags_and_phones():
+    raw = ('&lt;dd&gt;&lt;br/&gt;&lt;div id=&quot;dbdata&quot;&gt;&lt;p&gt;&lt;span style=&quot;FONT-SIZE: 11pt&quot;&gt;'
+           '입찰공고&lt;/span&gt; 안내&lt;/p&gt;&lt;p&gt;&nbsp;&lt;/p&gt;&lt;p&gt;문의 정보화기획팀(02-3145-5392)&lt;/p&gt;'
+           '&lt;br/&gt;&lt;FSS 스피치&gt; 개최&lt;/div&gt;&lt;/dd&gt;')
+    assert fss.clean_summary(raw).split('\n') == ['입찰공고 안내', '문의 정보화기획팀', '<FSS 스피치> 개최']
+
+
 def test_clean_pdf_text_removes_contacts():
     text = '보 도 자 료\n책임자 팀  장 김은성 (02-3145-8030)\n담당자 선임조사역 최영식 (02-3145-8032)\n\n문의 02-3145-8000 으로\n본문'
     assert fss.clean_pdf_text(text) == '보 도 자 료\n문의  으로\n본문'
