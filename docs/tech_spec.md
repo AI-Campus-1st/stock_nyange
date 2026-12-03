@@ -32,7 +32,7 @@ Nov 30, 2026 · @안현우
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
-| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 충전 화면만 구현(PWA 앱 틀·프로필 탭 진입 버튼은 미구현). 마스코트 전신 그림은 `frontend/public/mascot/` |
+| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 활동일 기록·탈퇴 설문·버그 제보·문항 신고 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
@@ -65,7 +65,7 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- |
 | F-01 | 체험 모드 (1장 첫 레슨, 세션 보관) | 필수 | backend, frontend |
 | F-02 | 관심 종목 등록 (검색, 수량·금액 미수집) | 필수 | backend, frontend |
-| F-03 | 로그인·저장·불러오기, 데이터 일괄 삭제 | 필수 | backend, frontend |
+| F-03 | 로그인·저장·불러오기, 회원탈퇴(데이터 일괄 삭제) | 필수 | backend, frontend |
 | F-34 | 오늘의 레슨과 추가 학습 (하루 1개 + 추가 최대 4회, 레슨 완료 시 다음 챕터) | 필수 | backend, frontend, shared |
 | F-37 | 틀린 문항 재출제 (같은 문항 그대로, 맞힐 때까지 다음 날 테스트에 출제) | 필수 | backend |
 | F-43 | 단어장 (배운 단어 전체, 상태·필터·검색) | 필수 | backend, frontend |
@@ -151,8 +151,8 @@ Nov 30, 2026 · @안현우
 | ORM·DB 드라이버 | SQLAlchemy + psycopg | 2.1.9, 3.3.9 | 스토어·코인 테이블 접근, 트랜잭션과 행 잠금(SELECT ... FOR UPDATE). 테스트는 SQLite | 확정 (구현) |
 | 결제 | 결제 공급자 인터페이스(`backend/app/payments.py`) + 개발용 모의 결제 | - | 코인 충전 승인(F-52). 실제 결제 대행사는 미정 | 제안 |
 | 세션 저장소 | PostgreSQL `sessions` 테이블 | - | 체험 레슨 기록, 챗봇 대화 맥락, 로그인 상태 | 확정 (팀 결정) |
-| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7 (`frontend/package.json`) | 하단 탭 4개(학습·단어장·도전·프로필, 심화 커뮤니티 구현 시 5개), 레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
-| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa` 제안) | 착수 시 고정 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 | 확정 (팀 결정, 라이브러리는 제안) |
+| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7, react-router-dom 6.30.6 (`frontend/package.json`) | 하단 탭 4개(학습·단어장·도전·프로필, 심화 커뮤니티 구현 시 5개), 레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
+| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa`, generateSW·autoUpdate) | vite-plugin-pwa 0.21.1 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 (`/api`는 서비스 워커 대상 제외) | 확정 (팀 결정) |
 | 차트 | Apache ECharts | 착수 시 고정 | 단어 카드·문항 차트, 업종 대장주 수익률 비교, 모의 계좌 수익률, 학습 달력 | 확정 (팀 결정) |
 | 스타일 | Tailwind CSS | 착수 시 고정 | 화면 레이아웃, 상태·구간 색상 | 확정 (팀 결정) |
 | 웹 서버 | nginx | 착수 시 고정 | React 빌드 결과 제공, `/api` 요청을 backend로 전달 | 확정 (팀 결정) |
@@ -318,9 +318,9 @@ Nov 30, 2026 · @안현우
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
 | 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → `corp_master`로 매핑, 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용 |
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터 |
-| 탈퇴 사유 설문 | 데이터 삭제 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 삭제 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
+| 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
-| 데이터 삭제 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행) 자체의 삭제 포함 여부는 미정 |
+| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
 
 ### 6-5. 업종 대장주 비교 (F-33)
 
@@ -647,7 +647,7 @@ Nov 30, 2026 · @안현우
 | POST | `/api/auth/login` | 로그인 | - | F-03 |
 | POST | `/api/auth/logout` | 로그아웃 | 세션 | F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
-| DELETE | `/api/me` | 내 데이터 전체 삭제. 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
+| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
@@ -791,12 +791,13 @@ docker compose up -d        # 현재는 db만 실행
 python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 ```
 
-backend·frontend 로컬 실행 (냥이 꾸미기 기능 시험)
+backend·frontend 로컬 실행 (앱 틀·냥이 꾸미기 기능 시험)
 
 ```bash
 cd backend && pip install -r requirements.txt
 DATABASE_URL=sqlite:///./dev.db CREATE_TABLES=true uvicorn app.main:app --reload --port 8000
 cd frontend && npm install && npm run dev   # http://localhost:5173, /api는 8000으로 전달
+cd frontend && npm run build && npm run preview   # 서비스 워커·설치·오프라인 확인 (개발 서버에서는 서비스 워커 미생성)
 cd backend && pytest                        # 스토어·코인 테스트
 ```
 
@@ -866,7 +867,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-20 | 예외 | 근거 없는 질문 | 사실 질문은 거절, 개념 질문은 [일반 설명] 표시와 함께 일반 설명 | F-16 | 단위 (`backend/tests/test_chat.py`) + 평가셋 |
 | T-21 | 예외 | 매매 권유 질문 | 권유 거절, 관련 레슨·근거만 안내. LLM이 놓쳐도 정규식 규칙으로 거절 | F-18 | 단위 + 평가셋 |
 | T-22 | 정상 | 배운 개념 질문 | \[학습 자료\] 출처로 답변 | F-13, F-14 | 평가셋 |
-| T-23 | 정상 | 내 데이터 전체 삭제 | 학습 기록·단어장·관심 종목·보상 행 삭제, 이후 조회 0건, 로그아웃 후 체험 모드 | F-03 | 통합 |
+| T-23 | 정상 | 회원탈퇴 | 계정·학습 기록·단어장·관심 종목·보상 행 삭제, 이후 조회 0건, 로그아웃 후 체험 모드 | F-03 | 통합 |
 | T-24 | 정상 | 체험 레슨 후 로그인 → 저장 | 세션 기록 DB 이관 | F-01, F-03 | 통합 |
 | T-25 | 정상 | 챗봇 열기 → 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 수동 (E2E) |
 | T-26 | 예외 | 오프라인 상태에서 앱 실행 | 서비스 워커 캐시로 앱 틀 표시, 연결 안내, API 응답 캐시 없음 | F-45, F-22 | 수동 (E2E) |
@@ -889,7 +890,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-43 | 예외 | 관리자 로그인 5회 실패 | 15분 잠금, 실패 기록이 감사 기록에 남음 | F-53 | 통합 |
 | T-44 | 정상 | 가상 활동일·레슨·단어·주문 데이터로 통계 계산 | DAU·WAU·MAU 값, 이탈 판정(가입 14일 이상·14일 넘게 미접속), 이탈 직전 행동·멈춘 지점, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 단위 (`tests/test_admin_analytics.py`) |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 웹 확인 | `bug_reports` 저장(new), 관리자 메뉴·홈에 새 제보 수, 상태 변경 시 감사 기록, 하루 11번째 제보는 `429 RATE_LIMITED` | F-53 | 통합 |
-| T-46 | 정상 | 탈퇴 설문 응답 후 데이터 삭제 | `withdrawal_surveys`에 회원 ID 없이 1행 저장, 설문 없이도 삭제 성공, 회원 행 삭제 후 버그 제보는 남고 `user_id`만 NULL | F-03, F-53 | 통합 |
+| T-46 | 정상 | 탈퇴 설문 응답 후 회원탈퇴 | `withdrawal_surveys`에 회원 ID 없이 1행 저장, 설문 없이도 탈퇴 성공, 회원 행 삭제 후 버그 제보는 남고 `user_id`만 NULL | F-03, F-53 | 통합 |
 | T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | `question_reports` 저장, 같은 문항 재신고는 `409 ALREADY_REPORTED`, 중지한 문항은 레슨·도전·다시 나올 문제에 나오지 않음, 재개 후 다시 출제, 중지·재개 모두 감사 기록 | F-36, F-53 | 통합 |
 | T-48 | 예외 | 주식·금융과 무관한 질문, 앱 사용법 질문 | 잡담은 차단 문구(검색·답변 생성 없음), 앱 사용법은 고정 안내 | F-13 | 단위 (`backend/tests/test_chat.py`) |
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출·요청 수 차감 없음, 풀이 종료 후 사용 가능 | F-25 | 단위 |

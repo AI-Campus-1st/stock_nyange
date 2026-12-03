@@ -1,0 +1,69 @@
+// SCR-00 공통 레이아웃
+// - 헤더(서비스명, 프로필 사진), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
+// - variant="tabs": 하단 탭 바 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바 대신 [닫기]
+// - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
+import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth.jsx'
+import { IconClose } from '../components/icons.jsx'
+import { Offline } from '../components/StatusView.jsx'
+import useOnline from '../hooks/useOnline.js'
+import ChatbotButton from './ChatbotButton.jsx'
+import TabBar from './TabBar.jsx'
+
+// 데이터 기준일 API 연동 전까지 미표시 (SCR-00-E05)
+const DATA_AS_OF = null
+
+export const DISCLAIMER = '주식 공부를 돕는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
+
+export default function AppLayout({ variant = 'tabs' }) {
+  const { isLoggedIn } = useAuth()
+  const online = useOnline()
+  const navigate = useNavigate()
+
+  // 앱 안에서 이동해 왔으면 이전 화면으로, 주소로 바로 들어왔으면 학습 탭으로
+  // (react-router가 history.state.idx에 앱 안 이동 횟수를 기록)
+  function close() {
+    if (window.history.state?.idx > 0) navigate(-1)
+    else navigate('/learn', { replace: true })
+  }
+
+  return (
+    <div className={`shell shell-${variant}`}>
+      <header className="header">
+        {variant === 'flow' ? (
+          <button type="button" className="icon-button" onClick={close} aria-label="닫기">
+            <IconClose />
+          </button>
+        ) : (
+          <Link to="/learn" className="brand">
+            <img src="/icons/mascot_face.webp" alt="" width="32" height="32" />
+            <strong>스톡냥이</strong>
+          </Link>
+        )}
+        <Link to="/account" className="avatar-button" aria-label="계정">
+          <img src="/icons/mascot_face.webp" alt="" width="36" height="36" />
+        </Link>
+      </header>
+
+      {!isLoggedIn && (
+        <div className="trial-bar" role="status">
+          <span>체험 모드: 창을 닫으면 기록이 사라져요</span>
+          {/* POP-01 로그인·가입 모달은 F-03 연동 시 연결, 지금은 계정 화면으로 이동 */}
+          <Link to="/account" className="trial-login">
+            로그인하고 저장
+          </Link>
+        </div>
+      )}
+
+      <main className="content">{online ? <Outlet /> : <Offline />}</main>
+
+      <footer className="footer small muted">
+        {DATA_AS_OF && <p>데이터 기준: {DATA_AS_OF}</p>}
+        <p>{DISCLAIMER}</p>
+      </footer>
+
+      <ChatbotButton />
+      {variant === 'tabs' && <TabBar />}
+    </div>
+  )
+}
