@@ -425,6 +425,46 @@ CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, r
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
 CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
 
+-- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz_production_plan.md ②)
+-- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
+-- - status: candidate(후보) / used(문항에 사용) / rejected(탈락, 다시 제안하지 않음). used는 문항 적재 시 word_questions.py load가 기록
+-- - 한국거래소 보도자료(source = 'krx')는 원문 재게시 금지로 후보에서 제외
+-- - 문항은 유효기간 없이 유지 (용례가 오래되어도 교체하지 않음)
+CREATE TABLE learn_term_examples (
+    example_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    source_type     VARCHAR(20)  NOT NULL CONSTRAINT ck_learn_term_examples_source CHECK (source_type IN ('news', 'disclosure', 'press')),
+    source_key      VARCHAR(80)  NOT NULL,            -- 뉴스 식별자 / 공시 접수번호 / <보도자료 출처>:<게시물 키>
+    sentence        TEXT         NOT NULL,            -- 원문 문장 그대로 (문항 지문은 다듬거나 빈칸으로 바꿀 수 있음)
+    url             TEXT         NOT NULL,            -- 원문 링크
+    source_title    TEXT,                             -- 기사 제목, 회사명 + 보고서명, 보도자료 제목
+    publisher       TEXT,                             -- 언론사, DART, 발행 기관
+    published_at    DATE         NOT NULL,            -- 원문 날짜 (후보 정렬: 최근 자료 우선)
+    status          VARCHAR(10)  NOT NULL DEFAULT 'candidate'
+                    CONSTRAINT ck_learn_term_examples_status CHECK (status IN ('candidate', 'used', 'rejected')),
+    question_key    VARCHAR(60)  CONSTRAINT fk_learn_term_examples_question REFERENCES learn_questions (question_key), -- 사용한 문항
+    reject_reason   TEXT,                             -- 탈락 사유 (다른 뜻으로 쓰임, 업종 지식 필요 등)
+    extracted_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT uq_learn_term_examples UNIQUE (term, category, source_type, source_key, sentence),
+    CONSTRAINT fk_learn_term_examples_term FOREIGN KEY (term, category) REFERENCES glossary (term, category),
+    CONSTRAINT ck_learn_term_examples_used CHECK ((status = 'used') = (question_key IS NOT NULL))
+);
+CREATE INDEX idx_learn_term_examples_pick ON learn_term_examples (term, category, status, published_at DESC);
+
+-- 용례 검색 범위 기록 (증분 추출): (용어, 분류, 출처 종류)별로 어느 날짜까지 검색했는지
+-- - 다음 검색은 scanned_through - 겹침 기간(7일)부터. 공시 본문 추출처럼 적재 후 늦게 채워지는 자료를 놓치지 않게 겹쳐 검색
+-- - 기록이 없는 용어(새로 추가된 용어)는 최근 자료부터 검색. --full이면 기록과 관계없이 다시 검색
+CREATE TABLE learn_example_scans (
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    source_type     VARCHAR(20)  NOT NULL CONSTRAINT ck_learn_example_scans_source CHECK (source_type IN ('news', 'disclosure', 'press')),
+    scanned_through DATE         NOT NULL,            -- 검색한 자료의 마지막 날짜 (검색 시점의 출처별 최신 자료 날짜)
+    scanned_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (term, category, source_type),
+    CONSTRAINT fk_learn_example_scans_term FOREIGN KEY (term, category) REFERENCES glossary (term, category)
+);
+
 -- 수료 보상 지급 종목 목록 (F-39): 기준으로 정한 목록에서 사용자가 선택
 CREATE TABLE reward_stock_options (
     stock_code      VARCHAR(12)  PRIMARY KEY,

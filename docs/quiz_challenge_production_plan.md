@@ -285,7 +285,7 @@ glossary.max_level 갱신
 * 검수 편의를 위해 `jsonl → xlsx` 변환 스크립트로 세트별 검수 표를 만들 수 있음 (원천은 jsonl 유지)
 
 ## 7. 스키마 보완
-* 별도 마이그레이션(0004)으로 추가. `learn_questions`의 `question_key`·`level`·`subcategory`와 `stage` 값 제한은 Alembic 0003(`docs/quiz_production_plan.md` 5장)에서 반영 완료
+* 별도 마이그레이션(0005)으로 추가 (0004는 단어 문항 용례 후보 풀). `learn_questions`의 `question_key`·`level`·`subcategory`와 `stage` 값 제한은 Alembic 0003(`docs/quiz_production_plan.md` 5장)에서 반영 완료
 
 | 대상 | 변경 | 이유 |
 |---|---|---|
