@@ -163,6 +163,16 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .footer { padding: var(--space-md) var(--space-md) var(--space-lg); border-top: 1px solid var(--hairline-soft); }
 .shell-tabs .footer { padding-right: 84px; } /* 오른쪽은 챗봇 버튼과 겹치지 않게 비움 */
 .footer p { margin: 4px 0; }
+.nowrap { white-space: nowrap; }
+.data-as-of.stale { font-weight: 600; opacity: 1; } /* UI-STALE: 기준일 강조 */
+.stale-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--block-coral);
+  font-weight: 600;
+}
 
 /* SCR-00-E04 하단 탭: 선택된 탭은 검정 알약 면 */
 .tabbar {

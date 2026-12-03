@@ -6,18 +6,17 @@ import { Link, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { IconClose, IconSettings } from '../components/icons.jsx'
 import { Offline } from '../components/StatusView.jsx'
+import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
 import TabBar from './TabBar.jsx'
-
-// 데이터 기준일 API 연동 전까지 미표시 (SCR-00-E05)
-const DATA_AS_OF = null
 
 export const DISCLAIMER = '주식 공부를 돕는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
 
 export default function AppLayout({ variant = 'tabs' }) {
   const { isLoggedIn } = useAuth()
   const online = useOnline()
+  const dataStatus = useDataStatus()
   const navigate = useNavigate()
 
   // 앱 안에서 이동해 왔으면 이전 화면으로, 주소로 바로 들어왔으면 학습 탭으로
@@ -58,7 +57,13 @@ export default function AppLayout({ variant = 'tabs' }) {
       <main className="content">{online ? <Outlet /> : <Offline />}</main>
 
       <footer className="footer small muted">
-        {DATA_AS_OF && <p>데이터 기준: {DATA_AS_OF}</p>}
+        {/* SCR-00-E05 데이터 기준 시점. 수집이 늦어지면 UI-STALE: 기준일 강조 + "갱신 지연" */}
+        {dataStatus?.base_date && (
+          <p className={dataStatus.stale ? 'data-as-of stale' : 'data-as-of'}>
+            <span className="nowrap">데이터 기준: {dataStatus.base_date}</span>
+            {dataStatus.stale && <span className="stale-badge">갱신 지연</span>}
+          </p>
+        )}
         <p>{DISCLAIMER}</p>
       </footer>
 

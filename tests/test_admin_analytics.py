@@ -78,3 +78,13 @@ def test_revenue_summary():
     assert r['by_package'][0] == {'상품': 'coins_550', '건수': 2, '매출': 10000}
     assert r['median_days_to_first_purchase'] == 4  # 1번 8일, 2번 0일
     assert sum(x['매출'] for x in r['daily']) == 11000 and len(r['daily']) == 7
+
+
+def test_refresh_state():
+    now = datetime(2026, 12, 5, tzinfo=timezone.utc)
+    assert an.refresh_state('daily', 'success', now - timedelta(hours=20), now) == '정상'
+    assert an.refresh_state('daily', 'failed', now - timedelta(hours=20), now) == '최근 실행 실패'
+    assert an.refresh_state('daily', 'failed', now - timedelta(hours=40), now) == '갱신 지연'
+    assert an.refresh_state('daily', 'running', None, now) == '갱신 지연'
+    assert an.refresh_state('weekly', 'success', now - timedelta(days=6), now) == '정상'
+    assert an.refresh_state('local', 'success', now - timedelta(days=30), now) == '수동 실행'

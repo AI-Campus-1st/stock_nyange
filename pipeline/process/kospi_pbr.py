@@ -6,7 +6,7 @@
   - 접수일(`rcept_no` 앞 8자리) 다음 날부터 사용해 그 시점에 몰랐던 값이 섞이지 않게 함
   - 현재 수집 스크립트(`dart_full_collect.py`)가 사업보고서만 받으므로 자본은 연 1회 갱신
 - 시가총액
-  - 2020-01-02부터: 금융위원회 주식시세정보 일별 파일(`data/raw/fsc/daily/*.csv`)의 `mrktTotAmt`
+  - 2020-01-02부터: KRX Open API 일별 시세 파일(`data/raw/krx/daily/*.csv`, `krx_daily_prices.py`)의 `MKTCAP`
   - 그 이전: 종가 × 발행주식수 CSV(`--pre2020`)를 넣은 경우에만 계산. 열은 `date, stock_code, market, close, shares`
 - 제외: 우선주(종목코드 끝자리가 0이 아님), 자본 0 이하, 자본 없음. 기준일마다 제외 건수 기록
 - 결과: `data/processed/kospi_pbr_weekly.csv` (git 미포함)
@@ -20,7 +20,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 FINANCIALS_PATH = ROOT / 'data' / 'raw' / 'dart' / 'full' / 'financials.jsonl'
-FSC_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'daily'
+PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 OUT_PATH = ROOT / 'data' / 'processed' / 'kospi_pbr_weekly.csv'
 
 # 자본 계정 우선순위: 지배기업 소유주지분 → 자본총계
@@ -83,20 +83,20 @@ def load_equity(path=FINANCIALS_PATH):
     return pd.DataFrame(rows)
 
 
-def load_fsc_market_caps(fsc_dir=FSC_DIR):
-    """금융위 일별 시세 파일 → KOSPI 종목별 시가총액
+def load_krx_market_caps(price_dir=PRICE_DIR):
+    """KRX 일별 시세 파일 → KOSPI 종목별 시가총액
 
     반환 열: date, stock_code, market_cap
     """
     frames = []
-    for path in sorted(Path(fsc_dir).glob('*.csv')):
-        day = pd.read_csv(path, dtype={'srtnCd': str, 'basDt': str},
-                          usecols=['basDt', 'srtnCd', 'mrktCtg', 'mrktTotAmt'])
-        day = day[day['mrktCtg'] == 'KOSPI']
+    for path in sorted(Path(price_dir).glob('*.csv')):
+        day = pd.read_csv(path, dtype={'ISU_CD': str, 'BAS_DD': str},
+                          usecols=['BAS_DD', 'ISU_CD', 'MKT_NM', 'MKTCAP'])
+        day = day[day['MKT_NM'] == 'KOSPI']
         frames.append(pd.DataFrame({
-            'date': pd.to_datetime(day['basDt'], format='%Y%m%d'),
-            'stock_code': day['srtnCd'].str.zfill(6),
-            'market_cap': pd.to_numeric(day['mrktTotAmt'], errors='coerce'),
+            'date': pd.to_datetime(day['BAS_DD'], format='%Y%m%d'),
+            'stock_code': day['ISU_CD'].str.zfill(6),
+            'market_cap': pd.to_numeric(day['MKTCAP'], errors='coerce'),
         }))
     if not frames:
         return pd.DataFrame(columns=['date', 'stock_code', 'market_cap'])
@@ -168,13 +168,13 @@ def summarize(result):
 def main():
     parser = argparse.ArgumentParser(description='KOSPI PBR 주간 직접 계산')
     parser.add_argument('--financials', type=Path, default=FINANCIALS_PATH)
-    parser.add_argument('--fsc-dir', type=Path, default=FSC_DIR)
+    parser.add_argument('--price-dir', type=Path, default=PRICE_DIR)
     parser.add_argument('--pre2020', type=Path, default=None, help='2020년 이전 종가 × 발행주식수 CSV')
     parser.add_argument('--out', type=Path, default=OUT_PATH)
     args = parser.parse_args()
 
     equity = load_equity(args.financials)
-    caps = load_fsc_market_caps(args.fsc_dir)
+    caps = load_krx_market_caps(args.price_dir)
     if args.pre2020 is not None:
         early = load_pre2020_market_caps(args.pre2020)
         first_fsc = caps['date'].min() if not caps.empty else None
@@ -182,7 +182,7 @@ def main():
             early = early[early['date'] < first_fsc]  # 겹치는 날짜는 금융위 값 우선
         caps = pd.concat([early, caps], ignore_index=True)
     if caps.empty:
-        raise SystemExit(f'시가총액 데이터 없음: {args.fsc_dir}')
+        raise SystemExit(f'시가총액 데이터 없음: {args.price_dir}')
 
     result = compute_weekly_pbr(caps, equity)
     args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -14,7 +14,7 @@
   - 내 종목 비교: 내 종목 시가총액 변화율 - 대장주 3개 시가총액 합 변화율
     - ±3%p 이내 "업종 흐름과 비슷", 그보다 높으면 "업종보다 강함", 낮으면 "업종보다 약함"
 - 표시 원칙: 지난 기간의 흐름 요약이며 앞으로의 주가를 예측하지 않음
-- 시세: 금융위원회 주식시세정보 일별 파일(`data/raw/fsc/daily/*.csv`)의 `mrktTotAmt`
+- 시세: KRX Open API 일별 시세 파일(`data/raw/krx/daily/*.csv`, `krx_daily_prices.py`)의 `MKTCAP`
 - 결과 (git 미포함)
   - `data/processed/stock_sectors.csv`: 전체 보통주의 종목코드 -> (시장, 업종) 대응표 (관심 종목의 업종 찾기용)
   - `data/processed/sector_leaders.csv`, `data/processed/sector_trend.csv`: 업종별 대장주와 업종 트렌드
@@ -30,7 +30,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 SECTOR_DIR = ROOT / 'data' / 'raw' / 'krx' / 'sector'
-FSC_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'daily'
+PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 OUT_DIR = ROOT / 'data' / 'processed'
 
 LEADER_COUNT = 3
@@ -112,22 +112,22 @@ def select_leaders(sectors, count=LEADER_COUNT):
     return leaders.merge(sizes, left_on=['market', 'sector'], right_index=True).reset_index(drop=True)
 
 
-def load_fsc_caps(fsc_dir=FSC_DIR, start=None, end=None):
-    '''금융위 일별 시세 파일에서 [date, stock_code, market, market_cap] 읽기 (start~end 날짜 파일만)'''
+def load_krx_caps(price_dir=PRICE_DIR, start=None, end=None):
+    '''KRX 일별 시세 파일에서 [date, stock_code, market, market_cap] 읽기 (start~end 날짜 파일만)'''
     rows = []
-    for path in sorted(Path(fsc_dir).glob('*.csv')):
+    for path in sorted(Path(price_dir).glob('*.csv')):
         day = path.stem
         if (start and day < start) or (end and day > end):
             continue
-        frame = pd.read_csv(path, dtype={'srtnCd': str, 'basDt': str}, usecols=['basDt', 'srtnCd', 'mrktCtg', 'mrktTotAmt'])
+        frame = pd.read_csv(path, dtype={'ISU_CD': str, 'BAS_DD': str}, usecols=['BAS_DD', 'ISU_CD', 'MKT_NM', 'MKTCAP'])
         rows.append(pd.DataFrame({
-            'date': frame['basDt'],
-            'stock_code': frame['srtnCd'].str.strip().str.zfill(6),
-            'market': frame['mrktCtg'].map(normalize_market),
-            'market_cap': pd.to_numeric(frame['mrktTotAmt'], errors='coerce'),
+            'date': frame['BAS_DD'],
+            'stock_code': frame['ISU_CD'].str.strip().str.zfill(6),
+            'market': frame['MKT_NM'].map(normalize_market),
+            'market_cap': pd.to_numeric(frame['MKTCAP'], errors='coerce'),
         }))
     if not rows:
-        raise FileNotFoundError(f'시세 파일이 없음: {fsc_dir}')
+        raise FileNotFoundError(f'시세 파일이 없음: {price_dir}')
     return pd.concat(rows, ignore_index=True).dropna(subset=['market_cap'])
 
 
@@ -265,7 +265,7 @@ def watchlist_trend(stock_codes, stock_sectors, trend, caps, base_date=None, win
 def main():
     parser = argparse.ArgumentParser(description='업종 대장주와 업종 트렌드 지표 계산')
     parser.add_argument('--sector-dir', type=Path, default=SECTOR_DIR, help='업종분류 현황 CSV 폴더')
-    parser.add_argument('--fsc-dir', type=Path, default=FSC_DIR, help='금융위 일별 시세 CSV 폴더')
+    parser.add_argument('--price-dir', type=Path, default=PRICE_DIR, help='KRX 일별 시세 CSV 폴더')
     parser.add_argument('--base-date', default=None, help='기준일 YYYYMMDD (기본: 시세 파일 마지막 거래일)')
     parser.add_argument('--out-dir', type=Path, default=OUT_DIR)
     parser.add_argument('--stocks', default='', help='관심 종목 시험용 종목코드 목록 (쉼표 구분)')
@@ -279,7 +279,7 @@ def main():
     start = None
     if end:
         start = (pd.Timestamp(end) - pd.Timedelta(days=270)).strftime('%Y%m%d')
-    caps = load_fsc_caps(args.fsc_dir, start=start, end=end)
+    caps = load_krx_caps(args.price_dir, start=start, end=end)
     trend = build_trend(leaders, caps, base_date=end)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
