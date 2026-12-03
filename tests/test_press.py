@@ -9,8 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'))
 
 from press_collect import FssAlert, Fsc, KoreaKr, Krx, is_investment_alert  # noqa: E402
-from press_text import (_hwp_para_text, choose_documents, html_to_text, hwpx_text, safe_filename,  # noqa: E402
-                        scrub_contacts)
+from press_text import (_hwp_para_text, choose_documents, clean_text, html_to_text, hwpx_text,  # noqa: E402
+                        normalize_lines, safe_filename, scrub_contacts)
 
 FSC_LIST = '''<ul><li> <div class="inner"> <div class="count">78</div> <div class="cont"> <div class="subject">
 <a href="/no010101/88297?srchCtgry=&curPage=1" title="가상자산 &lsquo;시세조종&rsquo; 통보" class="new">가상자산</a></div>
@@ -82,6 +82,64 @@ def test_krx_records_and_alert_keywords():
     records = Krx.parse_records(payload)
     assert [(k, d.title, d.published_at, d.body) for k, d in records] == [('9001', '코스닥 & 상장', date(2026, 11, 25), '첨부 참조')]
     assert is_investment_alert('(소비자경보) 단일종목 레버리지 ETF 투자 유의') and not is_investment_alert('보이스피싱 주의')
+
+
+def test_krx_file_download_params_and_filename():
+    assert Krx.file_otp_params('261216075', 2) == {'name': 'fileDown', 'filetype': 'att',
+                                                   'url': 'OPN/05/05000000/opn05000000t1_03', 'seq': '261216075', 'file_seq': 2}
+    header = ('attachment; filename=%28%EB%B3%B4%EB%8F%84%EC%B0%B8%EA%B3%A0%EC%9E%90%EB%A3%8C%29+%ED%95%A9%EB%8F%99'
+              '%EB%8C%80%EC%9D%91%EB%8B%A8+%EC%A0%81%EB%B0%9C.pdf')
+    assert Krx.filename_from(header) == '(보도참고자료) 합동대응단 적발.pdf'  # 2026-12-03 실제 응답 머리글 형식
+    assert Krx.filename_from("attachment; filename*=UTF-8''%EC%9E%90%EB%A3%8C.hwp") == '자료.hwp'
+    assert Krx.filename_from(None) is None and Krx.filename_from('inline') is None
+
+
+class _FakeResponse:
+    def __init__(self, name, body=b'%PDF-1.4 test'):
+        self.headers = {'Content-Disposition': f'attachment; filename={name}'} if name else {}
+        self.body = body
+
+    def iter_content(self, size):
+        yield self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _FakeKrxClient:
+    '''GenerateOTP는 file_seq를 담은 코드를, download.jspx는 그 코드의 파일(1: hwp, 2: pdf, 3: 없음)을 돌려줌'''
+    def __init__(self):
+        self.calls = []
+
+    def request(self, method, url, stream=False, params=None, data=None, retries=3):
+        self.calls.append((method, url, params, data, retries))
+        if 'GenerateOTP' in url:
+            return type('R', (), {'text': f' code-{params["file_seq"]} '})()
+        names = {'code-1': '%EC%9E%90%EB%A3%8C.hwp', 'code-2': '%EC%9E%90%EB%A3%8C.pdf'}
+        return _FakeResponse(names.get(data['code']))
+
+
+def test_krx_fetch_files_until_missing(tmp_path, monkeypatch):
+    import press_collect
+    monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path)
+    client = _FakeKrxClient()
+    files = Krx().fetch_files(client, '261216075', date(2026, 12, 2))
+    assert [f['name'] for f in files] == ['자료.hwp', '자료.pdf']   # 3번째 순번은 파일이 없어 멈춤
+    posts = [c for c in client.calls if c[0] == 'POST']
+    assert [c[3] for c in posts] == [{'code': 'code-1'}, {'code': 'code-2'}, {'code': 'code-3'}]
+    assert all(c[1] == 'https://file.krx.co.kr/download.jspx' and c[4] == 1 for c in posts)  # 재시도 없음
+    assert (tmp_path / 'krx' / '2026' / '261216075' / '2_자료.pdf').read_bytes() == b'%PDF-1.4 test'
+
+
+def test_control_characters_removed_for_postgres():
+    '''PDF·HWP 추출 텍스트의 NUL(\\x00)은 PostgreSQL text·JSONB에 저장할 수 없어 제거 (2026-12-03 소비자경보 수집 중 발생)'''
+    assert clean_text('가\x00나\x07다\n라\t마') == '가나다\n라\t마'
+    assert normalize_lines('• \x00사례\n\x0c다음') == '• 사례\n다음'
+    from press_collect import _clean
+    assert _clean([{'text': 'a\x00b', 'size': 3}]) == [{'text': 'ab', 'size': 3}]
 
 
 def test_choose_one_format_per_document():

@@ -259,7 +259,7 @@
 | 출처 (`source`) | 금융위원회 `fsc`, 정책브리핑 `korea_kr`(재정경제부·공정거래위원회), 금융감독원 소비자경보 `fss_alert`, 한국거래소 `krx` |
 | 정책브리핑 | 목록 `div.list_type`(쪽당 20건, 요약문은 담당자 연락처가 있어 읽지 않음), 상세 `div.article_head`의 등록일·부처명·첨부(`/common/download.do?fileId=...&tblKey=GMN`). 본문은 문서 뷰어(iframe)라 텍스트 없음 → 첨부 PDF·HWPX에서 추출 |
 | 소비자경보 | 보도자료 게시판과 같은 화면 구조 (`h3.subject`, `dl.bd-info`, `div.n-dbdata`, `fileDown.do`). 전체 경보를 받고, 주식·투자상품 관련 선별은 분류 단계(tech_spec 6-2). 수집 중 제목 단어(레버리지·인버스·ETF·공모주 등)로 후보 수를 기록 |
-| 한국거래소 | 4-5의 일회용 코드 → 목록 JSON 방식. 클라우드(해외) IP는 403이라 국내 IP(팀원 PC)에서 실행. 본문 `contn`은 대부분 "첨부 참조"인데 첨부 내려받기 요청 형식이 확인되지 않아 아직 첨부는 받지 않음 (`--inspect-krx`로 상세 응답 항목 이름을 확인한 뒤 추가). 원문 재게시 금지 |
+| 한국거래소 | 4-5의 일회용 코드 → 목록 JSON 방식. 클라우드(해외) IP는 403이라 국내 IP(팀원 PC)에서 실행. 본문 `contn`은 대부분 "첨부 참조"라 첨부(HWP·PDF)를 받아 텍스트 추출. 원문 재게시 금지 |
 | 접속 | User-Agent 지정 (`StockNyangE-edu-collector/1.0`), 요청 간격 1초, 실패 시 재시도 |
 | 첨부 | 모든 첨부를 `data/raw/press/<source>/<연도>/<게시물 키>/`에 저장 (git 미포함, 50MB 초과 파일은 건너뜀). 금융위·정책브리핑은 HWPX·PDF, 소비자경보는 PDF |
 | 첨부 텍스트 | `press_text.py`. 같은 문서의 여러 형식 중 HWPX > HWP > PDF 하나만 추출 (PDF는 한글 띄어쓰기가 빠지는 경우가 있음). `attachments`(JSONB)에 파일별 이름·주소·저장 경로·크기·추출 상태·텍스트. 다른 기관 보도자료의 첨부(HWP 5.0 포함)에도 사용 가능 |
@@ -381,7 +381,7 @@
 | 기간 조회 | 가능. 가장 오래된 시점: 2000~2010년 5,935건 조회 확인 |
 | 컬럼 | JSON: `noti_no`(게시글 번호), `title`, `creat_ddtm`(작성일), `noti_dd`, `contn`(본문), `inq_cnt`. 상세(`bld=...t1_02`)에 `creatr_nm`(작성자) 추가. 담당부서 항목 없음 |
 | 본문 위치 | HTML 본문 없음. `contn`이 "첨부 참조" 또는 "첨부물 참조"이고 실제 내용은 첨부에만 있음 |
-| 첨부 | 같은 보도자료가 HWP와 PDF로 각각 첨부. 다운로드 파라미터 `bld=OPN/05/05000000/opn05000000t1_03`, `seq=게시글번호`, `file_seq=1,2` |
+| 첨부 | 같은 보도자료가 HWP와 PDF로 각각 첨부. 내려받기 2단계 (2026-12-03 브라우저 개발자 도구로 확인): ① `GET /contents/COM/GenerateOTP.jspx?name=fileDown&filetype=att&url=OPN/05/05000000/opn05000000t1_03&seq=<게시글 번호>&file_seq=<1, 2>`(+목록 조회 조건)로 일회용 코드 → ② `POST https://file.krx.co.kr/download.jspx` 폼 데이터 `code=<코드>`. 파일 이름은 응답 `Content-Disposition`(URL 인코딩). 상세 응답(`bld=...t1_02`, `seq`)의 `block1`에 `file_seq`, `file_path`, `save_file_nm` 등 첨부 목록 |
 | 페이지 이동 | `curPage`, 화면 기본 `pageSize=6` |
 | 이용 조건 | 공통 사항 참고 (법적고지상 사전 동의 없는 복제·배포 금지). RAG에 쓸 때는 원문 재게시 없이 짧은 인용과 원문 링크로 표시 |
 | 확인일 | 2026-11-25 |

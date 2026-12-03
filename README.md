@@ -91,12 +91,6 @@ python pipeline/collect/press_collect.py fsc korea_kr fss_alert krx --max-posts 
 python pipeline/collect/press_collect.py fsc korea_kr fss_alert krx
 ```
 
-한국거래소 첨부 정보 확인 (상세 응답의 항목 이름만 출력)
-
-```bash
-python pipeline/collect/press_collect.py krx --inspect-krx
-```
-
 ### 냥이 꾸미기 스토어 (backend·frontend 로컬 실행)
 
 backend (FastAPI, 로컬 시험은 SQLite 파일 DB 사용)

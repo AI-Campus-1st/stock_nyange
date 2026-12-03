@@ -5,7 +5,7 @@
   | fsc | 금융위원회 홈페이지 보도자료 (www.fsc.go.kr/no010101) | 게시물 번호 | 상세 HTML + 첨부 |
   | korea_kr | 정책브리핑 보도자료 (재정경제부 A00041, 공정거래위원회 C00001) | newsId | 상세에 본문 텍스트가 없어 첨부(PDF·HWPX)에서 추출 |
   | fss_alert | 금융감독원 소비자경보 (B0000175) | nttId | 상세 HTML + 첨부. 전체를 받고, 주식·투자상품 관련 선별은 분류 단계(tech_spec 6-2) |
-  | krx | 한국거래소 보도자료 (open.krx.co.kr) | noti_no | 일회용 코드(OTP)를 받은 뒤 목록 JSON 조회. 본문(contn)은 대부분 "첨부 참조" |
+  | krx | 한국거래소 보도자료 (open.krx.co.kr) | noti_no | 일회용 코드(OTP)를 받은 뒤 목록 JSON 조회. 본문(contn)은 대부분 "첨부 참조"라 첨부(HWP·PDF)에서 추출 |
 - 한국거래소는 클라우드(해외) IP에서 403으로 막혀 국내 IP(팀원 PC)에서 실행. 법적고지상 사전 동의 없는 복제·배포 금지라
   내부 분석·RAG 검색용으로만 쓰고 서비스 화면에는 짧은 인용과 원문 링크만 표시 (data_spec 4-5)
 - 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
@@ -28,15 +28,16 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, unquote_plus
 
+import psycopg
 import requests
 from psycopg.types.json import Jsonb
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from load_raw import ROOT, connect, log  # noqa: E402
-from press_text import (EXTRACTORS, choose_documents, extension, html_to_text, safe_filename,  # noqa: E402
+from press_text import (EXTRACTORS, choose_documents, clean_text, extension, html_to_text, safe_filename,  # noqa: E402
                         scrub_contacts)
 
 OUT_DIR = ROOT / 'data' / 'raw' / 'press'
@@ -223,18 +224,64 @@ def _find_records(node, key: str) -> list[dict]:
 class Krx:
     '''한국거래소 보도자료 (data_spec 4-5): 일회용 코드 발급 → 목록 JSON POST
 
-    - 첨부(HWP·PDF) 내려받기 요청 형식은 아직 확인되지 않아 수집하지 않음.
-      --inspect-krx로 상세 응답의 항목 이름을 출력해 첨부 정보를 확인한 뒤 추가 (원문 재게시 금지 조건은 유지)
+    - 첨부 내려받기 (2026-12-03 브라우저 개발자 도구로 확인)
+      1. GET GenerateOTP.jspx?name=fileDown&filetype=att&url=OPN/05/05000000/opn05000000t1_03&seq=<noti_no>&file_seq=<n>
+      2. POST https://file.krx.co.kr/download.jspx (폼 데이터 code=<1의 응답>)
+      - 파일 이름은 응답 머리글 Content-Disposition (URL 인코딩). file_seq 1은 HWP, 2는 PDF
+      - 상세 응답(block1)의 첨부 목록도 file_seq 1, 2, ... 순번이라, 상세를 따로 받지 않고 file_seq를 1부터 올리며
+        파일이 없을 때까지 요청 (최대 max_files개)
+    - 원문 재게시 금지: 내부 분석·RAG 검색용으로만 사용
     '''
     source, publisher = 'krx', '한국거래소'
     base = 'https://open.krx.co.kr'
+    download_url = 'https://file.krx.co.kr/download.jspx'
     list_bld = 'OPN/05/05000000/opn05000000t1_01'
-    detail_bld = 'OPN/05/05000000/opn05000000t1_02'
+    file_bld = 'OPN/05/05000000/opn05000000t1_03'
     page_size = 50
+    max_files = 5
     view_url = base + '/contents/OPN/05/05000000/OPN05000000.jsp'
 
+    @staticmethod
+    def file_otp_params(key: str, file_seq: int) -> dict:
+        return {'name': 'fileDown', 'filetype': 'att', 'url': Krx.file_bld, 'seq': key, 'file_seq': file_seq}
+
+    @staticmethod
+    def filename_from(content_disposition: str | None) -> str | None:
+        '''Content-Disposition의 파일 이름 (filename*=UTF-8\'\'... 우선, 없으면 filename=...의 URL 인코딩 해제)'''
+        if not content_disposition:
+            return None
+        m = re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", content_disposition, flags=re.I)
+        if m:
+            return unquote(m.group(1).strip().strip('"')) or None
+        m = re.search(r'filename\s*=\s*"?([^";]+)"?', content_disposition, flags=re.I)
+        return unquote_plus(m.group(1).strip()) if m else None
+
+    def fetch_files(self, client, key: str, published_at: date) -> list[dict]:
+        '''첨부를 file_seq 순서대로 내려받아 process_attachments가 쓰는 경로에 저장하고 [{name, url}] 반환'''
+        files = []
+        for file_seq in range(1, self.max_files + 1):
+            code = self.otp_with(client, self.file_otp_params(key, file_seq))
+            try:
+                # 없는 순번은 오류로 응답할 수 있어 재시도하지 않음 (게시물마다 마지막 순번에서 한 번씩 발생)
+                response = client.request('POST', self.download_url, stream=True, data={'code': code}, retries=1)
+            except requests.RequestException:
+                break
+            with response:
+                name = self.filename_from(response.headers.get('Content-Disposition'))
+                if not name:
+                    break  # 파일이 없으면 이름 없이 응답
+                path = attachment_path(self, key, published_at, file_seq, name)
+                if not path.exists() and save_stream(response, path) < 0:
+                    log(f'krx {key}: 첨부 {file_seq} 50MB 초과로 건너뜀')
+                    continue
+            files.append({'name': name, 'url': f'{self.download_url}?seq={key}&file_seq={file_seq}'})
+        return files
+
+    def otp_with(self, client, params: dict) -> str:
+        return client.request('GET', f'{self.base}/contents/COM/GenerateOTP.jspx', params=params).text.strip()
+
     def otp(self, client, bld: str, name: str) -> str:
-        return client.request('GET', f'{self.base}/contents/COM/GenerateOTP.jspx', params={'bld': bld, 'name': name}).text.strip()
+        return self.otp_with(client, {'bld': bld, 'name': name})
 
     def fetch(self, client, bld: str, name: str, data: dict) -> dict:
         code = self.otp(client, bld, name)
@@ -266,19 +313,13 @@ class Krx:
                     log(f'krx: 0건 (응답 앞부분: {json.dumps(payload, ensure_ascii=False)[:150]})')
                 return
             for key, detail in records:
-                yield key, f'{self.view_url}#{key}', (lambda d=detail: d)
+                yield key, f'{self.view_url}#{key}', (lambda k=key, d=detail: self.with_files(client, k, d))
             log(f'krx: 목록 {page}쪽')
             page += 1
 
-    def inspect(self, client, start: date, end: date) -> None:
-        '''첫 게시물 상세 응답의 항목 이름만 출력 (첨부 정보 위치 확인용, 내용은 출력하지 않음)'''
-        key = next(iter(self.posts(client, start, end)), (None,))[0]
-        if key is None:
-            log('krx: 게시물 없음')
-            return
-        payload = self.fetch(client, self.detail_bld, 'view', {'seq': key})
-        keys = sorted({k for r in _find_records(payload, 'noti_no') or [payload] if isinstance(r, dict) for k in r})
-        log(f'krx 상세 응답 항목 (게시물 {key}): {keys}')
+    def with_files(self, client, key: str, detail: Detail) -> Detail:
+        detail.attachments = self.fetch_files(client, key, detail.published_at)
+        return detail
 
 
 SITES = {'fsc': Fsc(), 'korea_kr': KoreaKr(), 'fss_alert': FssAlert(), 'krx': Krx()}
@@ -312,8 +353,8 @@ class Client:
         return self.request('GET', url, stream=stream)
 
     def request(self, method: str, url: str, stream: bool = False, params: dict | None = None,
-                data: dict | None = None) -> requests.Response:
-        for attempt in range(1, RETRIES + 1):
+                data: dict | None = None, retries: int = RETRIES) -> requests.Response:
+        for attempt in range(1, retries + 1):
             wait = REQUEST_INTERVAL - (time.monotonic() - self.last)
             if wait > 0:
                 time.sleep(wait)
@@ -323,9 +364,9 @@ class Client:
                 response.raise_for_status()
                 return response
             except requests.RequestException as exc:
-                if attempt == RETRIES:
+                if attempt == retries:
                     raise
-                log(f'요청 실패 {attempt}/{RETRIES} ({type(exc).__name__}), {attempt * 5}초 뒤 재시도')
+                log(f'요청 실패 {attempt}/{retries} ({type(exc).__name__}), {attempt * 5}초 뒤 재시도')
                 time.sleep(attempt * 5)
 
     def page(self, url: str) -> str:
@@ -335,27 +376,36 @@ class Client:
 
     def download(self, url: str, path: Path) -> int:
         '''파일 저장 후 크기 반환. MAX_FILE_BYTES를 넘으면 지우고 -1'''
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + '.part')
-        size = 0
-        with self.get(url, stream=True) as response, open(tmp, 'wb') as f:
-            for block in response.iter_content(1 << 16):
-                size += len(block)
-                if size > MAX_FILE_BYTES:
-                    f.close()
-                    tmp.unlink(missing_ok=True)
-                    return -1
-                f.write(block)
-        tmp.replace(path)
-        return size
+        with self.get(url, stream=True) as response:
+            return save_stream(response, path)
+
+
+def save_stream(response, path: Path) -> int:
+    '''응답 본문을 파일로 저장 후 크기 반환. MAX_FILE_BYTES를 넘으면 지우고 -1'''
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.part')
+    size = 0
+    with open(tmp, 'wb') as f:
+        for block in response.iter_content(1 << 16):
+            size += len(block)
+            if size > MAX_FILE_BYTES:
+                f.close()
+                tmp.unlink(missing_ok=True)
+                return -1
+            f.write(block)
+    tmp.replace(path)
+    return size
+
+
+def attachment_path(site, key: str, published_at: date, n: int, name: str) -> Path:
+    return OUT_DIR / site.source / str(published_at.year) / key / f'{n}_{safe_filename(unquote(name))}'
 
 
 def process_attachments(client: Client, site, key: str, published_at: date, files: list[dict]) -> list[dict]:
     plan = choose_documents([f['name'] for f in files])
-    folder = OUT_DIR / site.source / str(published_at.year) / key
     out = []
     for n, f in enumerate(files, start=1):
-        path = folder / f'{n}_{safe_filename(unquote(f["name"]))}'
+        path = attachment_path(site, key, published_at, n, f['name'])
         entry = {'name': f['name'], 'url': f['url'], 'path': path.relative_to(ROOT).as_posix(), 'ext': extension(f['name']),
                  'size': None, 'text_status': plan[f['name']], 'text': None}
         try:
@@ -392,6 +442,17 @@ def saved_keys(conn, source: str) -> set[str]:
     return {r[0] for r in rows}
 
 
+def _clean(value):
+    '''저장 직전 문자열·JSON 안의 제어 문자 제거 (추출 단계에서 놓친 경우까지 막음)'''
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, list):
+        return [_clean(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _clean(v) for k, v in value.items()}
+    return value
+
+
 def save(conn, site, key: str, url: str, detail: Detail, attachments: list[dict]) -> None:
     dept = detail.department
     publisher = dept if dept and dept.startswith(site.publisher) else (f'{site.publisher} {dept}' if dept else site.publisher)
@@ -401,7 +462,8 @@ def save(conn, site, key: str, url: str, detail: Detail, attachments: list[dict]
            ON CONFLICT (source, source_key) DO UPDATE SET title = EXCLUDED.title, published_at = EXCLUDED.published_at,
                publisher = EXCLUDED.publisher, body = EXCLUDED.body, url = EXCLUDED.url,
                attachments = EXCLUDED.attachments, collected_at = now()''',
-        (site.source, key, detail.title, detail.published_at, publisher or None, detail.body or None, url, Jsonb(attachments)))
+        (site.source, key, _clean(detail.title), detail.published_at, _clean(publisher) or None, _clean(detail.body) or None, url,
+         Jsonb(_clean(attachments))))
 
 
 # ---------------------------------------------------------------------------
@@ -425,8 +487,14 @@ def collect(conn, client: Client, site, start: date, end: date, refresh: bool, m
             failed += 1
             log(f'{site.source} {key}: 상세 실패 ({type(exc).__name__}), 다음 실행 때 다시 시도')
             continue
-        save(conn, site, key, url, detail, attachments)
-        conn.commit()
+        try:
+            save(conn, site, key, url, detail, attachments)
+            conn.commit()
+        except psycopg.DataError as exc:  # 저장할 수 없는 값이 있는 게시물 하나 때문에 전체 수집이 멈추지 않게
+            conn.rollback()
+            failed += 1
+            log(f'{site.source} {key}: 저장 실패 ({type(exc).__name__}), 건너뜀')
+            continue
         done.add(key)
         saved += 1
         if site.source == 'fss_alert' and is_investment_alert(detail.title):
@@ -443,12 +511,8 @@ def main():
     parser.add_argument('--end', type=date.fromisoformat, default=date.today())
     parser.add_argument('--refresh', action='store_true', help='이미 저장한 게시물도 다시 수집')
     parser.add_argument('--max-posts', type=int, help='출처별 최대 저장 건수 (시험 실행)')
-    parser.add_argument('--inspect-krx', action='store_true', help='한국거래소 상세 응답 항목 이름만 출력 (첨부 정보 확인용)')
     args = parser.parse_args()
     client = Client()
-    if args.inspect_krx:
-        SITES['krx'].inspect(client, args.start, args.end)
-        return
     with connect() as conn:
         for source in args.sources:
             collect(conn, client, SITES[source], args.start, args.end, args.refresh, args.max_posts)

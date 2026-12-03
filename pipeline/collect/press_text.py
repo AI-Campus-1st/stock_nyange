@@ -24,6 +24,8 @@ PHONE = re.compile(r'\(?0\d{1,2}\)?[\s.-]?\d{3,4}[\s.-]\d{4}')
 CONTACT_START = re.compile(r'^\s*(담당\s*부서|<?\s*담당\s*부서)')
 CONTACT_LINE_MAX = 40       # 연락처 표의 칸은 짧은 줄. 이보다 긴 줄이 나오면 표가 끝난 것으로 판단
 UNSAFE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+# PostgreSQL text·JSONB에 저장할 수 없는 NUL(\x00)과 줄바꿈·탭 외 제어 문자. PDF·HWP 추출 텍스트에 섞여 나오는 경우가 있음
+CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
 BLOCK_TAGS = {'p', 'br', 'div', 'li', 'tr', 'table', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
 SKIP_TAGS = {'script', 'style'}
@@ -51,9 +53,14 @@ class _TextParser(HTMLParser):
             self.parts.append(data)
 
 
+def clean_text(text: str) -> str:
+    '''DB에 저장할 수 없는 제어 문자(NUL 등) 제거'''
+    return CONTROL_CHARS.sub('', text)
+
+
 def normalize_lines(text: str) -> str:
-    '''줄마다 연속 공백을 하나로, 빈 줄 제거'''
-    lines = (re.sub(r'\s+', ' ', ln.replace('\xa0', ' ')).strip() for ln in text.splitlines())
+    '''제어 문자 제거 후 줄마다 연속 공백을 하나로, 빈 줄 제거'''
+    lines = (re.sub(r'\s+', ' ', ln.replace('\xa0', ' ')).strip() for ln in clean_text(text).splitlines())
     return '\n'.join(ln for ln in lines if ln)
 
 
