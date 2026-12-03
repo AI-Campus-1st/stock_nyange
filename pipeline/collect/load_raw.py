@@ -10,16 +10,21 @@
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
     - `최고 수준` 칼럼(하수 / 중수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지, DB 값이 고수면 유지
   - `learn_chapters`: `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 챕터 번호와 이름 추출
+  - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
+  - `raw_indicators`: `data/raw/ecos/ktb_daily.csv` (국고채 금리, source `ecos`)
+  - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info (생략 시 전체)
 """
 import argparse
 import csv
+import html
 import json
 import re
 import socket
+import sys
 import time
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -29,12 +34,17 @@ import pandas as pd
 import psycopg
 from dotenv import dotenv_values
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # 테스트처럼 파일 경로로 불러와도 같은 폴더 모듈을 찾도록
+import fss_press  # noqa: E402 - 보도자료 본문 정리 규칙 (같은 collect 폴더)
+
 ROOT = Path(__file__).resolve().parents[2]
 ENV = dotenv_values(ROOT / '.env')
 DART_DIR = ROOT / 'data' / 'raw' / 'dart'
 DISC_DIR = DART_DIR / 'disclosures'
 NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
 GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
+ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
+CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수'}  # CSV로 지정하는 최고 수준. 고수는 도전 자료 세트 적재 시 지정 (docs/quiz_challenge_production_plan.md)
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
@@ -331,9 +341,65 @@ def load_glossary(conn):
     log(f'glossary 완료: {len(rows):,}행 (CSV에서 빠진 용어는 지우지 않음)')
 
 
+def press_row(item, pdf_text=None):
+    '''금감원 보도자료 API 항목 1건을 raw_press_releases 행으로. 본문은 PDF 본문 우선, 없으면 API 요약'''
+    body = fss_press.clean_pdf_text(pdf_text) if pdf_text else ''
+    body = body or fss_press.clean_summary(item.get('contentKor') or item.get('contentsKor'))
+    files = [{'name': html.unescape(n), 'url': u} for n, u in fss_press.attachments(item)]
+    return (
+        'fss', str(item['contentId']), html.unescape(item['subject']).strip(), to_date(item['regDate'][:10], '%Y-%m-%d'),
+        blank(item.get('publishOrg')), body or None, item['originUrl'], json.dumps(files, ensure_ascii=False) if files else None,
+    )
+
+
+def load_press(conn):
+    columns = ['source', 'source_key', 'title', 'published_at', 'publisher', 'body', 'url', 'attachments']
+    items = {r['contentId']: r for r in read_jsonl(fss_press.LIST_PATH)}  # 같은 contentId는 마지막 줄 사용
+
+    def rows():
+        for it in items.values():
+            txt = fss_press.pdf_path(it).with_suffix('.txt')
+            yield press_row(it, txt.read_text(encoding='utf-8') if txt.exists() else None)
+    load_batches(conn, 'raw_press_releases', columns, ['source', 'source_key'], rows())
+
+
+def load_indicators(conn):
+    columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
+
+    def rows():
+        with open(ECOS_PATH, encoding='utf-8', newline='') as f:
+            for r in csv.DictReader(f):
+                yield (r['indicator_code'], to_date(r['obs_date'], '%Y%m%d'), Decimal(r['value']), blank(r['unit']), 'D', 'ecos')
+    load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], rows())
+
+
+MARKETS = {'유가': 'KOSPI', '코스닥': 'KOSDAQ', '코넥스': 'KONEX'}  # 그 밖(기타)은 NULL
+
+
+def corp_info_rows(items, stock_codes):
+    '''회사별로 lastOpegDt가 가장 늦은 이력 행을 raw_corp_info 행으로'''
+    latest = {}
+    for it in items:
+        code = it['fssCorpUnqNo']
+        if code not in latest or (it.get('lastOpegDt') or '') > (latest[code].get('lastOpegDt') or ''):
+            latest[code] = it
+    for code, it in sorted(latest.items()):
+        month = blank(it.get('enpStacMm'))
+        yield (code, stock_codes.get(code), MARKETS.get(blank(it.get('corpRegMrktDcdNm'))), None,
+               blank(it.get('sicNm')), int(month) if month and month.isdigit() else None)
+
+
+def load_corp_info(conn):
+    with open(DART_DIR / 'corp_codes.csv', encoding='utf-8-sig', newline='') as f:
+        stock_codes = {r['corp_code']: r['stock_code'].strip() for r in csv.DictReader(f) if r['stock_code'].strip()}
+    columns = ['corp_code', 'stock_code', 'market', 'sector_code', 'sector_name', 'fiscal_month']
+    load_batches(conn, 'raw_corp_info', columns, ['corp_code'], corp_info_rows(read_jsonl(CORP_INFO_PATH), stock_codes))
+
+
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
+    'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info,
 }
 
 

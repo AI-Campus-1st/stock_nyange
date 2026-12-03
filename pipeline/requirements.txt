@@ -7,3 +7,5 @@ python-dotenv==1.2.4
 openpyxl==3.1.5  # 빅카인즈 엑셀 읽기
 psycopg[binary]==3.3.9
 openai==3.62.2  # RAG 자료 임베딩 (pipeline/llm/rag_index.py)
+pypdf==7.2.0  # 보도자료 첨부 PDF 텍스트 추출 (fss_press.py, press_text.py)
+olefile==0.47  # 보도자료 첨부 HWP(5.0) 텍스트 추출
