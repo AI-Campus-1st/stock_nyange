@@ -152,6 +152,32 @@ def test_control_characters_removed_for_postgres():
     assert _clean([{'text': 'a\x00b', 'size': 3}]) == [{'text': 'ab', 'size': 3}]
 
 
+class _ListClient:
+    '''목록 요청: 처음 두 번은 빈 응답, 세 번째는 JSON (거래소가 잠시 응답을 막는 상황)'''
+    def __init__(self, fail_times):
+        self.fail_times, self.posts = fail_times, 0
+
+    def request(self, method, url, stream=False, params=None, data=None, retries=3, headers=None):
+        if 'GenerateOTP' in url:
+            return type('R', (), {'text': 'code'})()
+        self.posts += 1
+        ok = self.posts > self.fail_times
+        body = '{"output": []}' if ok else ''
+        import json as _json
+        def _json_fn():
+            return _json.loads(body)
+        return type('R', (), {'status_code': 200, 'text': body, 'json': staticmethod(_json_fn)})()
+
+
+def test_krx_list_retries_non_json_then_stops_cleanly(monkeypatch):
+    import press_collect
+    monkeypatch.setattr(press_collect.time, 'sleep', lambda s: None)
+    assert Krx().fetch(_ListClient(2), Krx.list_bld, 'list', {}) == {'output': []}  # 두 번 실패 후 세 번째 성공
+    client = _ListClient(99)
+    assert list(Krx().posts(client, date(2026, 11, 1), date(2026, 12, 2))) == []  # 끝내 실패하면 오류 없이 끝남
+    assert client.posts == 3
+
+
 def test_choose_one_format_per_document():
     plan = choose_documents(['보도.hwpx', '보도.pdf', '참고.hwp', '참고.pdf', '별첨.pdf', '표.xlsx'])
     assert plan == {'보도.hwpx': 'extract', '보도.pdf': 'duplicate', '참고.hwp': 'extract', '참고.pdf': 'duplicate',

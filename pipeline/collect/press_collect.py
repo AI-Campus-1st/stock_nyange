@@ -223,6 +223,10 @@ def _find_records(node, key: str) -> list[dict]:
     return []
 
 
+class KrxListError(Exception):
+    '''거래소 목록 응답이 JSON이 아님 (빈 응답 등)'''
+
+
 class Krx:
     '''한국거래소 보도자료 (data_spec 4-5): 일회용 코드 발급 → 목록 JSON POST
 
@@ -308,10 +312,20 @@ class Krx:
     def otp(self, client, bld: str, name: str) -> str:
         return self.otp_with(client, {'bld': bld, 'name': name})
 
-    def fetch(self, client, bld: str, name: str, data: dict) -> dict:
-        code = self.otp(client, bld, name)
-        response = client.request('POST', f'{self.base}/contents/OPN/99/OPN99000001.jspx', params={'code': code}, data=data)
-        return response.json()
+    def fetch(self, client, bld: str, name: str, data: dict, attempts: int = 3) -> dict:
+        '''일회용 코드를 새로 받아 조회. JSON이 아닌 응답(빈 응답 등)은 기다렸다가 새 코드로 다시 시도'''
+        for attempt in range(1, attempts + 1):
+            code = self.otp(client, bld, name)
+            response = client.request('POST', f'{self.base}/contents/OPN/99/OPN99000001.jspx', params={'code': code}, data=data)
+            try:
+                return response.json()
+            except ValueError:
+                head = response.text[:100]
+                if attempt == attempts:
+                    raise KrxListError(f'JSON이 아닌 응답 (상태 {response.status_code}, 앞부분 {head!r})') from None
+                log(f'krx: JSON이 아닌 응답 {attempt}/{attempts} (상태 {response.status_code}, 앞부분 {head!r}), '
+                    f'{attempt * 30}초 뒤 다시 시도')
+                time.sleep(attempt * 30)
 
     @staticmethod
     def parse_records(payload) -> list[tuple[str, Detail]]:
@@ -330,9 +344,14 @@ class Krx:
         self.range = (start, end)
         page = 1
         while True:
-            payload = self.fetch(client, self.list_bld, 'list', {
-                'sch_tp': 'title', 'sch_word': '', 'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}',
-                'curPage': page, 'pageSize': self.page_size})
+            try:
+                payload = self.fetch(client, self.list_bld, 'list', {
+                    'sch_tp': 'title', 'sch_word': '', 'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}',
+                    'curPage': page, 'pageSize': self.page_size})
+            except (KrxListError, requests.RequestException) as exc:
+                # 거래소가 잠시 응답을 막은 경우 등: 저장한 게시물은 남아 있어 다시 실행하면 이어서 수집
+                log(f'krx: 목록 {page}쪽 받기 실패 ({exc}). 잠시 뒤 같은 명령을 다시 실행하면 이어서 수집')
+                return
             records = self.parse_records(payload)
             if not records:
                 if page == 1:
