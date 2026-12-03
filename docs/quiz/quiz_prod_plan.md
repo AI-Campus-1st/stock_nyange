@@ -96,7 +96,7 @@ public_docs (pgvector)
     * 한 문항의 선택지에 다른 중수 문항의 정답(같은 용어의 다른 결과)이 오답으로 들어가지 않게 구성
   * `docs/quiz/quiz.md` '중수 질문 작성 기준'(중립 표현, 결과는 요인으로 표현) 적용
 * 공통
-  * 초안은 Claude 대화 세션에서 레슨 단위(용어 5개)로 작성하고 `generator`에 모델명 기록
+  * 초안은 Claude 대화 세션에서 레슨 단위(용어 5개)로 작성하고 `generator`(작성자)에 모델 ID 기록 (`docs/quiz/quiz.md` '문항 작성자 기록')
   * 선택지 4개, 정답 위치는 용어 안에서 고르게 분산
   * 오답은 같은 하위 분류의 혼동 용어 또는 문장 맥락상 혼동할 만한 내용
   * 오답마다 '어떤 용어의 설명인지 / 왜 틀렸는지' 해설을 선택지 단위로 작성 (RAG 활용 시 필요, 6장 참고)
@@ -153,7 +153,7 @@ public_docs (pgvector)
 | `answer` | `answer` | `'1'` ~ `'4'` |
 | `explanation` | `explanation` | 정답 해설 + 오답 해설을 합친 화면 표시용 텍스트 |
 | `choice_notes` | `evidence` | `{"choice_notes": {"2": {"term": "신고가", "note": ...}, ...}}` |
-| `generator` | `generator` | `team` 또는 LLM 모델명 |
+| `generator` | `generator` | 작성자: AI 모델 ID 또는 `admin:<관리자 아이디>` (내부 관리용) |
 
 ### ⑥ RAG 임베딩
 * 6장 참고

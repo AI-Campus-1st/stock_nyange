@@ -4,7 +4,7 @@
 - 문항 양식 (docs/quiz/quiz.md)
   - 하수: 질문문 없이 지문만 제시. 뜻 맞추기(meaning)는 물을 단어에 밑줄(`underline`), 빈 칸 채우기(blank)는 빈칸 `(   )`
   - 중수: 질문문(`prompt`) + 지문
-- 검사(check): 형식, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수, 중수 정답 중복
+- 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수, 중수 정답 중복
   - 오류(errors)가 하나라도 있으면 적재하지 않음. 경고(warnings)는 적재하고 auto_check에 기록
 - 적재(load): `learn_questions`에 question_key 기준 upsert (재적재해도 question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지
@@ -43,6 +43,17 @@ EMOJI = re.compile('[\U0001F000-\U0001FAFF☀-➿️]')
 EXPLAIN_REF = re.compile(r'^(\d)번')
 REQUIRED = ['question_key', 'chapter', 'category', 'subcategory', 'term', 'level', 'stage', 'qtype',
             'sentence', 'source', 'choices', 'answer', 'explanation', 'choice_notes', 'generator', 'reviewed']
+# 작성자(generator) 표기 (docs/quiz/quiz.md '문항 작성자 기록'): 내부 관리용, 문항 화면·출제 API에는 내보내지 않음
+#   AI: 모델 ID (예: claude-opus-5-5) / 관리자: admin:<관리자 아이디> / 파이프라인 자동 생성: template:<템플릿 이름>
+GENERATOR_PATTERN = re.compile(r'^(?:admin:[a-z0-9_]{3,30}|template:[a-z0-9_\-]{1,40}|[a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)$')
+GENERATOR_MAX = 50          # DB 칼럼 길이 VARCHAR(50)
+
+
+def generator_error(value):
+    '''작성자 표기가 규칙에 맞지 않으면 오류 문구, 맞으면 None'''
+    if isinstance(value, str) and len(value) <= GENERATOR_MAX and GENERATOR_PATTERN.match(value):
+        return None
+    return '작성자(generator)는 AI 모델 ID(예: claude-opus-5-5), admin:<관리자 아이디>, template:<템플릿 이름> 중 하나'
 
 
 def underline_span(q):
@@ -93,6 +104,8 @@ def check_one(q, glossary):
         errors.append('question_key의 챕터·용어가 문항 값과 다름')
     if CATEGORY_BY_CHAPTER.get(q['chapter']) != q['category']:
         errors.append(f'{q["chapter"]}장의 분류는 {CATEGORY_BY_CHAPTER.get(q["chapter"])}')
+    if generator_error(q['generator']):
+        errors.append(generator_error(q['generator']))
     choices, answer = q['choices'], q['answer']
     if not (isinstance(choices, list) and len(choices) == 4 and all(isinstance(c, str) and c.strip() for c in choices)):
         return errors + ['선택지는 빈 칸 없는 문자열 4개'], warnings

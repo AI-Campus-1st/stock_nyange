@@ -93,7 +93,12 @@ python -m venv .venv
   * 실제 용례: 내보낸 후보 줄에서 `example_id`, `key`(= `source_key`), `url`, `title`(= `source_title`), `publisher`, `published_at`을 그대로 복사. 손으로 다시 입력하지 않음
   * 예문: `{"type": "example", "key": null, "url": null, "title": null, "publisher": null, "published_at": null}` (`example_id` 없음)
   * 공시 문장 앞의 번호(예: `(12) `)처럼 문장과 관계없는 앞부분은 지문에서 지워도 됨. 출처 연결은 `example_id`로 유지
-* 공통 필드: `generator`에 작성 모델 ID(예: `claude-opus-5-5`), `reviewed: false`, `reviewed_by: null`, `reviewed_at: null`
+* 작성자(`generator`): 문항을 만든 주체를 기록 (`docs/quiz/quiz.md` '문항 작성자 기록')
+  * AI가 작성하면 작성한 모델 ID (예: `claude-opus-5-5`). 다른 모델이면 그 모델 ID를 그대로 사용
+  * 관리자가 직접 작성하면 `admin:<관리자 아이디>` (관리자 웹 로그인 아이디)
+  * 내부 관리용이며 문항 화면에 표시하지 않음. 기존 문항을 고쳐도 작성자는 바꾸지 않음
+  * 규칙에 맞지 않는 표기(예: `team`)는 자동 검사에서 오류
+* 공통 필드: `reviewed: false`, `reviewed_by: null`, `reviewed_at: null`
 * 출제 범위·도메인 지식 배제 기준(`docs/quiz/quiz.md`): 업종 지식이 있어야 풀 수 있는 문항 금지. 업종이 소재로 나오는 것은 허용
 
 ### ④ 자동 검사와 적재

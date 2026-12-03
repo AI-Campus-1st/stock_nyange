@@ -7,7 +7,7 @@
   - 자료 종류(source.type): disclosure 공시 / press 보도자료. 같은 챕터 파일에 두 종류를 함께 둠
   - 문항 단계: 해석(cause / basis / meaning 패턴), 적용(direction / purpose 패턴)
   - 선택지 4개 글자 수 합계 100자 미만, 정확한 수치를 묻지 않음
-- 검사(check): 형식, 출처, 자료 분량, 정답 근거, 선택지, 수치, 선수 용어, 분류, 세트 구성, 해설, 문체 (계획서 5장 ④)
+- 검사(check): 형식, 작성자 표기, 출처, 자료 분량, 정답 근거, 선택지, 수치, 선수 용어, 분류, 세트 구성, 해설, 문체 (계획서 5장 ④)
   - 오류(errors)가 하나라도 있으면 적재하지 않음. 경고(warnings)는 적재하고 auto_check에 기록
   - prereq_new(사전 미수록 선수 용어)는 오류·경고가 아닌 '사전 추가 후보' 목록으로 따로 출력
   - `--db`: 파일 검사 후 원천 존재·발췌 일치를 DB 원문으로 추가 검사 (load는 항상 수행)
@@ -69,6 +69,18 @@ QUESTION_REQUIRED = ['question_key', 'seq', 'category', 'subcategory', 'stage', 
                      'choices', 'answer', 'evidence', 'explanation', 'choice_notes', 'generator', 'reviewed']
 QUESTION_STRINGS = ['question_key', 'category', 'subcategory', 'stage', 'pattern', 'prompt', 'explanation', 'generator']
 SOURCE_REQUIRED = ['key', 'url', 'title', 'publisher', 'published_at']
+# 작성자(generator) 표기 (docs/quiz/quiz.md '문항 작성자 기록'): 내부 관리용, 문항 화면·출제 API에는 내보내지 않음
+#   AI: 모델 ID (예: claude-opus-5-5) / 관리자: admin:<관리자 아이디> / 파이프라인 자동 생성: template:<템플릿 이름>
+#   word_questions.py와 같은 규칙
+GENERATOR_PATTERN = re.compile(r'^(?:admin:[a-z0-9_]{3,30}|template:[a-z0-9_\-]{1,40}|[a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)$')
+GENERATOR_MAX = 50                    # DB 칼럼 길이 VARCHAR(50)
+
+
+def generator_error(value):
+    '''작성자 표기가 규칙에 맞지 않으면 오류 문구, 맞으면 None'''
+    if isinstance(value, str) and len(value) <= GENERATOR_MAX and GENERATOR_PATTERN.match(value):
+        return None
+    return '작성자(generator)는 AI 모델 ID(예: claude-opus-5-5), admin:<관리자 아이디>, template:<템플릿 이름> 중 하나'
 
 
 def is_int(value):
@@ -190,6 +202,9 @@ def check_question(q, s, glossary):
     if len(set(choices)) != 4:
         errors.append('중복 선택지')
 
+    if generator_error(q['generator']):
+        errors.append(generator_error(q['generator']))
+
     # 질문문
     if not q['prompt'].rstrip().endswith('?'):
         errors.append('질문문은 물음표로 끝나야 함')
@@ -301,6 +316,8 @@ def check_one(s, glossary):
         errors.append('set_key의 챕터가 chapter 값과 다름')
     if not (is_int(s['chapter']) and 1 <= s['chapter'] <= 3):
         errors.append('chapter는 1~3 정수')
+    if generator_error(s['generator']):
+        errors.append(generator_error(s['generator']))
     if not s['title'].strip():
         errors.append('세트 제목(title) 없음')
     elif EMOJI.search(s['title']):

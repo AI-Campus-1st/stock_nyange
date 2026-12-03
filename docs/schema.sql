@@ -376,7 +376,7 @@ CREATE TABLE learn_challenge_sets (
     source_title    TEXT,                             -- 공시 보고서명 또는 보도자료 제목
     publisher       TEXT,                             -- 공시 회사명 또는 발행 기관 (CMP-03-E02 표시)
     published_at    DATE,                             -- 자료 기준일 (CMP-03-E02 표시)
-    generator       VARCHAR(50),                      -- 작성 주체 (team 또는 LLM 모델명)
+    generator       VARCHAR(50),                      -- 작성자: AI 모델 ID / admin:<관리자 아이디>. 내부 관리용, 사용자 API에 내보내지 않음
     auto_check      JSONB,                            -- 세트 단위 자동 검사 결과
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
@@ -414,7 +414,7 @@ CREATE TABLE learn_questions (
     evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
     case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
     stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
-    generator       VARCHAR(50)  NOT NULL,            -- team / 생성 템플릿 이름 / LLM 모델명
+    generator       VARCHAR(50)  NOT NULL,            -- 작성자: AI 모델 ID / admin:<관리자 아이디> / template:<템플릿 이름>. 내부 관리용, 사용자 API에 내보내지 않음
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
     auto_check      JSONB,                            -- 자동 검사 결과 (정답 유일성, 보기 간 차이, 정답 노출)
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,

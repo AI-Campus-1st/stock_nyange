@@ -7,7 +7,7 @@
   - passage_format: 자료 렌더링 형식 text(문단) / list(공시 표 항목의 '항목: 값' 목록). 기본값 text
   - source_key: 원천 키 (공시 rcept_no 또는 보도자료 '<source>:<출처 고유 키>'). 원문 대조 검사용
   - source_title, publisher, published_at: 공시 보고서명·보도자료 제목, 공시 회사명·발행 기관, 자료 기준일 (CMP-03-E02 표시)
-  - generator: 작성 주체 (team 또는 LLM 모델명)
+  - generator: 작성자 (AI 모델 ID 또는 admin:<관리자 아이디>). 내부 관리용, 사용자 API에 내보내지 않음
   - auto_check: 세트 단위 자동 검사 결과 (JSONB)
 - learn_challenge_sets 제약 추가
   - set_key 중복 금지 (UNIQUE는 NULL 여러 개를 허용하므로 기존 행이 있어도 추가 가능)

@@ -117,7 +117,12 @@ WHERE source IN ('fsc', 'korea_kr', 'fss', 'fss_alert') GROUP BY source;
   * 모든 줄을 '~음' 또는 명사로 끝냄 ('~다' 종결 금지), 이모지 금지
 * `choice_notes`: 오답 번호마다 `{"term": 혼동 용어 또는 null, "note": 짧은 설명}` (정답 번호에는 쓰지 않음)
 * 출제 금지: 매매 판단을 묻는 문항, 미래 예측 문항, 자료에 없는 사실이나 업종 지식이 있어야 풀리는 문항, 특정 종목을 좋게·나쁘게 평가하는 해설
-* 공통 필드: `generator`에 작성 모델 ID(예: `claude-opus-5-5`), 세트와 문항 모두 `reviewed: false`, `reviewed_by: null`, `reviewed_at: null`
+* 작성자(`generator`): 세트와 문항마다 만든 주체를 기록 (`docs/quiz/quiz.md` '문항 작성자 기록')
+  * AI가 작성하면 작성한 모델 ID (예: `claude-opus-5-5`). 다른 모델이면 그 모델 ID를 그대로 사용
+  * 관리자가 직접 작성하면 `admin:<관리자 아이디>` (관리자 웹 로그인 아이디)
+  * 내부 관리용이며 문항 화면에 표시하지 않음. 기존 문항을 고쳐도 작성자는 바꾸지 않음
+  * 규칙에 맞지 않는 표기(예: `team`)는 자동 검사에서 오류
+* 공통 필드: 세트와 문항 모두 `reviewed: false`, `reviewed_by: null`, `reviewed_at: null`
 
 ### ⑤ 자동 검사
 * `.venv\Scripts\python pipeline/process/challenge_sets.py check --db` → `오류 0건, 경고 0건`과 `DB 원천·발췌 검사 통과`가 나올 때까지 수정

@@ -236,7 +236,7 @@ glossary.max_level 갱신
 | `source.title` | `source_title` (신규) | 공시 보고서명·보도자료 제목 |
 | `source.publisher` | `publisher` (신규) | 공시 회사명·발행 기관 |
 | `source.published_at` | `published_at` (신규) | 자료 기준일 |
-| `generator` | `generator` (신규) | `team` 또는 LLM 모델명 |
+| `generator` | `generator` (신규) | 작성자: AI 모델 ID 또는 `admin:<관리자 아이디>` (내부 관리용) |
 | (검사 결과) | `auto_check` (신규) | 세트 단위 자동 검사 결과 |
 | `reviewed` 등 | `reviewed`, `reviewed_by`, `reviewed_at` | 검수 기록 |
 
@@ -261,7 +261,7 @@ glossary.max_level 갱신
 | `evidence`, `choice_notes` | `evidence` | `{"passage_quote": ..., "choice_notes": {...}}` |
 | - | `source_url` | NULL (출처는 세트에 기록) |
 | - | `case_key` | `set:C3-001` |
-| `generator` | `generator` | `team` 또는 LLM 모델명 |
+| `generator` | `generator` | 작성자: AI 모델 ID 또는 `admin:<관리자 아이디>` (내부 관리용) |
 
 ### ⑥ 용어별 최고 수준 반영
 * 적재 스크립트가 출제 조건을 충족한 세트의 검수 완료 문항에서 선수 용어를 집계해 해당 (용어, 분류)의 `glossary.max_level`을 '고수'로 갱신
@@ -285,7 +285,7 @@ glossary.max_level 갱신
   "passage_format": "text",
   "source": {"type": "disclosure", "key": "<rcept_no>", "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=<rcept_no>",
              "title": "주요사항보고서(유상증자결정)", "publisher": "한빛소재", "published_at": "2026-11-27"},
-  "generator": "team",
+  "generator": "claude-opus-5-5",
   "reviewed": false, "reviewed_by": null, "reviewed_at": null,
   "questions": [
     {
@@ -302,7 +302,7 @@ glossary.max_level 갱신
       "choice_notes": {"1": {"note": "지분율의 분자와 분모를 거꾸로 생각한 경우"},
                        "3": {"note": "보유 주식 수가 그대로이면 지분율도 그대로라고 착각한 경우"},
                        "4": {"note": "지분율을 금액 기준으로 오해한 경우"}},
-      "generator": "team",
+      "generator": "claude-opus-5-5",
       "reviewed": false, "reviewed_by": null, "reviewed_at": null
     }
   ]
@@ -322,7 +322,7 @@ glossary.max_level 갱신
 | `learn_challenge_sets.passage_format` | `VARCHAR(10)` 추가, CHECK (`text` / `list`) | 공시 표 항목의 목록 렌더링 구분 |
 | `learn_challenge_sets.source_key`, `source_title`, `publisher`, `published_at` | 추가 | 원문 대조 검사, 자료 기준일·발행 기관 표시 (CMP-03-E02) |
 | `learn_challenge_sets.source_type` | CHECK (`disclosure` / `press`) 추가 | 원문 게재 불가 자료(뉴스) 차단 |
-| `learn_challenge_sets.generator`, `auto_check` | 추가 | 작성 주체와 세트 단위 자동 검사 결과 기록 |
+| `learn_challenge_sets.generator`, `auto_check` | 추가 | 작성자와 세트 단위 자동 검사 결과 기록 |
 
 * 함께 수정할 문서: `docs/schema.sql`, `docs/tech_spec.md`(데이터 모델 표의 `learn_challenge_sets`, 6-6 도전)
 

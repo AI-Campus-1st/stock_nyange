@@ -24,7 +24,7 @@ BASE = {
     'answer': 4,
     'explanation': '상장은 주식을 거래소에서 거래하게 등록하는 것\n1번은 유상증자\n2번은 청약\n3번은 거래정지',
     'choice_notes': {'1': {'term': '유상증자', 'note': 'n'}, '2': {'term': '청약', 'note': 'n'}, '3': {'term': '거래정지', 'note': 'n'}},
-    'generator': 'team', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
+    'generator': 'claude-opus-5-5', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
 }
 
 
@@ -195,3 +195,18 @@ def test_example_question_has_no_link():
     q['source'] = {'type': 'example', 'key': None, 'url': None, 'title': None, 'publisher': None, 'published_at': None}
     assert wq.example_links([('t.jsonl', 1, q)]) == {}
     assert json.loads(wq.row_of(q, {'warnings': []})['materials'])['example_id'] is None
+
+
+@pytest.mark.parametrize('value, ok', [
+    ('claude-opus-5-5', True), ('gpt-4o', True), ('gemini-2.5-pro', True),
+    ('admin:kevin', True), ('admin:ops_01', True), ('template:vol_pick', True),
+    ('team', False), ('Claude-Opus', False), ('admin:', False), ('admin:A', False),
+    ('admin:' + 'a' * 31, False), ('', False), (None, False), ('a-' + 'b' * 50, False),
+])
+def test_generator_format(value, ok):
+    '''작성자 표기: AI 모델 ID / admin:<관리자 아이디> / template:<템플릿 이름>'''
+    assert (wq.generator_error(value) is None) == ok
+
+
+def test_generator_error_in_check():
+    assert any('작성자(generator)' in e for e in errors_of(generator='team'))

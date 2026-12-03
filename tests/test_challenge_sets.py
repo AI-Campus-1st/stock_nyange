@@ -39,7 +39,7 @@ def question(seq, stage, pattern, prereq, prompt, choices, answer, quote, subcat
         'prompt': prompt, 'choices': choices, 'answer': answer, 'evidence': {'passage_quote': quote},
         'explanation': '정답 이유 설명\n' + '\n'.join(f'{i}번은 오답 설명' for i in wrong),
         'choice_notes': {str(i): {'term': None, 'note': '오개념 설명'} for i in wrong},
-        'generator': 'team', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
+        'generator': 'claude-opus-5-5', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
     }
 
 
@@ -48,7 +48,7 @@ BASE = {
     'title': '한빛소재 유상증자 결정', 'passage': PASSAGE, 'passage_format': 'text',
     'source': {'type': 'disclosure', 'key': RCEPT_NO, 'url': cs.DART_URL + RCEPT_NO,
                'title': '주요사항보고서(유상증자결정)', 'publisher': '한빛소재', 'published_at': '2026-11-27'},
-    'generator': 'team', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
+    'generator': 'claude-opus-5-5', 'reviewed': False, 'reviewed_by': None, 'reviewed_at': None,
     'questions': [
         question(1, '해석', 'cause', ['유상증자', '지분 희석'], '지문에서 공시 다음 날 주가가 하락한 원인으로 볼 수 있는 것은?',
                  ['신주 발행으로 주식 가치가 희석될 우려', '상한가에 도달해 거래가 정지됨',
@@ -321,3 +321,17 @@ def test_shared_challenge_files_pass():
     assert not global_errors
     errors = {k: r['errors'] + [e for q in r['questions'].values() for e in q['errors']] for k, r in results.items()}
     assert not any(errors.values()), errors
+
+
+def test_generator_rule_same_as_word_questions():
+    '''세트·문항 작성자 표기 규칙은 단어 문항(word_questions.py)과 같아야 함'''
+    spec_w = importlib.util.spec_from_file_location('word_questions', ROOT / 'pipeline' / 'process' / 'word_questions.py')
+    wq = importlib.util.module_from_spec(spec_w)
+    spec_w.loader.exec_module(wq)
+    assert cs.GENERATOR_PATTERN.pattern == wq.GENERATOR_PATTERN.pattern and cs.GENERATOR_MAX == wq.GENERATOR_MAX
+
+
+def test_generator_checked_on_set_and_question():
+    assert any('작성자(generator)' in e for e in all_errors(make_set({'generator': 'team'})))
+    assert any('작성자(generator)' in e for e in all_errors(make_set(None, 0, generator='팀')))
+    assert not any('작성자' in e for e in all_errors(make_set({'generator': 'admin:kevin'}, 0, generator='admin:kevin')))
