@@ -1,7 +1,7 @@
 '''단어 문항(하수·중수) 원본 파일 자동 검사와 DB 적재
 
-- 원본: `shared/word_questions/*.jsonl` (챕터별 1파일, 1줄 = 문항 1개). 형식은 docs/quiz_production_plan.md 4장
-- 문항 양식 (docs/quiz.md)
+- 원본: `shared/word_questions/*.jsonl` (챕터별 1파일, 1줄 = 문항 1개). 형식은 docs/quiz/quiz_prod_plan.md 4장
+- 문항 양식 (docs/quiz/quiz.md)
   - 하수: 질문문 없이 지문만 제시. 뜻 맞추기(meaning)는 물을 단어에 밑줄(`underline`), 빈 칸 채우기(blank)는 빈칸 `(   )`
   - 중수: 질문문(`prompt`) + 지문
 - 검사(check): 형식, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수, 중수 정답 중복

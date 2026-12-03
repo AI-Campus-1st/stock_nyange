@@ -1,6 +1,6 @@
 # 하수·중수 문항 제작 계획 (초안)
 * '학습' 탭 하수(인식 단계)·중수(이해 단계) 문항의 제작 절차, 원본 데이터 형식, DB 탑재 경로, RAG 활용 방식을 정리한 계획서
-* 출제 기준은 `docs/quiz.md`, 테이블 정의는 `docs/schema.sql`, 파이프라인 단계는 `docs/tech_spec.md` 6-1을 따름
+* 출제 기준은 `docs/quiz/quiz.md`, 테이블 정의는 `docs/schema.sql`, 파이프라인 단계는 `docs/tech_spec.md` 6-1을 따름
 
 ## 1. 목표와 규모
 
@@ -43,7 +43,7 @@ public_docs (pgvector)
 ### ① 대상 용어 선정과 최고 수준 지정
 * 챕터별로 `자료 빈도` 내림차순 정렬 후 상위부터 5개 단위(레슨 1개 분량)로 묶어 제작
 * 용어마다 최고 수준(하수 / 중수 / 고수) 지정
-  * 판단 기준은 `docs/quiz.md` '용어별 최고 수준' 표
+  * 판단 기준은 `docs/quiz/quiz.md` '용어별 최고 수준' 표
   * 고수는 '도전' 탭 자료 세트 제작 시 확정하므로, 이번 작업에서는 하수 / 중수까지만 지정하고 고수 후보만 표시
 * 지정 결과는 `shared/glossary_terms.csv`의 `최고 수준` 칼럼(하수 / 중수, 고수는 도전 자료 세트 적재 시 지정)에 기록하고 `load_raw.py glossary`로 `glossary.max_level`에 적재
   * 칼럼이 비어 있으면 DB 값을 유지하고, DB 값이 고수면 CSV 값으로 낮추지 않음
@@ -85,7 +85,7 @@ public_docs (pgvector)
 * 문항은 유효기간 없이 유지: 용례가 오래되어도 문항을 교체하지 않으며, 새 자료는 새 용어·추가 문항의 용례로 사용
 
 ### ③ 문항 초안 작성
-* 하수: 질문문 없이 지문(용례 문장)만 제시 (`docs/quiz.md` 문항 양식)
+* 하수: 질문문 없이 지문(용례 문장)만 제시 (`docs/quiz/quiz.md` 문항 양식)
   * 뜻 맞추기(`meaning`): 물을 단어를 `underline`에 지정해 밑줄로 표시. 같은 단어가 지문에 여러 번 나오면 `underline_occurrence`(1부터)로 위치 지정
   * 빈 칸 채우기(`blank`): 용례 문장의 용어를 빈칸 `(   )`으로 바꾸고 용어를 고르게 함. 정답이 하나로 정해지지 않으면 문장 수정
   * 원본 파일에 `prompt`를 두지 않음
@@ -94,7 +94,7 @@ public_docs (pgvector)
   * 한 개념에서 효과·부작용 등 여러 결과가 나타나므로, 서로 다른 결과를 문항마다 하나씩 정답으로 설정
     * 예: 유상증자 → 기존 주주 지분율 하락(참여하지 않은 주주) / 회사 자본 증가 / 차입금 상환 시 부채비율 하락
     * 한 문항의 선택지에 다른 중수 문항의 정답(같은 용어의 다른 결과)이 오답으로 들어가지 않게 구성
-  * `docs/quiz.md` '중수 질문 작성 기준'(중립 표현, 결과는 요인으로 표현) 적용
+  * `docs/quiz/quiz.md` '중수 질문 작성 기준'(중립 표현, 결과는 요인으로 표현) 적용
 * 공통
   * 초안은 Claude 대화 세션에서 레슨 단위(용어 5개)로 작성하고 `generator`에 모델명 기록
   * 선택지 4개, 정답 위치는 용어 안에서 고르게 분산
@@ -193,8 +193,8 @@ public_docs (pgvector)
 | 대상 | 변경 | 이유 |
 |---|---|---|
 | `learn_questions.question_key` | `VARCHAR(60)` 추가, UNIQUE | 재적재 시 `question_id` 유지, 원본 파일과 1:1 대응 |
-| `learn_questions.level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 문항 난이도 기록. 진단 수준(`docs/quiz.md` 초기 레벨)과 구분 |
-| `learn_questions.subcategory` | `VARCHAR(30)` 추가 | 분류별 정답률 점검 (`docs/quiz.md` '운영 중 기준 조정') |
+| `learn_questions.level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 문항 난이도 기록. 진단 수준(`docs/quiz/quiz.md` 초기 레벨)과 구분 |
+| `learn_questions.subcategory` | `VARCHAR(30)` 추가 | 분류별 정답률 점검 (`docs/quiz/quiz.md` '운영 중 기준 조정') |
 | `learn_questions.stage` | CHECK (인식 / 이해 / 적용 / 해석) 추가 | 중수 = 이해 단계 |
 | `learn_questions` 난이도·단계 대응 | CHECK 추가: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 | 난이도와 단계 불일치 차단 |
 | `learn_questions` 단어 문항 조건 | CHECK 추가: `purpose = 'word'`이면 `question_key`·`term`·`level`·`stage` 필수, 하수는 `meaning` / `blank`, 중수는 `result` | 적재 단계에서 형식 오류 차단 |
@@ -207,7 +207,7 @@ public_docs (pgvector)
 | `learn_term_examples` | 테이블 추가: 용어·분류, 출처 종류·키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키(`learn_questions.question_key` 참조), 탈락 사유. (용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE, `used`이면 문항 키 필수 | 새 자료가 들어와도 후보를 다시 만들지 않고 쌓으며, 사용·탈락 이력 유지 |
 | `learn_example_scans` | 테이블 추가: (용어, 분류, 출처 종류)별 검색한 마지막 날짜 | 증분 추출 |
 
-* 도전 자료 세트 관련 변경(`learn_challenge_sets.set_key` 등)은 `docs/quiz_challenge_production_plan.md` 7장 기준으로 별도 마이그레이션(0005)에서 처리
+* 도전 자료 세트 관련 변경(`learn_challenge_sets.set_key` 등)은 `docs/quiz/quiz_prod_plan_high.md` 7장 기준으로 별도 마이그레이션(0005)에서 처리
 * `public_docs`는 변경 없음 (6장 참고)
 
 ## 6. RAG 활용

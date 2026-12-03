@@ -5,7 +5,7 @@
   - 같은 (용어, 분류, 출처 종류, 출처 키, 문장)은 1행만 (재추출해도 중복·상태 초기화 없음)
 - learn_example_scans: (용어, 분류, 출처 종류)별 마지막 검색 범위. 다음 검색은 이 날짜 근처부터만 (증분 추출)
   - 처음 추가된 용어는 기록이 없어 최근 자료부터 검색
-- 문항은 유효기간 없이 유지하므로 용례가 오래되어도 문항을 교체하지 않음 (docs/quiz_production_plan.md)
+- 문항은 유효기간 없이 유지하므로 용례가 오래되어도 문항을 교체하지 않음 (docs/quiz/quiz_prod_plan.md)
 '''
 from alembic import context, op
 

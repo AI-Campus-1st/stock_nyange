@@ -1,6 +1,6 @@
 # 하수·중수 문항 제작 의뢰서
 * 다른 작업 세션이 이 문서만 읽고 '학습' 탭 단어 문항(하수·중수)을 바로 제작·적재할 수 있도록 정리한 작업 지시서
-* 근거 문서: 출제 기준 `docs/quiz.md`, 제작 절차·데이터 구조 `docs/quiz_production_plan.md`, 테이블 정의 `docs/schema.sql`
+* 근거 문서: 출제 기준 `docs/quiz/quiz.md`, 제작 절차·데이터 구조 `docs/quiz/quiz_prod_plan.md`, 테이블 정의 `docs/schema.sql`
 * 작업 규칙은 저장소 루트 `CLAUDE.md`를 따름 (git 작업은 매번 사용자 허락, '~다' 종결 금지, 이모지 금지, 모호하면 질문)
 
 ## 1. 의뢰 내용
@@ -94,7 +94,7 @@ python -m venv .venv
   * 예문: `{"type": "example", "key": null, "url": null, "title": null, "publisher": null, "published_at": null}` (`example_id` 없음)
   * 공시 문장 앞의 번호(예: `(12) `)처럼 문장과 관계없는 앞부분은 지문에서 지워도 됨. 출처 연결은 `example_id`로 유지
 * 공통 필드: `generator`에 작성 모델 ID(예: `claude-opus-5-5`), `reviewed: false`, `reviewed_by: null`, `reviewed_at: null`
-* 출제 범위·도메인 지식 배제 기준(`docs/quiz.md`): 업종 지식이 있어야 풀 수 있는 문항 금지. 업종이 소재로 나오는 것은 허용
+* 출제 범위·도메인 지식 배제 기준(`docs/quiz/quiz.md`): 업종 지식이 있어야 풀 수 있는 문항 금지. 업종이 소재로 나오는 것은 허용
 
 ### ④ 자동 검사와 적재
 * 검사: `.venv\Scripts\python pipeline/process/word_questions.py check` → `오류 0건, 경고 0건`이 될 때까지 수정

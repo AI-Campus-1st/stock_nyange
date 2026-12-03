@@ -312,14 +312,14 @@ CREATE TABLE mart_price_jumps (
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
-    category        VARCHAR(20)  NOT NULL,            -- docs/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
+    category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
     subcategory     VARCHAR(30),                      -- 하위 분류 (예: 매매·거래제도, 금리·통화정책, 자본 변동)
     english         VARCHAR(120),                     -- 영문·약어 (예: PER, Convertible Bond, CB)
     explanation     TEXT         NOT NULL,            -- 쉬운 풀이
     source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
-    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz.md). 미지정이면 NULL
+    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );
@@ -356,20 +356,35 @@ CREATE TABLE learn_lesson_words (
     FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 
--- 도전 자료 세트 (F-44, docs/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
+-- 도전 자료 세트 (F-44, docs/quiz/quiz.md 도전 탭): 실제 자료 문단 1개 + 문항 3~5개, 제작 기준은 docs/quiz/quiz_prod_plan_high.md
+-- - 자료는 공시·보도자료만 (뉴스는 원문 게재 불가로 제외)
+-- - 세트 원본: shared/challenge_sets/*.jsonl. set_key 기준 upsert로 재적재해도 set_id 유지
 CREATE TABLE learn_challenge_sets (
     set_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    set_key         VARCHAR(20)  CONSTRAINT uq_learn_challenge_sets_key UNIQUE, -- 원본 세트 파일의 세트 키 (예: C3-001)
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
+    title           TEXT,                             -- 자료 목록 카드 제목 (SCR-04-E02)
+    category        VARCHAR(20),                      -- 세트 분류 (1장 주식·시장 / 2장 금융·경제 / 3장 기업·공시)
+    subcategory     VARCHAR(30),                      -- 세트가 주로 다루는 하위 분류. 하위 분류별 세트 수 관리
     passage         TEXT         NOT NULL,            -- 자료 문단 (화면 상단 고정)
-    source_type     VARCHAR(20)  NOT NULL,            -- news / disclosure / press
+    passage_format  VARCHAR(10)  NOT NULL DEFAULT 'text'
+                    CONSTRAINT ck_learn_challenge_sets_format CHECK (passage_format IN ('text', 'list')), -- text: 문단, list: 공시 표 항목의 '항목: 값' 목록
+    source_type     VARCHAR(20)  NOT NULL
+                    CONSTRAINT ck_learn_challenge_sets_source CHECK (source_type IN ('disclosure', 'press')), -- 공시 / 보도자료
+    source_key      VARCHAR(80),                      -- 원천 키 (공시 rcept_no 또는 보도자료 <source>:<출처 고유 키>). 원문 대조 검사용
     source_url      TEXT         NOT NULL,            -- 원문 출처 링크
+    source_title    TEXT,                             -- 공시 보고서명 또는 보도자료 제목
+    publisher       TEXT,                             -- 공시 회사명 또는 발행 기관 (CMP-03-E02 표시)
+    published_at    DATE,                             -- 자료 기준일 (CMP-03-E02 표시)
+    generator       VARCHAR(50),                      -- 작성 주체 (team 또는 LLM 모델명)
+    auto_check      JSONB,                            -- 세트 단위 자동 검사 결과
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz.md
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 (진단 수준과 다른 값)
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
 --   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 1개를 수준 구분 없이 무작위 출제
@@ -383,7 +398,7 @@ CREATE TABLE learn_questions (
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
-    subcategory     VARCHAR(30),                      -- 문항의 하위 분류 (docs/quiz.md 출제 범위 및 분류). 분류별 정답률 점검용
+    subcategory     VARCHAR(30),                      -- 문항의 하위 분류 (docs/quiz/quiz.md 출제 범위 및 분류). 분류별 정답률 점검용
     set_id          BIGINT       REFERENCES learn_challenge_sets (set_id) ON DELETE CASCADE, -- 도전 자료 세트 문항만
     set_seq         SMALLINT,                         -- 자료 세트 안 문항 순서 (1~5)
     level           VARCHAR(4)   CONSTRAINT ck_learn_questions_level CHECK (level IN ('하수', '중수', '고수')), -- 문항 난이도
@@ -425,7 +440,7 @@ CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, r
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
 CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
 
--- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz_production_plan.md ②)
+-- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz/quiz_prod_plan.md ②)
 -- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
 -- - status: candidate(후보) / used(문항에 사용) / rejected(탈락, 다시 제안하지 않음). used는 문항 적재 시 word_questions.py load가 기록
 -- - 한국거래소 보도자료(source = 'krx')는 원문 재게시 금지로 후보에서 제외

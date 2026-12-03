@@ -1,4 +1,4 @@
-'''문항 체계 반영 (Issue #137): docs/quiz.md의 문항 난이도(하수·중수·고수)와 인지 단계, 용어별 최고 수준
+'''문항 체계 반영 (Issue #137): docs/quiz/quiz.md의 문항 난이도(하수·중수·고수)와 인지 단계, 용어별 최고 수준
 
 - learn_questions 열 추가
   - question_key: 원본 문항 파일(shared/word_questions/*.jsonl 등)의 문항 키. 재적재해도 question_id 유지

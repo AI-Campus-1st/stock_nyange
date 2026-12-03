@@ -10,7 +10,7 @@
 import csv
 import io
 
-CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz.md 출제 분류
+CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz/quiz.md 출제 분류
 CHAPTER_OF = {'주식·시장': '1장 주식', '금융·경제': '2장 금융', '기업·공시': '3장 공시'}
 LIMITS = {'category': 20, 'subcategory': 30, 'english': 120}
 CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도', '최고 수준']

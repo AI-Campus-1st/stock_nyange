@@ -45,7 +45,7 @@ NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
 GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
 ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
 CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
-GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz.md 출제 분류
+GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
@@ -266,7 +266,7 @@ def glossary_rows(path=GLOSSARY_PATH):
     '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level) 튜플로 변환
 
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
-    - 분류는 docs/quiz.md의 3개 분류만 허용
+    - 분류는 docs/quiz/quiz.md의 3개 분류만 허용
     - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
     - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수 / 고수만 허용
     '''

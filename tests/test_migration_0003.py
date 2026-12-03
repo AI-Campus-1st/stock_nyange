@@ -35,7 +35,7 @@ def test_schema_doc_has_same_columns_and_constraints():
 
 
 def test_level_values_match_quiz_doc():
-    '''문항 난이도 값은 docs/quiz.md의 하수 / 중수 / 고수와 같아야 함'''
-    quiz = (ROOT / 'docs' / 'quiz.md').read_text(encoding='utf-8')
+    '''문항 난이도 값은 docs/quiz/quiz.md의 하수 / 중수 / 고수와 같아야 함'''
+    quiz = (ROOT / 'docs' / 'quiz' / 'quiz.md').read_text(encoding='utf-8')
     assert '| 구분 | 하수 | 중수 | 고수 |' in quiz
     assert m0003.UPGRADE.count("IN ('하수', '중수', '고수')") == 2
