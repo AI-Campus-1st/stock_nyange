@@ -79,16 +79,15 @@ def test_max_level_column_parsed(tmp_path):
         ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '하수'],
         ['3장 공시', '기업·공시', '', '유상증자', '', '풀이', '', '', '중수'],
         ['3장 공시', '기업·공시', '', '공시', '', '풀이', '', '', ''],
+        ['3장 공시', '기업·공시', '', '지분 희석', '', '풀이', '', '', '고수'],
     ])
-    assert [r[7] for r in lr.glossary_rows(path)] == ['하수', '중수', None]
+    assert [r[7] for r in lr.glossary_rows(path)] == ['하수', '중수', None, '고수']
 
 
 def test_max_level_rejects_other_values(tmp_path):
-    '''고수는 도전 자료 세트 적재에서만 지정하므로 CSV 값으로 받지 않음'''
-    for value in ['고수', '초보']:
-        path = write_level_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', value]])
-        with pytest.raises(ValueError, match='최고 수준'):
-            lr.glossary_rows(path)
+    path = write_level_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '초보']])
+    with pytest.raises(ValueError, match='최고 수준'):
+        lr.glossary_rows(path)
 
 
 def test_chapter_rows(tmp_path):

@@ -137,7 +137,7 @@ def dashboard_counts(conn):
 # 용어 사전
 # ---------------------------------------------------------------------------
 
-GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, updated_at'
+GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, updated_at'
 
 
 def list_glossary(conn, category=None, query=None):
