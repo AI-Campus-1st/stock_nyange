@@ -33,8 +33,8 @@
 
 | 디렉터리 | 담당 |
 |---|---|
-| `pipeline/collect`, `pipeline/process` | A (보도자료 수집은 C, 대장주·급변일·문항 생성은 B) |
-| `ml/notebooks/` | B |
-| `pipeline/llm`, `backend/` 챗봇 API | C |
+| `pipeline/collect`, `pipeline/process` | 한도윤 (보도자료 수집은 안현우, 대장주·급변일·문항 생성은 한규호) |
+| `ml/notebooks/` | 한규호 |
+| `pipeline/llm`, `backend/` 챗봇 API | 안현우 |
 | `backend/`, `frontend/`, `docker-compose.yml` | `backend/` 학습 API는 B, 공통 틀·계정 API는 C. `frontend/`, `docker-compose.yml`은 A |
 | `docs/schema.sql`, `shared/` | **팀 전원 리뷰** |
