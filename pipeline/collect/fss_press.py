@@ -180,9 +180,9 @@ def clean_summary(text):
 
 
 def clean_pdf_text(text):
-    '''PDF 본문 정리: 담당 공무원 이름·연락처 줄 삭제, 남은 전화번호 가림, 빈 줄 제거'''
+    '''PDF 본문 정리: NUL 문자 제거(PostgreSQL 텍스트에 저장 불가), 담당 공무원 이름·연락처 줄 삭제, 남은 전화번호 가림, 빈 줄 제거'''
     lines = []
-    for line in (text or '').splitlines():
+    for line in (text or '').replace('\x00', '').splitlines():
         if CONTACT_LINE.match(line):
             continue
         line = PHONE.sub('', line).strip()

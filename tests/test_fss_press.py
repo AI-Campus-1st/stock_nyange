@@ -39,6 +39,7 @@ def test_clean_summary_restores_broken_escapes():
 def test_clean_pdf_text_removes_contacts():
     text = '보 도 자 료\n책임자 팀  장 김은성 (02-3145-8030)\n담당자 선임조사역 최영식 (02-3145-8032)\n\n문의 02-3145-8000 으로\n본문'
     assert fss.clean_pdf_text(text) == '보 도 자 료\n문의  으로\n본문'
+    assert fss.clean_pdf_text('금융\x00감독원') == '금융감독원'
 
 
 def test_pdf_url_picks_pdf_attachment():
