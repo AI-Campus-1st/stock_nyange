@@ -17,6 +17,8 @@ def load(name):
 
 
 fsc = load('fsc_daily_prices')
+krx = load('krx_daily_prices')
+load_raw = load('load_raw')
 full = load('dart_full_collect')
 disc = load('dart_disclosures_collect')
 
@@ -91,3 +93,33 @@ def test_list_tasks_includes_unfinished_old_month(monkeypatch):
     monkeypatch.setattr(disc, 'ALL_TYPES', ('A',))
     tasks = disc.list_tasks(set(), date(2026, 10, 31), refresh_from=date(2026, 10, 24))
     assert ('Y', 'A', '20261001', '20261031') in tasks
+
+
+def test_krx_run_with_nothing_new_makes_no_call(tmp_path, monkeypatch):
+    (tmp_path / '20261202.csv').write_text('x', encoding='utf-8')
+    monkeypatch.setattr(krx, 'API_KEY', 'test')
+    monkeypatch.setattr(krx, 'fetch_day', lambda bas_dd: (_ for _ in ()).throw(AssertionError('호출되면 안 됨')))
+    assert krx.run(end=date(2026, 12, 2), out_dir=tmp_path) == 0
+
+
+def test_krx_run_skips_holiday_without_file(tmp_path, monkeypatch):
+    import pandas as pd
+    monkeypatch.setattr(krx, 'API_KEY', 'test')
+    monkeypatch.setattr(krx, 'time', type('T', (), {'sleep': staticmethod(lambda s: None)}))
+    days = {'20261201': pd.DataFrame([{'BAS_DD': '20261201', 'ISU_CD': '005930'}], columns=krx.COLUMNS)}
+    monkeypatch.setattr(krx, 'fetch_day', lambda bas_dd: days.get(bas_dd, pd.DataFrame()))
+    assert krx.run(start=date(2026, 12, 1), end=date(2026, 12, 2), out_dir=tmp_path) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['20261201.csv']  # 12-02 0건은 파일 없음
+
+
+def test_price_rows_from_krx_csv(tmp_path):
+    path = tmp_path / '20261202.csv'
+    path.write_text(
+        ','.join(krx.COLUMNS) + '\n'
+        '20261202,005930,삼성전자,KOSPI,,55000,100,0.18,54900,55500,54800,1000,55000000,328000000000000,5969782550\n'
+        '20261202,000040,거래정지,KOSDAQ,,1000,0,0.00,0,0,0,0,0,10000000,10000\n',
+        encoding='utf-8-sig')
+    rows = list(load_raw.price_rows(path))
+    assert rows[0][:3] == ('005930', date(2026, 12, 2), 'krx')
+    assert rows[0][6] == 55000 and rows[0][-1] == 'KOSPI'
+    assert rows[1][3] == 0 and rows[1][7] == 0  # 거래정지일은 원본대로 0
