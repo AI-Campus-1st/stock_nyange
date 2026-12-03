@@ -1,10 +1,10 @@
 // SCR-00 공통 레이아웃
-// - 헤더(서비스명, 프로필 사진), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
-// - variant="tabs": 하단 탭 바 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바 대신 [닫기]
+// - 헤더(서비스명, 계정 설정 톱니바퀴 버튼), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
+// - variant="tabs": 하단 탭 바·챗봇 버튼 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바·챗봇 버튼 없이 [닫기]
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
 import { Link, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
-import { IconClose } from '../components/icons.jsx'
+import { IconClose, IconSettings } from '../components/icons.jsx'
 import { Offline } from '../components/StatusView.jsx'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
@@ -40,8 +40,8 @@ export default function AppLayout({ variant = 'tabs' }) {
             <strong>스톡냥이</strong>
           </Link>
         )}
-        <Link to="/account" className="avatar-button" aria-label="계정">
-          <img src="/icons/mascot_face.webp" alt="" width="36" height="36" />
+        <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
+          <IconSettings />
         </Link>
       </header>
 
@@ -62,8 +62,13 @@ export default function AppLayout({ variant = 'tabs' }) {
         <p>{DISCLAIMER}</p>
       </footer>
 
-      <ChatbotButton />
-      {variant === 'tabs' && <TabBar />}
+      {/* 레슨 같은 흐름 화면에서는 챗봇 버튼을 숨김 (탭 화면에서만 표시) */}
+      {variant === 'tabs' && (
+        <>
+          <ChatbotButton />
+          <TabBar />
+        </>
+      )}
     </div>
   )
 }

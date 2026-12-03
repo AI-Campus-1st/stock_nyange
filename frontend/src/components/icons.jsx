@@ -68,6 +68,16 @@ export function IconChat(props) {
   )
 }
 
+export function IconSettings(props) {
+  return (
+    <svg {...base} {...props}>
+      {/* 톱니바퀴: 중심 (12, 12), 톱니 8개(바깥 반지름 10, 안쪽 7.4) + 가운데 구멍 */}
+      <path d="M10.59 2.1L13.41 2.1L13.84 4.83L15.77 5.63L18 4L20 6L18.37 8.23L19.17 10.16L21.9 10.59L21.9 13.41L19.17 13.84L18.37 15.77L20 18L18 20L15.77 18.37L13.84 19.17L13.41 21.9L10.59 21.9L10.16 19.17L8.23 18.37L6 20L4 18L5.63 15.77L4.83 13.84L2.1 13.41L2.1 10.59L4.83 10.16L5.63 8.23L4 6L6 4L8.23 5.63L10.16 4.83Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
 export function IconClose(props) {
   return (
     <svg {...base} {...props}>
