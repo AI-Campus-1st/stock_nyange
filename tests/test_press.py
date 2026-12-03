@@ -6,6 +6,8 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline' / 'collect'))
 
 from press_collect import FssAlert, Fsc, KoreaKr, Krx, is_investment_alert  # noqa: E402
@@ -134,9 +136,9 @@ def test_krx_fetch_files_until_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path)
     client = _FakeKrxClient()
     files = Krx().fetch_files(client, '261216075', date(2026, 12, 2))
-    assert [f['name'] for f in files] == ['자료.hwp', '자료.pdf']   # 3번째 순번은 파일이 없어 멈춤
+    assert [f['name'] for f in files] == ['자료.hwp', '자료.pdf']
     posts = [c for c in client.calls if c[0] == 'POST']
-    assert [c[3]['code'] for c in posts] == ['code-1', 'code-2', 'code-3']
+    assert [c[3]['code'] for c in posts] == ['code-1', 'code-2']  # 첨부는 최대 2개, 3번째 순번 확인 요청 없음
     assert all(c[3]['tabCode'] == Krx.tab_code and c[3]['tabNumber'] == '0' for c in posts)  # 브라우저와 같은 폼 데이터
     assert all(c[5]['Referer'].endswith('OPN05000000.jsp') for c in posts)
     assert all(c[1] == 'https://file.krx.co.kr/download.jspx' and c[4] == 1 for c in posts)  # 재시도 없음
@@ -150,6 +152,79 @@ def test_control_characters_removed_for_postgres():
     assert normalize_lines('• \x00사례\n\x0c다음') == '• 사례\n다음'
     from press_collect import _clean
     assert _clean([{'text': 'a\x00b', 'size': 3}]) == [{'text': 'ab', 'size': 3}]
+
+
+class _ListClient:
+    '''목록 요청: 처음 두 번은 빈 응답, 세 번째는 JSON (거래소가 잠시 응답을 막는 상황)'''
+    def __init__(self, fail_times):
+        self.fail_times, self.posts = fail_times, 0
+
+    def request(self, method, url, stream=False, params=None, data=None, retries=3, headers=None):
+        if 'GenerateOTP' in url:
+            return type('R', (), {'text': 'code'})()
+        self.posts += 1
+        ok = self.posts > self.fail_times
+        body = '{"output": []}' if ok else ''
+        import json as _json
+        def _json_fn():
+            return _json.loads(body)
+        return type('R', (), {'status_code': 200, 'text': body, 'json': staticmethod(_json_fn)})()
+
+
+def test_krx_list_retries_non_json_then_stops_cleanly(monkeypatch):
+    import press_collect
+    monkeypatch.setattr(press_collect.time, 'sleep', lambda s: None)
+    assert Krx().fetch(_ListClient(2), Krx.list_bld, 'list', {}) == {'output': []}  # 두 번 실패 후 세 번째 성공
+    client = _ListClient(99)
+    assert list(Krx().posts(client, date(2026, 11, 1), date(2026, 12, 2))) == []  # 끝내 실패하면 오류 없이 끝남
+    assert client.posts == 3
+
+
+def test_krx_old_keys_skip_attachment_requests(tmp_path, monkeypatch):
+    '''예전 번호 체계(10자리 YYYYMMDDnn) 게시물은 첨부 요청을 보내지 않음 (빈 응답만 와서 접속 제한의 원인이 됨)'''
+    import press_collect
+    monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path)
+    assert Krx.is_old_key('2025061803') and Krx.is_old_key('2024112101')
+    assert not Krx.is_old_key('261216075') and not Krx.is_old_key('260815721')
+    client = _FakeKrxClient()
+    assert Krx().fetch_files(client, '2025061803', date(2025, 6, 18)) == [] and client.calls == []
+
+
+class _FakeSession:
+    def __init__(self, status, url):
+        self.status, self.url = status, url
+        self.calls = 0
+
+    def request(self, method, url, **kw):
+        self.calls += 1
+        return type('R', (), {'status_code': self.status, 'url': self.url, 'raise_for_status': lambda self: None})()
+
+
+def test_client_stops_immediately_when_blocked(monkeypatch):
+    '''403이나 차단 안내 화면(AccessDenied)이면 재시도 없이 SiteBlocked'''
+    import press_collect
+    monkeypatch.setattr(press_collect.time, 'sleep', lambda s: None)
+    for status, url in [(403, 'https://open.krx.co.kr/x'), (200, 'https://www.krx.co.kr/contents/COM/AccessDenied.jsp')]:
+        client = press_collect.Client()
+        client.session = _FakeSession(status, url)
+        with pytest.raises(press_collect.SiteBlocked):
+            client.request('GET', 'https://open.krx.co.kr/contents/COM/GenerateOTP.jspx')
+        assert client.session.calls == 1
+
+
+def test_krx_uses_slower_interval():
+    import press_collect
+    assert Krx.request_interval >= 3 and press_collect.REQUEST_INTERVAL == 1.0
+
+
+def test_read_keys_handles_powershell_encodings(tmp_path):
+    '''PowerShell로 저장한 키 목록(UTF-16, BOM 있는 UTF-8)도 읽음. 빈 줄·# 줄은 무시'''
+    from press_collect import read_keys
+    text = '2026080405\n\n# 메모\n 261216075 \n'
+    for i, data in enumerate([text.encode('utf-16'), text.encode('utf-8-sig'), text.encode('utf-8')]):
+        f = tmp_path / f'keys{i}.txt'
+        f.write_bytes(data)
+        assert read_keys(f) == {'2026080405', '261216075'}
 
 
 def test_choose_one_format_per_document():

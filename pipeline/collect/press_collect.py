@@ -14,10 +14,12 @@
   - attachments(JSONB): [{name, url, path, size, ext, text_status, text}]
     text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / failed / too_large
 - 담당 공무원 이름·직급·연락처는 저장하지 않음: 상세 화면의 담당자·연락처 칸은 읽지 않고, 본문·첨부 텍스트에서 연락처 표와 전화번호 줄 제거
-- 요청 간격 REQUEST_INTERVAL초, 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
+- 요청 간격 REQUEST_INTERVAL초(출처별 request_interval로 늘림), 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
+- 접속 제한(403, 차단 안내 화면으로 이동)이 감지되면 그 출처의 수집을 즉시 멈춤 (차단 중 요청을 계속 보내지 않게)
 - 실행 (저장소 루트, .env에 POSTGRES_* 필요)
   - 최근 5년 전체: python pipeline/collect/press_collect.py fsc korea_kr fss_alert (krx는 국내 IP에서)
   - 기간 지정: --start 2026-11-01 --end 2026-12-02, 시험: --max-posts 5
+  - 지정한 게시물만: --keys-file krx_missing_keys.txt (한 줄에 게시물 키 하나. 다른 PC에서 못 받은 것만 나눠 받을 때)
   - 이후 RAG 적재: python pipeline/llm/rag_index.py press
 '''
 import argparse
@@ -223,6 +225,14 @@ def _find_records(node, key: str) -> list[dict]:
     return []
 
 
+class SiteBlocked(Exception):
+    '''사이트가 접속을 막음 (403 또는 차단 안내 화면). 재시도하지 않고 그 출처의 수집을 멈춤'''
+
+
+class KrxListError(Exception):
+    '''거래소 목록 응답이 JSON이 아님 (빈 응답 등)'''
+
+
 class Krx:
     '''한국거래소 보도자료 (data_spec 4-5): 일회용 코드 발급 → 목록 JSON POST
 
@@ -232,8 +242,13 @@ class Krx:
       2. POST https://file.krx.co.kr/download.jspx (폼 데이터 code=<1의 응답>, tabCode, tabNumber, 출처 머리글 Referer)
       - 브라우저 요청과 같게 맞춤 (code만 보내면 파일 대신 이름 없는 응답이 옴, 2026-12-03 PC 시험)
       - 파일 이름은 응답 머리글 Content-Disposition (URL 인코딩). file_seq 1은 HWP, 2는 PDF
-      - 상세 응답(block1)의 첨부 목록도 file_seq 1, 2, ... 순번이라, 상세를 따로 받지 않고 file_seq를 1부터 올리며
-        파일이 없을 때까지 요청 (최대 max_files개)
+      - 상세 응답(block1)의 첨부 목록도 file_seq 1, 2, ... 순번. 같은 보도자료가 HWP·PDF로 올라오므로 1·2번만 요청
+        (상세 조회용 일회용 코드 요청 형식은 확인 전이라 사용하지 않음)
+    - 2026-12-03 전체 수집 중 거래소가 비정상 트래픽으로 접속을 일시 제한함 → 다음과 같이 요청을 줄임
+      - 요청 간격 request_interval(4초), 첨부는 최대 2개, 차단이 감지되면 즉시 멈춤
+      - 예전 번호 체계(10자리 YYYYMMDDnn, 대략 2025년 중반 이전) 게시물은 첨부 요청이 빈 응답이라 받는 방법을 확인할 때까지
+        첨부를 요청하지 않음 (목록 정보만 저장)
+      - 하루에 나눠 받기 권장: --max-posts 300
     - 원문 재게시 금지: 내부 분석·RAG 검색용으로만 사용
     '''
     source, publisher = 'krx', '한국거래소'
@@ -242,7 +257,8 @@ class Krx:
     list_bld = 'OPN/05/05000000/opn05000000t1_01'
     file_bld = 'OPN/05/05000000/opn05000000t1_03'
     page_size = 50
-    max_files = 5
+    max_files = 2              # HWP·PDF (3번째 순번 확인 요청은 하지 않음)
+    request_interval = 4.0     # 접속 제한을 받은 뒤 늘린 요청 간격 (초)
     view_url = base + '/contents/OPN/05/05000000/OPN05000000.jsp'
     page_path = '/contents/OPN/05/05000000/OPN05000000T1.jsp'
     tab_code = 'fe3647848b826aa1ddee224c4b5526f4'   # 보도자료 "한국거래소" 탭 (페이지 주소의 # 뒤 값)
@@ -270,9 +286,16 @@ class Krx:
         m = re.search(r'filename\s*=\s*"?([^";]+)"?', content_disposition, flags=re.I)
         return unquote_plus(m.group(1).strip()) if m else None
 
+    @staticmethod
+    def is_old_key(key: str) -> bool:
+        '''예전 번호 체계 (10자리 YYYYMMDDnn, 예: 2025061803). 새 체계는 9자리 (예: 261216075)'''
+        return bool(re.fullmatch(r'20\d{8}', key))
+
     def fetch_files(self, client, key: str, published_at: date) -> list[dict]:
         '''첨부를 file_seq 순서대로 내려받아 process_attachments가 쓰는 경로에 저장하고 [{name, url}] 반환'''
         files = []
+        if self.is_old_key(key):  # 받는 방법 확인 전: 요청하지 않음
+            return files
         if not self.visited:  # 화면을 한 번 열어 쿠키를 받아 둠 (브라우저와 같은 상태)
             client.request('GET', self.view_url)
             self.visited = True
@@ -283,7 +306,7 @@ class Krx:
                 response = client.request('POST', self.download_url, stream=True, retries=1,
                                           data={'code': code, 'tabCode': self.tab_code, 'tabNumber': '0'},
                                           headers={'Referer': self.view_url, 'Origin': self.base})
-            except requests.RequestException as exc:
+            except requests.RequestException as exc:  # SiteBlocked는 잡지 않아 수집 전체가 멈춤
                 if file_seq == 1:
                     log(f'krx {key}: 첫 첨부 요청 실패 ({exc})')
                 break
@@ -308,10 +331,20 @@ class Krx:
     def otp(self, client, bld: str, name: str) -> str:
         return self.otp_with(client, {'bld': bld, 'name': name})
 
-    def fetch(self, client, bld: str, name: str, data: dict) -> dict:
-        code = self.otp(client, bld, name)
-        response = client.request('POST', f'{self.base}/contents/OPN/99/OPN99000001.jspx', params={'code': code}, data=data)
-        return response.json()
+    def fetch(self, client, bld: str, name: str, data: dict, attempts: int = 3) -> dict:
+        '''일회용 코드를 새로 받아 조회. JSON이 아닌 응답(빈 응답 등)은 기다렸다가 새 코드로 다시 시도'''
+        for attempt in range(1, attempts + 1):
+            code = self.otp(client, bld, name)
+            response = client.request('POST', f'{self.base}/contents/OPN/99/OPN99000001.jspx', params={'code': code}, data=data)
+            try:
+                return response.json()
+            except ValueError:
+                head = response.text[:100]
+                if attempt == attempts:
+                    raise KrxListError(f'JSON이 아닌 응답 (상태 {response.status_code}, 앞부분 {head!r})') from None
+                log(f'krx: JSON이 아닌 응답 {attempt}/{attempts} (상태 {response.status_code}, 앞부분 {head!r}), '
+                    f'{attempt * 30}초 뒤 다시 시도')
+                time.sleep(attempt * 30)
 
     @staticmethod
     def parse_records(payload) -> list[tuple[str, Detail]]:
@@ -330,9 +363,14 @@ class Krx:
         self.range = (start, end)
         page = 1
         while True:
-            payload = self.fetch(client, self.list_bld, 'list', {
-                'sch_tp': 'title', 'sch_word': '', 'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}',
-                'curPage': page, 'pageSize': self.page_size})
+            try:
+                payload = self.fetch(client, self.list_bld, 'list', {
+                    'sch_tp': 'title', 'sch_word': '', 'fromdate': f'{start:%Y%m%d}', 'todate': f'{end:%Y%m%d}',
+                    'curPage': page, 'pageSize': self.page_size})
+            except (KrxListError, requests.RequestException) as exc:
+                # 거래소가 잠시 응답을 막은 경우 등: 저장한 게시물은 남아 있어 다시 실행하면 이어서 수집
+                log(f'krx: 목록 {page}쪽 받기 실패 ({exc}). 잠시 뒤 같은 명령을 다시 실행하면 이어서 수집')
+                return
             records = self.parse_records(payload)
             if not records:
                 if page == 1:
@@ -377,6 +415,7 @@ class Client:
         self.session = requests.Session()
         self.session.headers['User-Agent'] = USER_AGENT
         self.last = 0.0
+        self.interval = REQUEST_INTERVAL  # collect()가 출처마다 바꿈
 
     def get(self, url: str, stream: bool = False) -> requests.Response:
         return self.request('GET', url, stream=stream)
@@ -384,13 +423,15 @@ class Client:
     def request(self, method: str, url: str, stream: bool = False, params: dict | None = None,
                 data: dict | None = None, retries: int = RETRIES, headers: dict | None = None) -> requests.Response:
         for attempt in range(1, retries + 1):
-            wait = REQUEST_INTERVAL - (time.monotonic() - self.last)
+            wait = self.interval - (time.monotonic() - self.last)
             if wait > 0:
                 time.sleep(wait)
             self.last = time.monotonic()
             try:
                 response = self.session.request(method, url, timeout=TIMEOUT, stream=stream, params=params, data=data,
                                                 headers=headers)
+                if response.status_code == 403 or 'AccessDenied' in response.url:
+                    raise SiteBlocked(f'{response.status_code} {response.url}')
                 response.raise_for_status()
                 return response
             except requests.RequestException as exc:
@@ -505,13 +546,39 @@ def save(conn, site, key: str, url: str, detail: Detail, attachments: list[dict]
 # 실행
 # ---------------------------------------------------------------------------
 
-def collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None) -> None:
+def read_keys(path: Path) -> set[str]:
+    '''게시물 키 목록 파일 (한 줄에 하나). PowerShell 저장 기본값인 UTF-16과 BOM 있는 UTF-8도 읽음'''
+    data = path.read_bytes()
+    text = data.decode('utf-16') if data[:2] in (b'\xff\xfe', b'\xfe\xff') else data.decode('utf-8-sig')
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith('#')}
+
+
+def collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None,
+            only_keys: set[str] | None = None) -> None:
+    client.interval = getattr(site, 'request_interval', REQUEST_INTERVAL)
+    try:
+        _collect(conn, client, site, start, end, refresh, max_posts, only_keys)
+    except SiteBlocked as exc:
+        log(f'{site.source}: 사이트가 접속을 제한해 수집을 멈춤 ({exc}). 몇 시간 뒤(또는 다음 날) 다시 실행하면 이어서 수집')
+
+
+def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None,
+             only_keys: set[str] | None = None) -> None:
     done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False))
+    if not refresh and only_keys is None and hasattr(site, 'is_old_key'):
+        # 첨부를 요청하지 않는 예전 번호 게시물은 저장만 되어 있으면 끝난 것으로 봄 (매번 다시 저장하지 않게)
+        done |= {k for k in saved_keys(conn, site.source) if site.is_old_key(k)}
     saved = skipped = failed = 0
     for key, url, get_detail in site.posts(client, start, end):
         if max_posts is not None and saved >= max_posts:
             log(f'{site.source}: 시험 수집 {max_posts}건 완료')
             return
+        if only_keys is not None:
+            if only_keys <= done:  # 지정한 게시물을 모두 받았으면 남은 목록은 요청하지 않음
+                log(f'{site.source}: 지정한 게시물 {len(only_keys)}건 모두 처리')
+                break
+            if key not in only_keys:
+                continue
         if key in done:
             skipped += 1
             continue
@@ -546,11 +613,15 @@ def main():
     parser.add_argument('--end', type=date.fromisoformat, default=date.today())
     parser.add_argument('--refresh', action='store_true', help='이미 저장한 게시물도 다시 수집')
     parser.add_argument('--max-posts', type=int, help='출처별 최대 저장 건수 (시험 실행)')
+    parser.add_argument('--keys-file', type=Path, help='이 파일에 적힌 게시물 키만 수집 (한 줄에 하나)')
     args = parser.parse_args()
+    only_keys = read_keys(args.keys_file) if args.keys_file else None
+    if only_keys is not None:
+        log(f'지정한 게시물 {len(only_keys)}건만 수집')
     client = Client()
     with connect() as conn:
         for source in args.sources:
-            collect(conn, client, SITES[source], args.start, args.end, args.refresh, args.max_posts)
+            collect(conn, client, SITES[source], args.start, args.end, args.refresh, args.max_posts, only_keys)
 
 
 if __name__ == '__main__':
