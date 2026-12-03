@@ -130,11 +130,11 @@ def test_normalize_market(value, expected):
     assert st.normalize_market(value) == expected
 
 
-def test_load_fsc_caps_filters_dates(tmp_path):
+def test_load_krx_caps_filters_dates(tmp_path):
     for day, cap in (('20260101', 100), ('20260102', 110), ('20260103', 120)):
-        pd.DataFrame({'basDt': [day], 'srtnCd': ['000010'], 'mrktCtg': ['KOSPI'], 'mrktTotAmt': [cap]}).to_csv(
+        pd.DataFrame({'BAS_DD': [day], 'ISU_CD': ['000010'], 'MKT_NM': ['KOSPI'], 'MKTCAP': [cap]}).to_csv(
             tmp_path / f'{day}.csv', index=False, encoding='utf-8-sig')
-    caps = st.load_fsc_caps(tmp_path, start='20260102', end='20260102')
+    caps = st.load_krx_caps(tmp_path, start='20260102', end='20260102')
     assert caps['date'].tolist() == ['20260102']
     assert caps['market_cap'].tolist() == [110]
 

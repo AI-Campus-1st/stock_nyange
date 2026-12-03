@@ -29,13 +29,13 @@ def bs_item(account_id, account_nm, amount, rcept_no):
             'thstrm_amount': amount, 'rcept_no': rcept_no}
 
 
-def write_fsc_day(fsc_dir, bas_dt, rows):
-    frame = pd.DataFrame(rows, columns=['basDt', 'srtnCd', 'itmsNm', 'mrktCtg', 'clpr', 'mkp', 'hipr', 'lopr',
-                                        'trqu', 'trPrc', 'lstgStCnt', 'mrktTotAmt'])
-    frame.to_csv(fsc_dir / f'{bas_dt}.csv', index=False, encoding='utf-8-sig')
+def write_price_day(price_dir, bas_dt, rows):
+    frame = pd.DataFrame(rows, columns=['BAS_DD', 'ISU_CD', 'ISU_NM', 'MKT_NM', 'TDD_CLSPRC', 'TDD_OPNPRC', 'TDD_HGPRC',
+                                        'TDD_LWPRC', 'ACC_TRDVOL', 'ACC_TRDVAL', 'LIST_SHRS', 'MKTCAP'])
+    frame.to_csv(price_dir / f'{bas_dt}.csv', index=False, encoding='utf-8-sig')
 
 
-def fsc_row(bas_dt, code, market, cap):
+def price_row(bas_dt, code, market, cap):
     return [bas_dt, code, '종목', market, 0, 0, 0, 0, 0, 0, 0, cap]
 
 
@@ -76,25 +76,25 @@ def sample(tmp_path):
         # C: 사업보고서 없음 (건너뜀)
         fs_record('000030', 2023, None, [], status='skipped_no_report', fs_div=None),
     ])
-    fsc = tmp_path / 'fsc'
-    fsc.mkdir()
+    prices = tmp_path / 'prices'
+    prices.mkdir()
     # 2024-03-18(월) ~ 2024-03-22(금) 주: 20일 수요일 하루만 휴장이라 가정하고 파일 없음
     for bas_dt in ['20240318', '20240319', '20240321', '20240322']:
-        write_fsc_day(fsc, bas_dt, [
-            fsc_row(bas_dt, '000010', 'KOSPI', 400),
-            fsc_row(bas_dt, '000015', 'KOSPI', 50),     # 우선주
-            fsc_row(bas_dt, '000020', 'KOSPI', 30),     # 자본잠식
-            fsc_row(bas_dt, '000030', 'KOSPI', 70),     # 자본 없음
-            fsc_row(bas_dt, '900010', 'KOSDAQ', 999),   # 코스닥
+        write_price_day(prices, bas_dt, [
+            price_row(bas_dt, '000010', 'KOSPI', 400),
+            price_row(bas_dt, '000015', 'KOSPI', 50),     # 우선주
+            price_row(bas_dt, '000020', 'KOSPI', 30),     # 자본잠식
+            price_row(bas_dt, '000030', 'KOSPI', 70),     # 자본 없음
+            price_row(bas_dt, '900010', 'KOSDAQ', 999),   # 코스닥
         ])
     # 다음 주 금요일이 휴장이라 목요일이 마지막 거래일
-    write_fsc_day(fsc, '20240328', [fsc_row('20240328', '000010', 'KOSPI', 500)])
-    return fin, fsc
+    write_price_day(prices, '20240328', [price_row('20240328', '000010', 'KOSPI', 500)])
+    return fin, prices
 
 
 def test_weekly_pbr_uses_last_trading_day_and_point_in_time_equity(sample):
-    fin, fsc = sample
-    result = kp.compute_weekly_pbr(kp.load_fsc_market_caps(fsc), kp.load_equity(fin))
+    fin, prices = sample
+    result = kp.compute_weekly_pbr(kp.load_krx_market_caps(prices), kp.load_equity(fin))
 
     assert [str(d) for d in result['date']] == ['2024-03-22', '2024-03-28']
 
@@ -112,11 +112,11 @@ def test_weekly_pbr_uses_last_trading_day_and_point_in_time_equity(sample):
 
 def test_equity_not_used_before_receipt(sample, tmp_path):
     fin, _ = sample
-    fsc = tmp_path / 'fsc_early'
-    fsc.mkdir()
+    prices = tmp_path / 'prices_early'
+    prices.mkdir()
     # 접수일 당일(2024-03-20)이 그 주 마지막 거래일이면 아직 2022 사업연도 자본 80을 써야 함
-    write_fsc_day(fsc, '20240320', [fsc_row('20240320', '000010', 'KOSPI', 400)])
-    result = kp.compute_weekly_pbr(kp.load_fsc_market_caps(fsc), kp.load_equity(fin))
+    write_price_day(prices, '20240320', [price_row('20240320', '000010', 'KOSPI', 400)])
+    result = kp.compute_weekly_pbr(kp.load_krx_market_caps(prices), kp.load_equity(fin))
     assert math.isclose(result.iloc[0]['pbr'], 400 / 80)
 
 

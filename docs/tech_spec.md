@@ -225,7 +225,7 @@ Nov 30, 2026 · @안현우
 | 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
-| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), 금융위 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
+| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
 | 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
@@ -437,6 +437,7 @@ Nov 30, 2026 · @안현우
 | 매출 | `coin_orders` 결제 완료(`paid`) 주문 기준. 기간 7·30·90·365일의 매출, 결제 건수, 결제 회원, ARPPU(결제 회원당 매출), 결제 회원 비율(기간 결제 회원 / 전체 회원), 가입 후 첫 결제까지 일수 중앙값, 일별·월별·상품별 매출. 모의 결제(`provider = mock`)는 기본 제외. 환불은 아직 없음. 현재 `coin_orders`는 회원 삭제 시 함께 삭제(ON DELETE CASCADE)되어 탈퇴 회원 매출이 빠짐 |
 | 버그 제보 | [앱 버그] [문항 신고] 두 종류를 한 화면에서 전환. 목록(상태 필터), 상세, 상태(new / in_progress / resolved / wontfix)·담당 관리자·관리자 메모 저장(감사 기록 `bug_report_update`·`question_report_update`, 해결·처리 안 함으로 바꾸면 `resolved_at` 기록). 두 종류의 새 제보(`new`) 합계를 사이드바 메뉴 이름에, 종류별 수를 홈과 로그인 직후 알림에 표시 |
 | 문항 신고 | `question_reports`(문항 카드 "문제가 이상해요")를 문항 원문·보기·정답·해설·출처·출제 여부와 함께 표시, 같은 문항에 들어온 신고 수 표시. [출제 중지]는 `learn_questions.reviewed = FALSE`(사유 필수, 감사 기록 `question_pause`)로 바꿔 재검수 전까지 출제·재출제에서 제외. 문항 내용은 원본 문항 데이터에서 고친 뒤 [출제 재개](`reviewed = TRUE`, `reviewed_by` = 관리자 아이디, 감사 기록 `question_resume`) |
+| 홈: 데이터 갱신 상태 | 앱 데이터 기준일(KRX 시세 마지막 거래일)과 `pipeline_runs`의 단계별 마지막 실행·마지막 성공·오류. 상태는 정상 / 실행 중 / 최근 실행 실패 / 갱신 지연(daily 36시간, weekly 8일 넘게 성공 없음) / 수동 실행(local). 지연·실패 단계는 경고 표시 |
 | 통계 계산 위치 | `admin/admin_core/analytics.py` (순수 함수, 테스트 `tests/test_admin_analytics.py`). 화면에서 5분 동안 결과 재사용 |
 
 ## 7. 데이터 명세
@@ -629,6 +630,7 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
 | GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-50 |

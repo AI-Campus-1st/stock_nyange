@@ -147,12 +147,12 @@ CREATE TABLE raw_delisting (
 );
 
 -- 일별 종목 시세
--- - 금융위 주식시세정보(source='fsc', 2026-12-01까지), KRX Open API 일별매매정보(source='krx', 일 갱신),
---   FinanceDataReader 수정주가(source='fdr')를 출처별로 보관. fsc·krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
+-- - KRX Open API 일별매매정보(source='krx', 2020-01-02부터 일 갱신)와 FinanceDataReader 수정주가(source='fdr')를 출처별로 보관
+--   (금융위 주식시세정보 source='fsc'는 KRX로 통일하며 삭제). krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
 CREATE TABLE raw_prices (
     stock_code      VARCHAR(12)  NOT NULL,
     trade_date      DATE         NOT NULL,
-    source          TEXT         NOT NULL,            -- fsc / krx / fdr
+    source          TEXT         NOT NULL,            -- krx / fdr
     open            NUMERIC(14, 2),
     high            NUMERIC(14, 2),
     low             NUMERIC(14, 2),
