@@ -87,8 +87,11 @@ def test_krx_records_and_alert_keywords():
 
 
 def test_krx_file_download_params_and_filename():
-    assert Krx.file_otp_params('261216075', 2) == {'name': 'fileDown', 'filetype': 'att',
-                                                   'url': 'OPN/05/05000000/opn05000000t1_03', 'seq': '261216075', 'file_seq': 2}
+    # 2026-12-03 브라우저 개발자 도구로 확인한 코드 발급 요청 항목
+    assert Krx.file_otp_params('261216075', 2, date(2025, 12, 3), date(2026, 12, 3)) == {
+        'name': 'fileDown', 'filetype': 'att', 'url': 'OPN/05/05000000/opn05000000t1_03', 'sch_tp': 'title', 'sch_word': '',
+        'fromdate': '20251203', 'todate': '20261203', 'pagePath': '/contents/OPN/05/05000000/OPN05000000T1.jsp',
+        'curPage': 1, 'pageSize': 6, 'seq': '261216075', 'file_seq': 2}
     header = ('attachment; filename=%28%EB%B3%B4%EB%8F%84%EC%B0%B8%EA%B3%A0%EC%9E%90%EB%A3%8C%29+%ED%95%A9%EB%8F%99'
               '%EB%8C%80%EC%9D%91%EB%8B%A8+%EC%A0%81%EB%B0%9C.pdf')
     assert Krx.filename_from(header) == '(보도참고자료) 합동대응단 적발.pdf'  # 2026-12-03 실제 응답 머리글 형식
@@ -116,8 +119,10 @@ class _FakeKrxClient:
     def __init__(self):
         self.calls = []
 
-    def request(self, method, url, stream=False, params=None, data=None, retries=3):
-        self.calls.append((method, url, params, data, retries))
+    def request(self, method, url, stream=False, params=None, data=None, retries=3, headers=None):
+        self.calls.append((method, url, params, data, retries, headers))
+        if url.endswith('OPN05000000.jsp'):  # 쿠키를 받기 위한 화면 열기
+            return None
         if 'GenerateOTP' in url:
             return type('R', (), {'text': f' code-{params["file_seq"]} '})()
         names = {'code-1': '%EC%9E%90%EB%A3%8C.hwp', 'code-2': '%EC%9E%90%EB%A3%8C.pdf'}
@@ -131,8 +136,11 @@ def test_krx_fetch_files_until_missing(tmp_path, monkeypatch):
     files = Krx().fetch_files(client, '261216075', date(2026, 12, 2))
     assert [f['name'] for f in files] == ['자료.hwp', '자료.pdf']   # 3번째 순번은 파일이 없어 멈춤
     posts = [c for c in client.calls if c[0] == 'POST']
-    assert [c[3] for c in posts] == [{'code': 'code-1'}, {'code': 'code-2'}, {'code': 'code-3'}]
+    assert [c[3]['code'] for c in posts] == ['code-1', 'code-2', 'code-3']
+    assert all(c[3]['tabCode'] == Krx.tab_code and c[3]['tabNumber'] == '0' for c in posts)  # 브라우저와 같은 폼 데이터
+    assert all(c[5]['Referer'].endswith('OPN05000000.jsp') for c in posts)
     assert all(c[1] == 'https://file.krx.co.kr/download.jspx' and c[4] == 1 for c in posts)  # 재시도 없음
+    assert sum(1 for c in client.calls if c[1].endswith('OPN05000000.jsp')) == 1  # 화면은 한 번만 열기
     assert (tmp_path / 'krx' / '2026' / '261216075' / '2_자료.pdf').read_bytes() == b'%PDF-1.4 test'
 
 
