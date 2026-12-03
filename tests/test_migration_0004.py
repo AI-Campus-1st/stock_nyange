@@ -1,10 +1,10 @@
-'''Alembic 0004 용례 후보 풀 마이그레이션 정합성 테스트 (DB 없이 파일 내용만 확인)'''
+'''Alembic 0004 문항 체계 마이그레이션 정합성 테스트 (DB 없이 파일 내용만 확인)'''
 import importlib.util
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('m0004', ROOT / 'migrations' / 'versions' / '0004_term_examples.py')
+spec = importlib.util.spec_from_file_location('m0004', ROOT / 'migrations' / 'versions' / '0004_question_levels.py')
 m0004 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m0004)
 
@@ -13,18 +13,29 @@ def test_revision_chain():
     assert (m0004.revision, m0004.down_revision) == ('0004', '0003')
 
 
-def test_downgrade_drops_every_created_table_in_reverse():
-    created = re.findall(r'^CREATE TABLE (\w+)', m0004.UPGRADE, flags=re.M)
-    dropped = re.findall(r'^DROP TABLE IF EXISTS (\w+)', m0004.DOWNGRADE, flags=re.M)
-    assert created == m0004.TABLES
-    assert dropped == list(reversed(created))
+def test_downgrade_drops_every_added_column():
+    added = re.findall(r'ADD COLUMN (\w+)', m0004.UPGRADE)
+    removed = re.findall(r'DROP COLUMN IF EXISTS (\w+)', m0004.DOWNGRADE)
+    assert added and sorted(added) == sorted(removed)
 
 
-def test_schema_doc_has_same_tables_and_constraints():
+def test_downgrade_drops_every_added_constraint():
+    added = re.findall(r'ADD CONSTRAINT (\w+)', m0004.UPGRADE)
+    removed = re.findall(r'DROP CONSTRAINT IF EXISTS (\w+)', m0004.DOWNGRADE)
+    assert added and sorted(added) == sorted(removed)
+
+
+def test_schema_doc_has_same_columns_and_constraints():
+    '''docs/schema.sql에도 같은 열과 같은 이름의 제약이 있어야 함'''
     schema = (ROOT / 'docs' / 'schema.sql').read_text(encoding='utf-8')
-    for table in m0004.TABLES:
-        assert f'CREATE TABLE {table} (' in schema
-    for name in re.findall(r'CONSTRAINT (\w+)', m0004.UPGRADE):
-        assert f'CONSTRAINT {name} ' in schema, name
-    for index in re.findall(r'CREATE INDEX (\w+)', m0004.UPGRADE):
-        assert f'CREATE INDEX {index} ' in schema, index
+    for column in re.findall(r'ADD COLUMN (\w+)', m0004.UPGRADE):
+        assert re.search(rf'^\s+{column}\s', schema, flags=re.M), column
+    for constraint in re.findall(r'ADD CONSTRAINT (\w+)', m0004.UPGRADE):
+        assert f'CONSTRAINT {constraint} ' in schema, constraint
+
+
+def test_level_values_match_quiz_doc():
+    '''문항 난이도 값은 docs/quiz/quiz.md의 하수 / 중수 / 고수와 같아야 함'''
+    quiz = (ROOT / 'docs' / 'quiz' / 'quiz.md').read_text(encoding='utf-8')
+    assert '| 구분 | 하수 | 중수 | 고수 |' in quiz
+    assert m0004.UPGRADE.count("IN ('하수', '중수', '고수')") == 2

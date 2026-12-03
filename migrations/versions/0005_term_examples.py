@@ -9,8 +9,8 @@
 '''
 from alembic import context, op
 
-revision = '0004'
-down_revision = '0003'
+revision = '0005'
+down_revision = '0004'
 branch_labels = None
 depends_on = None
 
@@ -57,7 +57,7 @@ TABLES = ['learn_term_examples', 'learn_example_scans']
 
 
 def run_sql(sql):
-    '''여러 문장 SQL을 psycopg로 직접 실행 (0001~0003과 같은 방식, `--sql` 모드는 SQL만 출력)'''
+    '''여러 문장 SQL을 psycopg로 직접 실행 (0001~0004와 같은 방식, `--sql` 모드는 SQL만 출력)'''
     if context.is_offline_mode():
         op.execute(sql)
         return

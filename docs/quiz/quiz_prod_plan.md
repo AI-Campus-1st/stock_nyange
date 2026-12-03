@@ -187,8 +187,8 @@ public_docs (pgvector)
 * 중수 문항은 `underline` 대신 `"prompt": "다음 문장의 ...에게 생기는 변화는?"`을 둠
 * 검수 편의를 위해 `jsonl → xlsx` 변환 스크립트로 검수용 표를 만들 수 있음 (원천은 jsonl 유지)
 
-## 5. 스키마 보완 (Alembic 0003, 0004)
-* 마이그레이션: `migrations/versions/0003_question_levels.py`, 설계 문서 `docs/schema.sql` 동시 반영
+## 5. 스키마 보완 (Alembic 0004, 0005)
+* 마이그레이션: `migrations/versions/0004_question_levels.py`, 설계 문서 `docs/schema.sql` 동시 반영
 
 | 대상 | 변경 | 이유 |
 |---|---|---|
@@ -200,14 +200,14 @@ public_docs (pgvector)
 | `learn_questions` 단어 문항 조건 | CHECK 추가: `purpose = 'word'`이면 `question_key`·`term`·`level`·`stage` 필수, 하수는 `meaning` / `blank`, 중수는 `result` | 적재 단계에서 형식 오류 차단 |
 | `glossary.max_level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 용어별 최고 수준 |
 
-* 용례 후보 풀 (Alembic 0004, `migrations/versions/0004_term_examples.py`)
+* 용례 후보 풀 (Alembic 0005, `migrations/versions/0005_term_examples.py`)
 
 | 대상 | 변경 | 이유 |
 |---|---|---|
 | `learn_term_examples` | 테이블 추가: 용어·분류, 출처 종류·키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키(`learn_questions.question_key` 참조), 탈락 사유. (용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE, `used`이면 문항 키 필수 | 새 자료가 들어와도 후보를 다시 만들지 않고 쌓으며, 사용·탈락 이력 유지 |
 | `learn_example_scans` | 테이블 추가: (용어, 분류, 출처 종류)별 검색한 마지막 날짜 | 증분 추출 |
 
-* 도전 자료 세트 관련 변경(`learn_challenge_sets.set_key` 등)은 `docs/quiz/quiz_prod_plan_high.md` 7장 기준으로 별도 마이그레이션(0005)에서 처리
+* 도전 자료 세트 관련 변경(`learn_challenge_sets.set_key` 등)은 `docs/quiz/quiz_prod_plan_high.md` 7장 기준으로 별도 마이그레이션(0006)에서 처리
 * `public_docs`는 변경 없음 (6장 참고)
 
 ## 6. RAG 활용
@@ -241,7 +241,7 @@ public_docs (pgvector)
 
 | 단계 | 내용 | 산출물 |
 |---|---|---|
-| 0 | 스키마 보완(Alembic 0003), 문서 반영 | 마이그레이션, `schema.sql`·`tech_spec.md` 수정 |
+| 0 | 스키마 보완(Alembic 0004), 문서 반영 | 마이그레이션, `schema.sql`·`tech_spec.md` 수정 |
 | 1 | 파일럿: 1장 빈도 상위 5개 용어(레슨 1개)로 ①~⑥ 전 과정 시범 | 파일럿 문항 15~20개, 형식·스크립트 확정 |
 | 2 | 스크립트 정리: 용례 추출(증분), 자동 검사, 적재, 임베딩 | `extract_term_examples.py scan / export / reject`, `word_questions.py check / load`, `rag_index.py questions` |
 | 3 | 챕터별 확장: 레슨 단위(5개 용어)로 제작·검수 반복 | 1~3장 문항 |

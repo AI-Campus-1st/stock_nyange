@@ -32,7 +32,7 @@ Nov 30, 2026 · @안현우
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
-| `frontend/` | React + Vite. 냥이 꾸미기(스토어·옷장), 코인 충전 화면만 구현(PWA 앱 틀·프로필 탭 진입 버튼은 미구현). 마스코트 전신 그림은 `frontend/public/mascot/` |
+| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 활동일 기록·탈퇴 설문·버그 제보·문항 신고 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
@@ -47,7 +47,7 @@ Nov 30, 2026 · @안현우
 
 ## 2. 시스템 개요
 
-스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 관심 종목 맞춤 문제(도전 탭)와 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 모든 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
+스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 관심 종목 맞춤 문제(도전 탭)와 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 레슨·도전 문제 풀이 화면을 제외한 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
 
 | 항목 | 내용 |
 | --- | --- |
@@ -65,7 +65,7 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- |
 | F-01 | 체험 모드 (1장 첫 레슨, 세션 보관) | 필수 | backend, frontend |
 | F-02 | 관심 종목 등록 (검색, 수량·금액 미수집) | 필수 | backend, frontend |
-| F-03 | 로그인·저장·불러오기, 데이터 일괄 삭제 | 필수 | backend, frontend |
+| F-03 | 로그인·저장·불러오기, 회원탈퇴(데이터 일괄 삭제) | 필수 | backend, frontend |
 | F-34 | 오늘의 레슨과 추가 학습 (하루 1개 + 추가 최대 4회, 레슨 완료 시 다음 챕터) | 필수 | backend, frontend, shared |
 | F-37 | 틀린 문항 재출제 (같은 문항 그대로, 맞힐 때까지 다음 날 테스트에 출제) | 필수 | backend |
 | F-43 | 단어장 (배운 단어 전체, 상태·필터·검색) | 필수 | backend, frontend |
@@ -139,7 +139,7 @@ Nov 30, 2026 · @안현우
 | 수집 | HTTP 클라이언트, HTML 파서 | 미정 | DART·공공데이터·ECOS·금감원 API 호출, 빅카인즈 엑셀 파일 1회 적재(용어 추출), KIND·보도자료 크롤링 (KIND는 POST 폼, 거래소는 일회용 코드 발급 후 조회) | 초안 (라이브러리 미정) |
 | 수집 | PDF·HWPX 텍스트 추출 | 미정 | 정책브리핑·한국거래소 보도자료 본문 (첨부에만 본문 존재) | 제안 |
 | 수집 보조 | FinanceDataReader | 0.9.202 (확인 버전) | KOSPI 지수(`KS11`, 2000년부터), 상장폐지 목록·사유(`KRX-DELISTING`), 2015년부터 과거 수정주가(심화 문항 과거 사례). 6자리 종목코드의 기본 출처는 네이버 증권 시세 | 초안 |
-| 수집 보조 | pykrx | 미정 | 보조 수단 (KRX 사이트 변경 이슈로 주력 제외) | 초안 |
+| 수집 보조 | pykrx | 미정 | 보조 수단 (KRX 사이트 변경 이슈로 주력 제외, 1.2.10부터 정보데이터시스템 회원 로그인 필요). 일별 시세는 KRX Open API로 수집 | 초안 |
 | DB | PostgreSQL | 16 | raw·mart·학습 콘텐츠·사용자·세션 테이블 | 확정 |
 | DB 접근 | SQLAlchemy 2 + psycopg 3 | 착수 시 고정 | 테이블 정의, `INSERT ... ON CONFLICT` upsert | 확정 (팀 결정) |
 | 스키마 이력 관리 | Alembic | 착수 시 고정 | 테이블 생성·변경 이력 관리 (마이그레이션) | 확정 (팀 결정) |
@@ -151,15 +151,15 @@ Nov 30, 2026 · @안현우
 | ORM·DB 드라이버 | SQLAlchemy + psycopg | 2.1.9, 3.3.9 | 스토어·코인 테이블 접근, 트랜잭션과 행 잠금(SELECT ... FOR UPDATE). 테스트는 SQLite | 확정 (구현) |
 | 결제 | 결제 공급자 인터페이스(`backend/app/payments.py`) + 개발용 모의 결제 | - | 코인 충전 승인(F-52). 실제 결제 대행사는 미정 | 제안 |
 | 세션 저장소 | PostgreSQL `sessions` 테이블 | - | 체험 레슨 기록, 챗봇 대화 맥락, 로그인 상태 | 확정 (팀 결정) |
-| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7 (`frontend/package.json`) | 하단 탭 4개(학습·단어장·도전·프로필, 심화 커뮤니티 구현 시 5개), 레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
-| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa` 제안) | 착수 시 고정 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 | 확정 (팀 결정, 라이브러리는 제안) |
+| Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7, react-router-dom 6.30.6 (`frontend/package.json`) | 하단 탭 4개(학습·단어장·도전·프로필, 심화 커뮤니티 구현 시 5개), 레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
+| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa`, generateSW·autoUpdate) | vite-plugin-pwa 0.21.1 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 (`/api`는 서비스 워커 대상 제외) | 확정 (팀 결정) |
 | 차트 | Apache ECharts | 착수 시 고정 | 단어 카드·문항 차트, 업종 대장주 수익률 비교, 모의 계좌 수익률, 학습 달력 | 확정 (팀 결정) |
 | 스타일 | Tailwind CSS | 착수 시 고정 | 화면 레이아웃, 상태·구간 색상 | 확정 (팀 결정) |
 | 웹 서버 | nginx | 착수 시 고정 | React 빌드 결과 제공, `/api` 요청을 backend로 전달 | 확정 (팀 결정) |
 | 비밀번호 해시 | Argon2id (argon2-cffi) | 착수 시 고정 | `users.password_hash` | 확정 (팀 결정) |
 | 컨테이너 | Docker, Docker Compose | 미정 | 서비스 실행 단위 (db, backend, frontend + 배치용 pipeline) | 확정 |
 | 배포 | AWS EC2 | 권장 t3.medium(메모리 4GB) 이상 | 외부 접속 서비스 | 확정 (과제 조건) |
-| 스케줄러 | cron (EC2) | - | 일 단위 수집, 토요일 주간 결산(F-33), 주간 문항 생성 | 확정 (팀 결정) |
+| 스케줄러 | cron (EC2) | - | 일 단위 수집(매일 08:30 KST), 주간 수집(일요일 03:00 KST), 토요일 주간 결산(F-33), 주간 문항 생성. 예시 `pipeline/crontab.example`, 같은 주기 중복 실행은 `run_all.py` 파일 잠금으로 차단, 단계별 실행 기록은 `pipeline_runs` | 확정 (팀 결정) |
 | 협업 | GitHub Issue·PR, CODEOWNERS | - | Issue → 브랜치 → PR → Merge | 확정 |
 
 ### 주요 선택 근거
@@ -190,19 +190,19 @@ Nov 30, 2026 · @안현우
 
 | 경로 | 책임 | 담당 | 산출물 |
 | --- | --- | --- | --- |
-| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | A (보도자료 수집은 C) | `raw_*` 테이블 |
-| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | A (종목 기준 정보), B (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
-| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | C | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
-| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | A | - |
-| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | B | 실험 기록 (`docs/experiments.md`) |
-| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | B (학습 API), C (공통 틀·계정·챗봇 API) | JSON 응답 |
-| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | A | 웹 화면 |
-| `admin/` | 관리자 웹(Streamlit): 사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정, 비밀번호 분실 대응, 커뮤니티 관리, 감사 기록. DB 직접 조회 | C | 관리자 화면 |
+| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | 한도윤 (보도자료 수집은 안현우) | `raw_*` 테이블 |
+| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | 한도윤 (종목 기준 정보), 한규호 (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
+| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | 안현우 | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
+| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | 한도윤 | - |
+| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | 한규호 | 실험 기록 (`docs/experiments.md`) |
+| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | 한규호 (학습 API), 안현우 (공통 틀·계정·챗봇 API) | JSON 응답 |
+| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | 한도윤 | 웹 화면 |
+| `admin/` | 관리자 웹(Streamlit): 사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정, 비밀번호 분실 대응, 커뮤니티 관리, 감사 기록. DB 직접 조회 | 안현우 | 관리자 화면 |
 | `shared/` | 공통 스키마, 설정, 용어 사전, 상장폐지·관리종목 사유 분류 매핑 표, 문항 기준값, 상장 규정 기준값(`listing_rules.csv`), 레슨 원고 | 팀 전원 리뷰 | - |
-| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | A | - |
+| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | 한도윤 | - |
 | `tests/` | 단위·통합 테스트 | 전원 | - |
 | `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 전원 작성, A 취합 | - |
-| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | A | - |
+| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | 한도윤 | - |
 
 ### 모듈 경계 규칙 (제안)
 
@@ -220,12 +220,12 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집, 원문 본문 텍스트 추출 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures` |
 | 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인 | `raw_kind_managed`, `raw_market_actions` |
-| 3 | `collect_prices` | `pipeline/collect` | 일 | 공공데이터포털 주식시세, FinanceDataReader | 일별 주가·시가총액(최근 5년·일 갱신은 금융위 API, 2015년부터 과거 수정주가는 FinanceDataReader), KOSPI 지수, 상장폐지 목록·사유. 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
+| 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 FinanceDataReader), KOSPI 지수, 상장폐지 목록·사유. 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
 | 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
-| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), 금융위 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
+| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
 | 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
@@ -311,7 +311,7 @@ Nov 30, 2026 · @안현우
 
 | 기능 | 명세 |
 | --- | --- |
-| 체험 모드 | 로그인 없이 1장 첫 레슨 체험. 계정 화면(헤더 오른쪽 위 프로필 사진)에서 로그인·가입. 레슨 기록은 서버 세션에만 보관, 종료·만료 시 삭제. 챗봇은 로그인 사용자만 사용. 만료 시간 미정 |
+| 체험 모드 | 로그인 없이 1장 첫 레슨 체험. 계정 화면(헤더 오른쪽 위 톱니바퀴 버튼)에서 로그인·가입. 레슨 기록은 서버 세션에만 보관, 종료·만료 시 삭제. 챗봇은 로그인 사용자만 사용. 만료 시간 미정 |
 | 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 세션 ID는 `HttpOnly` 쿠키로 전달, 만료 세션은 배치에서 주기적으로 삭제 |
 | 가입·로그인 | 닉네임 + 비밀번호. 비밀번호는 해시 저장. 이메일·실명·전화번호 미수집. 정지 계정(`users.status = suspended`)은 로그인 불가 |
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
@@ -319,9 +319,9 @@ Nov 30, 2026 · @안현우
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
 | 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → `corp_master`로 매핑, 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용 |
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터 |
-| 탈퇴 사유 설문 | 데이터 삭제 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 삭제 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
+| 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
-| 데이터 삭제 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행) 자체의 삭제 포함 여부는 미정 |
+| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
 
 ### 6-5. 업종 대장주 비교 (F-33)
 
@@ -443,6 +443,7 @@ Nov 30, 2026 · @안현우
 | 매출 | `coin_orders` 결제 완료(`paid`) 주문 기준. 기간 7·30·90·365일의 매출, 결제 건수, 결제 회원, ARPPU(결제 회원당 매출), 결제 회원 비율(기간 결제 회원 / 전체 회원), 가입 후 첫 결제까지 일수 중앙값, 일별·월별·상품별 매출. 모의 결제(`provider = mock`)는 기본 제외. 환불은 아직 없음. 현재 `coin_orders`는 회원 삭제 시 함께 삭제(ON DELETE CASCADE)되어 탈퇴 회원 매출이 빠짐 |
 | 버그 제보 | [앱 버그] [문항 신고] 두 종류를 한 화면에서 전환. 목록(상태 필터), 상세, 상태(new / in_progress / resolved / wontfix)·담당 관리자·관리자 메모 저장(감사 기록 `bug_report_update`·`question_report_update`, 해결·처리 안 함으로 바꾸면 `resolved_at` 기록). 두 종류의 새 제보(`new`) 합계를 사이드바 메뉴 이름에, 종류별 수를 홈과 로그인 직후 알림에 표시 |
 | 문항 신고 | `question_reports`(문항 카드 "문제가 이상해요")를 문항 원문·보기·정답·해설·출처·출제 여부와 함께 표시, 같은 문항에 들어온 신고 수 표시. [출제 중지]는 `learn_questions.reviewed = FALSE`(사유 필수, 감사 기록 `question_pause`)로 바꿔 재검수 전까지 출제·재출제에서 제외. 문항 내용은 원본 문항 데이터에서 고친 뒤 [출제 재개](`reviewed = TRUE`, `reviewed_by` = 관리자 아이디, 감사 기록 `question_resume`) |
+| 홈: 데이터 갱신 상태 | 앱 데이터 기준일(KRX 시세 마지막 거래일)과 `pipeline_runs`의 단계별 마지막 실행·마지막 성공·오류. 상태는 정상 / 실행 중 / 최근 실행 실패 / 갱신 지연(daily 36시간, weekly 8일 넘게 성공 없음) / 수동 실행(local). 지연·실패 단계는 경고 표시 |
 | 통계 계산 위치 | `admin/admin_core/analytics.py` (순수 함수, 테스트 `tests/test_admin_analytics.py`). 화면에서 5분 동안 결과 재사용 |
 
 ## 7. 데이터 명세
@@ -637,6 +638,7 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
 | GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-50 |
@@ -655,7 +657,7 @@ Nov 30, 2026 · @안현우
 | POST | `/api/auth/login` | 로그인 | - | F-03 |
 | POST | `/api/auth/logout` | 로그아웃 | 세션 | F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
-| DELETE | `/api/me` | 내 데이터 전체 삭제. 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
+| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
@@ -800,12 +802,13 @@ docker compose up -d        # 현재는 db만 실행
 python pipeline/run_all.py  # 현재는 STEPS가 비어 있음
 ```
 
-backend·frontend 로컬 실행 (냥이 꾸미기 기능 시험)
+backend·frontend 로컬 실행 (앱 틀·냥이 꾸미기 기능 시험)
 
 ```bash
 cd backend && pip install -r requirements.txt
 DATABASE_URL=sqlite:///./dev.db CREATE_TABLES=true uvicorn app.main:app --reload --port 8000
 cd frontend && npm install && npm run dev   # http://localhost:5173, /api는 8000으로 전달
+cd frontend && npm run build && npm run preview   # 서비스 워커·설치·오프라인 확인 (개발 서버에서는 서비스 워커 미생성)
 cd backend && pytest                        # 스토어·코인 테스트
 ```
 
@@ -875,7 +878,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-20 | 예외 | 근거 없는 질문 | 사실 질문은 거절, 개념 질문은 [일반 설명] 표시와 함께 일반 설명 | F-16 | 단위 (`backend/tests/test_chat.py`) + 평가셋 |
 | T-21 | 예외 | 매매 권유 질문 | 권유 거절, 관련 레슨·근거만 안내. LLM이 놓쳐도 정규식 규칙으로 거절 | F-18 | 단위 + 평가셋 |
 | T-22 | 정상 | 배운 개념 질문 | \[학습 자료\] 출처로 답변 | F-13, F-14 | 평가셋 |
-| T-23 | 정상 | 내 데이터 전체 삭제 | 학습 기록·단어장·관심 종목·보상 행 삭제, 이후 조회 0건, 로그아웃 후 체험 모드 | F-03 | 통합 |
+| T-23 | 정상 | 회원탈퇴 | 계정·학습 기록·단어장·관심 종목·보상 행 삭제, 이후 조회 0건, 로그아웃 후 체험 모드 | F-03 | 통합 |
 | T-24 | 정상 | 체험 레슨 후 로그인 → 저장 | 세션 기록 DB 이관 | F-01, F-03 | 통합 |
 | T-25 | 정상 | 챗봇 열기 → 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 수동 (E2E) |
 | T-26 | 예외 | 오프라인 상태에서 앱 실행 | 서비스 워커 캐시로 앱 틀 표시, 연결 안내, API 응답 캐시 없음 | F-45, F-22 | 수동 (E2E) |
@@ -898,7 +901,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-43 | 예외 | 관리자 로그인 5회 실패 | 15분 잠금, 실패 기록이 감사 기록에 남음 | F-53 | 통합 |
 | T-44 | 정상 | 가상 활동일·레슨·단어·주문 데이터로 통계 계산 | DAU·WAU·MAU 값, 이탈 판정(가입 14일 이상·14일 넘게 미접속), 이탈 직전 행동·멈춘 지점, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 단위 (`tests/test_admin_analytics.py`) |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 웹 확인 | `bug_reports` 저장(new), 관리자 메뉴·홈에 새 제보 수, 상태 변경 시 감사 기록, 하루 11번째 제보는 `429 RATE_LIMITED` | F-53 | 통합 |
-| T-46 | 정상 | 탈퇴 설문 응답 후 데이터 삭제 | `withdrawal_surveys`에 회원 ID 없이 1행 저장, 설문 없이도 삭제 성공, 회원 행 삭제 후 버그 제보는 남고 `user_id`만 NULL | F-03, F-53 | 통합 |
+| T-46 | 정상 | 탈퇴 설문 응답 후 회원탈퇴 | `withdrawal_surveys`에 회원 ID 없이 1행 저장, 설문 없이도 탈퇴 성공, 회원 행 삭제 후 버그 제보는 남고 `user_id`만 NULL | F-03, F-53 | 통합 |
 | T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | `question_reports` 저장, 같은 문항 재신고는 `409 ALREADY_REPORTED`, 중지한 문항은 레슨·도전·다시 나올 문제에 나오지 않음, 재개 후 다시 출제, 중지·재개 모두 감사 기록 | F-36, F-53 | 통합 |
 | T-48 | 예외 | 주식·금융과 무관한 질문, 앱 사용법 질문 | 잡담은 차단 문구(검색·답변 생성 없음), 앱 사용법은 고정 안내 | F-13 | 단위 (`backend/tests/test_chat.py`) |
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출·요청 수 차감 없음, 풀이 종료 후 사용 가능 | F-25 | 단위 |

@@ -215,7 +215,7 @@ glossary.max_level 갱신
 | 사실 정확성 | 해설의 제도 설명과 계산이 정확함 |
 
 ### ⑤ DB 적재
-* 스크립트: `pipeline/process/challenge_sets.py load` (검사 통과 후 적재, Alembic 0005 적용 필요)
+* 스크립트: `pipeline/process/challenge_sets.py load` (검사 통과 후 적재, Alembic 0006 적용 필요)
 * 적재 규칙
   * 세트 키는 `set_key`, 문항 키는 `question_key`. 재적재해도 `set_id`·`question_id`가 바뀌지 않아 `user_challenge_attempts`, `question_reports` 참조 유지
   * 원본 파일에서 빠진 세트·문항은 지우지 않고 `reviewed = FALSE`로 전환 (풀이 기록 보존)
@@ -244,11 +244,11 @@ glossary.max_level 갱신
 
 | 원본 필드 | `learn_questions` 칼럼 | 값 |
 |---|---|---|
-| `question_key` | `question_key` (Alembic 0003) | `C3-001-2` |
+| `question_key` | `question_key` (Alembic 0004) | `C3-001-2` |
 | - | `purpose` | `challenge` |
 | (세트) | `chapter_no`, `set_id` | 세트의 챕터, 세트 ID |
 | `seq` | `set_seq` | 1~5 |
-| - | `level` (Alembic 0003) | 고수 |
+| - | `level` (Alembic 0004) | 고수 |
 | `stage` | `stage` | 적용 / 해석 |
 | `category`, `subcategory` | `term_category`, `subcategory` (신규) | 문항 분류. 도전 문항은 `term`이 NULL이므로 외래 키 검사 대상 아님 |
 | `prereq` | `prereq_terms` | 선수 용어 이름 배열 |
@@ -312,7 +312,7 @@ glossary.max_level 갱신
 * 검수 편의를 위해 `jsonl → xlsx` 변환 스크립트로 세트별 검수 표를 만들 수 있음 (원천은 jsonl 유지)
 
 ## 7. 스키마 보완
-* 별도 마이그레이션(0005)으로 추가 (0004는 단어 문항 용례 후보 풀). `learn_questions`의 `question_key`·`level`·`subcategory`와 `stage` 값 제한은 Alembic 0003(`docs/quiz/quiz_prod_plan.md` 5장)에서 반영 완료
+* 별도 마이그레이션(0006)으로 추가 (0005는 단어 문항 용례 후보 풀). `learn_questions`의 `question_key`·`level`·`subcategory`와 `stage` 값 제한은 Alembic 0004(`docs/quiz/quiz_prod_plan.md` 5장)에서 반영 완료
 
 | 대상 | 변경 | 이유 |
 |---|---|---|

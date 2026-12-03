@@ -45,3 +45,35 @@ def test_every_schedule_has_unique_step_names():
 def test_only_rejects_step_from_other_schedule():
     with pytest.raises(SystemExit):
         run_all.main(['--schedule', 'daily', '--only', 'collect_kind'])
+
+
+def test_schedule_lock_blocks_second_run(tmp_path):
+    with run_all.schedule_lock('daily', tmp_path) as first:
+        assert first
+        with run_all.schedule_lock('daily', tmp_path) as second:
+            assert not second
+        with run_all.schedule_lock('weekly', tmp_path) as other:
+            assert other  # 다른 schedule은 따로 잠금
+    with run_all.schedule_lock('daily', tmp_path) as again:
+        assert again  # 앞 실행이 끝나면 다시 잠글 수 있음
+
+
+class FakeRecorder:
+    def __init__(self):
+        self.records = []
+
+    def start(self, step):
+        self.records.append([step, None])
+        return len(self.records) - 1
+
+    def finish(self, run_id, error=None):
+        self.records[run_id][1] = error or 'success'
+
+
+def test_run_steps_records_each_step():
+    def broken():
+        raise RuntimeError('API 오류')
+
+    recorder = FakeRecorder()
+    run_all.run_steps([('ok', lambda: None), ('broken', broken)], recorder)
+    assert recorder.records == [['ok', 'success'], ['broken', "RuntimeError('API 오류')"]]

@@ -79,6 +79,7 @@ python pipeline/llm/rag_index.py all
 
 - 목록·본문·첨부를 받아 `raw_press_releases`에 저장하고, 첨부는 `data/raw/press/`에 보관 (git 미포함). 첨부 HWPX·HWP·PDF 텍스트 추출
 - 한국거래소(`krx`)는 국내 IP에서만 접속되므로 팀원 PC에서 실행
+- 한국거래소는 요청이 몰리면 접속을 일시 제한하므로 하루에 나눠 수집 (`python pipeline/collect/press_collect.py krx --max-posts 300`). 제한이 감지되면 스크립트가 스스로 멈추며, 몇 시간 뒤 같은 명령으로 이어서 수집
 - 시험 수집 (출처별 5건)
 
 ```bash

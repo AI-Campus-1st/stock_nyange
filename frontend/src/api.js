@@ -36,6 +36,7 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  dataStatus: () => request('/api/data-status'),
   wallet: () => request('/api/me/wallet'),
   items: () => request('/api/store/items'),
   purchase: (itemId) => request(`/api/store/items/${encodeURIComponent(itemId)}/purchase`, { method: 'POST' }),

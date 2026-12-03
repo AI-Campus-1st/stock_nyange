@@ -501,7 +501,7 @@ def read_bodies(conn, sets):
 
 
 def set_row_of(s, auto_check):
-    '''원본 세트 → learn_challenge_sets 칼럼 값 (Alembic 0005 칼럼)'''
+    '''원본 세트 → learn_challenge_sets 칼럼 값 (Alembic 0006 칼럼)'''
     src = s['source']
     return {
         'set_key': s['set_key'], 'chapter_no': s['chapter'], 'category': s['category'],
@@ -708,7 +708,7 @@ def run(command, use_db=False, directory=SET_DIR):
                 done = load(conn, items, results, glossary)
             except (psycopg.errors.UndefinedColumn, psycopg.errors.InvalidColumnReference) as e:
                 conn.rollback()
-                print(f'[오류] learn_challenge_sets 칼럼 없음. alembic upgrade head 필요 (Alembic 0005) - {e}')
+                print(f'[오류] learn_challenge_sets 칼럼 없음. alembic upgrade head 필요 (Alembic 0006) - {e}')
                 return 1
         log(f'learn_challenge_sets 세트 {done["sets"]}개, learn_questions 도전 문항 {done["questions"]}개 적재 '
             f'(원본에서 빠져 출제 제외 세트 {done["hidden_sets"]}개, 문항 {done["hidden"]}개), '

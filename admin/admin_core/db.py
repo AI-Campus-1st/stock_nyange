@@ -133,6 +133,19 @@ def dashboard_counts(conn):
                     AND EXISTS (SELECT 1 FROM question_reports r WHERE r.question_id = q.question_id)) AS paused_questions''').fetchone()
 
 
+def pipeline_status(conn):
+    '''파이프라인 단계별 마지막 실행 상태와 마지막 성공 시각 (pipeline_runs)'''
+    return conn.execute(
+        '''SELECT DISTINCT ON (step) step, schedule, status AS last_status, started_at AS last_started_at, error AS last_error,
+                  (SELECT max(finished_at) FROM pipeline_runs s WHERE s.step = r.step AND s.status = 'success') AS last_success_at
+           FROM pipeline_runs r ORDER BY step, started_at DESC''').fetchall()
+
+
+def price_base_date(conn):
+    '''앱 데이터 기준일: KRX 일별 시세의 마지막 거래일'''
+    return conn.execute('SELECT max(trade_date) AS d FROM raw_prices WHERE source = %s', ('krx',)).fetchone()['d']
+
+
 # ---------------------------------------------------------------------------
 # 용어 사전
 # ---------------------------------------------------------------------------

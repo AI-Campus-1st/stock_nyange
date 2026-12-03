@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from app import models  # noqa: F401  (테이블 메타데이터 등록)
 from app.chat.router import router as chat_router
 from app.config import get_settings
+from app.data_status import router as data_status_router
 from app.db import Base, get_db, get_engine
 from app.errors import register_error_handlers
 from app.store import catalog
@@ -34,6 +35,7 @@ app = FastAPI(title='스톡냥이 API', lifespan=lifespan)
 register_error_handlers(app)
 app.include_router(store_router)
 app.include_router(chat_router)
+app.include_router(data_status_router)
 
 
 @app.get('/api/health')

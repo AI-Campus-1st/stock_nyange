@@ -39,7 +39,7 @@ python -m venv .venv
 * 한글 출력이 깨지면 실행 전 환경변수 `PYTHONIOENCODING=utf-8` 지정
 
 ### DB 상태 확인
-* 마이그레이션이 최신(0004)이어야 함: `.venv\Scripts\alembic current` → `0004 (head)`. 아니면 `.venv\Scripts\alembic upgrade head`
+* 마이그레이션이 최신이어야 함(용례 후보 풀 0005 포함): `.venv\Scripts\alembic current` → `0006 (head)`. 아니면 `.venv\Scripts\alembic upgrade head`
 * 용어 사전과 챕터가 적재되어 있어야 함: 비어 있으면 `.venv\Scripts\python pipeline/collect/load_raw.py chapters glossary`
 * 보도자료를 새로 적재했거나 오래 쉬었다면 용례 후보를 먼저 갱신 (3장 ②)
 

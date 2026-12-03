@@ -6,9 +6,10 @@
 - 이용 기간: 첫 활동일(없으면 가입일)부터 마지막 활동일까지 일수
 - 이탈 이유 추정: 탈퇴 설문이 없는 회원도 볼 수 있도록 이탈 직전 행동으로 표시. 원인 단정이 아닌 참고 지표
 - 매출: coin_orders의 결제 완료(paid) 주문. 금액은 원 단위
+- 데이터 갱신 지연: 파이프라인 단계의 마지막 성공이 주기별 허용 시간(STALE_HOURS)보다 오래되면 지연
 '''
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from statistics import median
 
 CHURN_DAYS = 14
@@ -233,3 +234,23 @@ def revenue_summary(orders, total_users, start, end, signup_by_user=None):
         'monthly': [{'월': m, '매출': monthly[m]} for m in sorted(monthly)],
         'by_package': [{'상품': k, **v} for k, v in sorted(by_package.items(), key=lambda kv: -kv[1]['매출'])],
     }
+
+
+# ---------------------------------------------------------------------------
+# 데이터 갱신 상태
+# ---------------------------------------------------------------------------
+
+# 실행 주기별 허용 시간: daily는 하루 1회 실패까지, weekly는 1주 + 하루. local(팀원 PC 수동 실행)은 지연 판단 안 함
+STALE_HOURS = {'daily': 36, 'weekly': 24 * 8}
+
+
+def refresh_state(schedule, last_status, last_success_at, now: datetime):
+    '''단계 하나의 갱신 상태 문구: 정상 / 실행 중 / 최근 실행 실패 / 갱신 지연 / 수동 실행'''
+    limit = STALE_HOURS.get(schedule)
+    if limit is not None and (last_success_at is None or now - last_success_at > timedelta(hours=limit)):
+        return '갱신 지연'
+    if last_status == 'running':
+        return '실행 중'
+    if last_status == 'failed':
+        return '최근 실행 실패'
+    return '정상' if limit is not None else '수동 실행'

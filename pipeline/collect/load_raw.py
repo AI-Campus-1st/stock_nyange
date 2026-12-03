@@ -13,10 +13,12 @@
   - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
   - `raw_indicators`: `data/raw/ecos/ktb_daily.csv` (국고채 금리, source `ecos`)
   - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
+  - `raw_prices`: `data/raw/krx/daily/*.csv` (KRX Open API 일별 시세, source `krx`)
+    - 증분 적재: DB에 있는 마지막 거래일 파일부터 다시 읽음 (첫 적재는 전체)
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices (생략 시 전체)
 """
 import argparse
 import csv
@@ -45,6 +47,7 @@ NEWS_DIR = ROOT / 'data' / 'raw' / 'bigkinds'
 GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
 ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
 CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
+KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
@@ -396,10 +399,44 @@ def load_corp_info(conn):
     load_batches(conn, 'raw_corp_info', columns, ['corp_code'], corp_info_rows(read_jsonl(CORP_INFO_PATH), stock_codes))
 
 
+def to_int(value):
+    '''정수 문자열을 int로. 빈 값·'-'는 None'''
+    amount = to_amount(value)
+    return int(amount) if amount is not None else None
+
+
+def price_rows(path):
+    '''KRX 일별 시세 CSV 1개를 raw_prices 행으로. 거래정지일은 원본대로 시가·고가·저가·거래량 0 (금융위 시세와 같은 규칙)'''
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            close = to_amount(r['TDD_CLSPRC'])
+            if close is None:
+                continue
+            yield (r['ISU_CD'].strip(), to_date(r['BAS_DD'], '%Y%m%d'), 'krx', to_amount(r['TDD_OPNPRC']),
+                   to_amount(r['TDD_HGPRC']), to_amount(r['TDD_LWPRC']), close, to_int(r['ACC_TRDVOL']),
+                   to_int(r['ACC_TRDVAL']), to_int(r['MKTCAP']), to_int(r['LIST_SHRS']), blank(r['MKT_NM']))
+
+
+def load_prices(conn, price_dir=KRX_PRICE_DIR):
+    with conn.cursor() as cur:
+        cur.execute('SELECT max(trade_date) FROM raw_prices WHERE source = %s', ('krx',))
+        last = cur.fetchone()[0]
+    since = last.strftime('%Y%m%d') if last else ''
+    paths = sorted(p for p in Path(price_dir).glob('*.csv') if p.stem >= since)
+    log(f'raw_prices 대상 파일 {len(paths)}개 (기준 {since or "전체"})')
+    columns = ['stock_code', 'trade_date', 'source', 'open', 'high', 'low', 'close', 'volume',
+               'trading_value', 'market_cap', 'listed_shares', 'market']
+
+    def rows():
+        for path in paths:
+            yield from price_rows(path)
+    load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
+
+
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
-    'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info,
+    'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info, 'prices': load_prices,
 }
 
 
