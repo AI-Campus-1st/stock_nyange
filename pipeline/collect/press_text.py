@@ -5,6 +5,7 @@
   - HWPX: ZIP 안 Contents/section*.xml의 문단(<hp:p>)별 글자(<hp:t>). 표 안 문단은 따로 한 줄 (바깥 문단에 섞지 않음)
   - HWP 5.0: OLE 파일의 BodyText/Section* 스트림(압축 시 zlib)에서 문단 글자 레코드(태그 67)를 UTF-16으로 읽음
   - PDF: pypdf 텍스트 추출 (한글 띄어쓰기가 빠지는 경우가 있어 같은 문서의 HWPX·HWP가 없을 때만 사용)
+- 추출 함수는 확장자가 아닌 파일 앞부분(매직 바이트)으로 고름. 알 수 없는 앞부분이면 확장자 기준
 - 같은 문서를 여러 형식으로 올린 경우(예: 같은 이름의 .hwpx와 .pdf) HWPX > HWP > PDF 순으로 하나만 사용
 - 담당자 연락처: 공무원 이름·직급·전화번호는 저장하지 않음 (data_spec 4-1)
   - "담당 부서"로 시작하는 연락처 표 구간(문장이 아닌 짧은 줄이 이어지는 부분)과 전화번호가 들어간 줄을 제거
@@ -171,6 +172,13 @@ def is_html(head: bytes) -> bool:
 
 
 EXTRACTORS = {'.hwpx': hwpx_text, '.hwp': hwp_text, '.pdf': pdf_text}
+# 파일 앞부분(매직 바이트) → 형식. HWPX는 ZIP, HWP 5.0은 OLE 복합 문서
+MAGIC_BYTES = ((b'PK\x03\x04', '.hwpx'), (b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', '.hwp'), (b'%PDF', '.pdf'))
+
+
+def detect_format(data: bytes) -> str | None:
+    '''파일 앞부분으로 문서 형식 판별 (이름은 .hwpx인데 내용은 HWP인 첨부가 있음). 알 수 없으면 None'''
+    return next((ext for magic, ext in MAGIC_BYTES if data.startswith(magic)), None)
 
 
 def scrub_contacts(text: str) -> str:
