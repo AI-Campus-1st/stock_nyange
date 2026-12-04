@@ -343,12 +343,40 @@ def test_falls_back_to_other_format_of_same_document(tmp_path, monkeypatch):
     assert (out['참고.hwpx']['text_status'], out['참고.hwpx']['error'], out['참고.pdf']['text_status']) == ('replaced', 'ValueError', 'extracted')
 
 
-def test_failed_stays_failed_when_no_other_format_works(tmp_path, monkeypatch):
+def test_unreadable_stays_when_no_other_format_works(tmp_path, monkeypatch):
     def broken(data):
-        raise ValueError('손상')
+        raise ValueError('배포용 문서')
     bodies = {'자료.hwpx': b'PK', '자료.pdf': b'%PDF-1.4'}
     out, _ = _process(tmp_path, monkeypatch, list(bodies), bodies, {'.hwpx': broken, '.pdf': lambda data: ''})
-    assert (out['자료.hwpx']['text_status'], out['자료.pdf']['text_status']) == ('failed', 'empty')  # 다음 실행 때 다시 시도
+    assert (out['자료.hwpx']['text_status'], out['자료.hwpx']['error'], out['자료.pdf']['text_status']) == \
+        ('unreadable', 'ValueError', 'empty')  # 받은 파일의 추출 오류는 재시도하지 않음
+
+
+def test_download_error_is_failed(tmp_path, monkeypatch):
+    import requests
+
+    class Client(_FakeDownloadClient):
+        def download(self, url, path):
+            raise requests.ConnectionError('끊김')
+    import press_collect
+    monkeypatch.setattr(press_collect, 'ROOT', tmp_path)
+    monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path / 'press')
+    out = press_collect.process_attachments(Client({}), KoreaKr(), '1', date(2026, 12, 2), [{'name': '자료.pdf', 'url': 'u'}])
+    assert (out[0]['text_status'], out[0]['error']) == ('failed', 'ConnectionError')  # 내려받기 실패만 다음 실행 때 다시 시도
+
+
+def test_extractor_chosen_by_magic_bytes(tmp_path, monkeypatch):
+    # 이름은 .hwpx인데 내용은 HWP(OLE)인 첨부: HWP 추출 함수로 읽음
+    ole = b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' + b'\x00' * 8
+    out, _ = _process(tmp_path, monkeypatch, ['자료.hwpx'], {'자료.hwpx': ole},
+                      {'.hwp': lambda data: 'HWP 본문', '.hwpx': lambda data: 'HWPX 함수가 잘못 쓰임'})
+    assert (out['자료.hwpx']['text_status'], out['자료.hwpx']['text']) == ('extracted', 'HWP 본문')
+
+
+def test_detect_format():
+    from press_text import detect_format
+    assert detect_format(b'PK\x03\x04rest') == '.hwpx' and detect_format(b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1') == '.hwp'
+    assert detect_format(b'%PDF-1.7') == '.pdf' and detect_format(b'\x9b DRMONE  This D') is None  # 모르는 앞부분은 확장자 기준
 
 
 def test_empty_text_is_empty_not_failed(tmp_path, monkeypatch):
@@ -407,11 +435,11 @@ def test_saved_keys_retries_only_failed():
     source = 'test_saved_keys'  # 실제 출처(korea_kr 등)와 겹치지 않는 시험 전용 값
     try:
         for key, statuses in {'missing': ['missing', 'extracted'], 'empty': ['empty'], 'replaced': ['replaced', 'extracted'],
-                              'failed': ['missing', 'failed']}.items():
+                              'unreadable': ['unreadable'], 'failed': ['missing', 'failed']}.items():
             conn.execute('''INSERT INTO raw_press_releases (source, source_key, title, published_at, url, attachments)
                             VALUES (%s, %s, %s, %s, %s, %s)''',
                          (source, key, '시험', date(2026, 12, 2), 'http://test', Jsonb([{'text_status': s} for s in statuses])))
-        assert press_collect.saved_keys(conn, source, True, True) == {'missing', 'empty', 'replaced'}
+        assert press_collect.saved_keys(conn, source, True, True) == {'missing', 'empty', 'replaced', 'unreadable'}
     finally:
         conn.rollback()
         conn.close()
