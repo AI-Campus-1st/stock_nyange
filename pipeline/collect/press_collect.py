@@ -176,9 +176,13 @@ class FssAlert(ListSite):
 
 
 class KoreaKr(ListSite):
-    '''정책브리핑 보도자료. 상세 본문은 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출'''
+    '''정책브리핑 보도자료. 상세 본문은 대부분 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출
+
+    - 첨부가 없는 게시물은 상세 페이지 본문(view_cont)을 저장. 끝의 전재 안내 문구(remark)는 제외
+    '''
     source, publisher = 'korea_kr', ''   # 발행 기관은 게시물마다 부처명
     needs_attachments = True              # 본문이 없어 첨부가 없으면 다시 수집
+    body_fallback = True                  # 첨부가 없어도 본문이 있으면 수집 완료로 봄
     base = 'https://www.korea.kr'
     ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회 (data_spec 4-2)
 
@@ -209,9 +213,17 @@ class KoreaKr(ListSite):
         for href, label in re.findall(r'<span><a href="(/common/download\.do\?[^"]+)">(.*?)</a></span>',
                                       _between(head, '<div class="filedown">', '</dl>'), flags=re.S):
             files.append({'name': html_to_text(label), 'url': self.base + href.replace('&amp;', '&')})
+        body = '' if files else self.page_body(page_html)
         return Detail(title=html_to_text(_between(page_html, '<div class="view_title">', '</div>')),
-                      published_at=_date(spans[0] if spans else ''), department=ministry or None, body='',
+                      published_at=_date(spans[0] if spans else ''), department=ministry or None, body=body,
                       attachments=_unique(files))
+
+    @staticmethod
+    def page_body(page_html: str) -> str:
+        '''상세 페이지 본문 텍스트. 전재 안내 문구(<p class="remark">)와 담당자 연락처 제거'''
+        content = _between(page_html, '<div class="view_cont">', '<div class="article_footer">')
+        content = re.sub(r'<p class="remark">.*?</p>', '', content, flags=re.S)
+        return scrub_contacts(html_to_text(content))
 
 
 def _find_records(node, key: str) -> list[dict]:
@@ -503,18 +515,20 @@ def process_attachments(client: Client, site, key: str, published_at: date, file
 # DB
 # ---------------------------------------------------------------------------
 
-def saved_keys(conn, source: str, needs_attachments: bool = False) -> set[str]:
+def saved_keys(conn, source: str, needs_attachments: bool = False, body_fallback: bool = False) -> set[str]:
     '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)
 
     - needs_attachments: 본문을 첨부에서만 얻는 출처(정책브리핑, 한국거래소)는 첨부가 하나도 없는 게시물도 다시 시도
+    - body_fallback: 첨부가 없어도 본문을 저장한 게시물은 완료로 봄 (정책브리핑. 한국거래소 본문은 "첨부 참조"라 해당 없음)
     '''
     rows = conn.execute(
         '''SELECT source_key FROM raw_press_releases
            WHERE source = %s AND NOT EXISTS (
                SELECT 1 FROM jsonb_array_elements(COALESCE(attachments, '[]'::jsonb)) a
                WHERE a->>'text_status' = 'failed')
-             AND (NOT %s OR jsonb_array_length(COALESCE(attachments, '[]'::jsonb)) > 0)''',
-        (source, needs_attachments)).fetchall()
+             AND (NOT %s OR jsonb_array_length(COALESCE(attachments, '[]'::jsonb)) > 0
+                  OR (%s AND COALESCE(body, '') <> ''))''',
+        (source, needs_attachments, body_fallback)).fetchall()
     return {r[0] for r in rows}
 
 
@@ -564,7 +578,8 @@ def collect(conn, client: Client, site, start: date, end: date, refresh: bool, m
 
 def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None,
              only_keys: set[str] | None = None) -> None:
-    done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False))
+    done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False),
+                                            getattr(site, 'body_fallback', False))
     if not refresh and only_keys is None and hasattr(site, 'is_old_key'):
         # 첨부를 요청하지 않는 예전 번호 게시물은 저장만 되어 있으면 끝난 것으로 봄 (매번 다시 저장하지 않게)
         done |= {k for k in saved_keys(conn, site.source) if site.is_old_key(k)}

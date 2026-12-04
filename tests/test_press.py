@@ -69,6 +69,22 @@ def test_korea_kr_list_and_detail():
     assert d.attachments[1]['url'] == 'https://www.korea.kr/common/download.do?fileId=2&tblKey=GMN'
 
 
+KOREA_DETAIL_NO_FILES = '''<div class="view_title"><h1>기업결합 승인</h1></div><div class="article_head"><div class="variety"><div class="info">
+<span>2025.03.05</span><span><a class="gotosite" href="/news">공정거래위원회<i class="tooltip">부처별 뉴스 이동</i></a></span></div></div>
+<!-- S: file Down -->
+<!--// E: file Down --></div>
+<div class="article_body"><div class="view_cont"><p class="0"><span>공정위는 기업결합을 승인하였다.</span></p>
+<p>문의: 044-200-4321</p><div class="hwp_editor_board_content">&nbsp;</div>
+<p class="remark">“이 자료는 공정거래위원회의 보도자료를 전재하여 제공함을 알려드립니다.”</p></div></div>
+<div class="article_footer">이 자료는 텍스트에 한하여 공공누리 제1유형</div>'''
+
+
+def test_korea_kr_saves_page_body_only_without_attachments():
+    d = KoreaKr().parse_detail(KOREA_DETAIL_NO_FILES)
+    assert d.attachments == [] and d.body == '공정위는 기업결합을 승인하였다.'  # 연락처 줄·전재 안내·공공누리 문구 제외
+    assert KoreaKr().parse_detail(KOREA_DETAIL).body == ''  # 첨부가 있으면 본문 대신 첨부 텍스트 사용
+
+
 def test_fss_alert_list_and_detail():
     items = FssAlert.parse_list(ALERT_LIST)
     assert [(i.key, i.published_at) for i in items] == [('249833', date(2026, 11, 13))]
