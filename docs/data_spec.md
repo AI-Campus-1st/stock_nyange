@@ -39,9 +39,9 @@
 
 | 데이터 | 출처 | 방식 | 용도 | 상태 |
 |---|---|---|---|---|
-| 과거 수정주가 | pykrx `stock.get_market_ohlcv` (`adjusted=True`) | 라이브러리. 시가·고가·저가·종가·거래량. 2010년부터, 수시 갱신 | 2020년 이전 과거 사례 문항 차트, 상장폐지 종목 주가, 일별 시세 분할·병합 보정 검증 | 미착수. 이전 출처(FinanceDataReader) 수신 확인 기록은 4-6 (폐지 보통주 593종목) |
-| KOSPI·KOSDAQ 지수 | pykrx `stock.get_index_ohlcv` (KOSPI `1001`, KOSDAQ `2001`) | 라이브러리. 지수 종가. 2000년부터, 일 갱신 | 1장 문항 KOSPI 차트, 급변일 시장 전체 제외 기준 | 미착수. 이전 출처(FinanceDataReader `KS11`·`KQ11`) 수신 확인 기록은 4-6 |
-| KOSPI 투자지표 | pykrx `stock.get_index_fundamental` (KOSPI `1001`) | 라이브러리. 종가, 등락률, PER, PBR, 배당수익률. 일 갱신 | 2장 투자지표 단어 카드 예시 | 미착수 |
+| 과거 수정주가 | pykrx `stock.get_market_ohlcv` (`adjusted=True`) | 라이브러리. 시가·고가·저가·종가·거래량. 2015년부터, 수시 갱신. 대상은 2015년 이후 상장폐지 보통주와 현재 상장 보통주 | 2020년 이전 과거 사례 문항 차트, 상장폐지 종목 주가, 일별 시세 분할·병합 보정 검증 | 미착수. 이전 출처(FinanceDataReader) 수신 확인 기록은 4-6 (폐지 보통주 593종목) |
+| KOSPI·KOSDAQ 지수 | pykrx `stock.get_index_ohlcv` (KOSPI `1001`, KOSDAQ `2001`) | 라이브러리. 지수 종가. 2015년부터, 일 갱신 | 1장 문항 KOSPI 차트, 급변일 시장 전체 제외 기준 | 미착수. 이전 출처(FinanceDataReader `KS11`·`KQ11`) 수신 확인 기록은 4-6 |
+| KOSPI 투자지표 | pykrx `stock.get_index_fundamental` (KOSPI `1001`) | 라이브러리. 종가, 등락률, PER, PBR, 배당수익률. 2015년부터, 일 갱신 | 2장 투자지표 단어 카드 예시 | 미착수 |
 | 업종분류 현황 | 한국거래소 정보데이터시스템 "업종분류 현황" 화면 (유가증권·코스닥 각각) | 수작업. 회원 로그인 후 CSV 내려받기(CP949, 종목코드·종목명·시장구분·업종명·종가·대비·등락률·시가총액). `data/raw/krx/sector/kospi_<기준일>.csv`, `kosdaq_<기준일>.csv`로 저장 (기준일은 파일 종가의 거래일). pykrx `get_market_sector_classifications`는 같은 로그인이 필요해 사용하지 않음 | 업종 대장주 선정과 업종 트렌드 지표(F-33, `pipeline/process/sector_trend.py`, `run_all.py` daily `sector_trend` 단계). 적재: `stock_sectors`, `mart_sector_leaders`, `mart_sector_trend` | 수집·적재 완료 (2026-12-02 기준, 유가증권 935종목 26개 업종, 코스닥 1,836종목 24개 업종. 종가·시가총액이 KRX 일별 시세와 모두 일치. 보통주 2,662종목, 대장주 147개). 업종 변경을 반영하려면 새 파일을 받아 교체 |
 | 상장폐지 목록·사유 | FinanceDataReader `StockListing('KRX-DELISTING')` | 라이브러리. 종목코드, 폐지일, 폐지 사유. 2015년부터, 수시 갱신 | `corp_master` 폐지일, 3장 상장폐지 단어 카드 예시 | 확인 완료 (5장) |
 | 상장 규정 변경 이력 | 한국거래소 규정, 금융위원회 보도자료, KIND 관리종목 지정 공시 | 수작업 정리 (`shared/listing_rules.csv`) | 3장 레슨의 관리종목·상장폐지 기준 (시점별 기준값) | 1차 정리 완료, 일부 원문 대조 필요 (6-3) |
