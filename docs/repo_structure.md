@@ -5,12 +5,12 @@
 ```
 .
 ├── README.md
+├── DOCS_SUBMIT/            # 제출용 기획안·발표자료·주차별 수행일지
 ├── .env.example            # 환경변수 목록 (값 제외)
 ├── docker-compose.yml      # 서비스 구성요소 정의
 ├── .github/                # Issue·PR 템플릿, CODEOWNERS
 ├── docs/                   # 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험 기록
 │   ├── guide/              #   과제 가이드, 평가 항목, 기획안
-│   ├── 수행일지/            #   주차별 수행일지
 │   └── wireframes/         #   화면 구성안
 ├── pipeline/               # 수집 → 정제 → LLM 처리 → 적재
 │   ├── collect/            #   DART, KIND, 주가, 기업기본정보, 보도자료 수집, 뉴스 파일 적재
