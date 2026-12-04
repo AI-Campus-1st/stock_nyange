@@ -22,7 +22,8 @@ from xml.etree import ElementTree as ET
 DOC_PRIORITY = {'.hwpx': 0, '.hwp': 1, '.pdf': 2}   # 낮을수록 우선
 PHONE = re.compile(r'\(?0\d{1,2}\)?[\s.-]?\d{3,4}[\s.-]\d{4}')
 CONTACT_START = re.compile(r'^\s*(담당\s*부서|<?\s*담당\s*부서)')
-CONTACT_LINE_MAX = 40       # 연락처 표의 칸은 짧은 줄. 이보다 긴 줄이 나오면 표가 끝난 것으로 판단
+PDF_PARSING_BUDGET = 3_000_000  # pypdf 내용 스트림 하나의 해석 한도 (기본 2,000,000)
+CONTACT_LINE_MAX = 40      # 연락처 표의 칸은 짧은 줄. 이보다 긴 줄이 나오면 표가 끝난 것으로 판단
 UNSAFE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 # PostgreSQL text·JSONB에 저장할 수 없는 NUL(\x00)과 줄바꿈·탭 외 제어 문자. PDF·HWP 추출 텍스트에 섞여 나오는 경우가 있음
 CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
@@ -154,12 +155,19 @@ def hwp_text(data: bytes) -> str:
 
 
 def pdf_text(data: bytes) -> str:
-    from pypdf import PdfReader
+    from pypdf import PdfReader, apply_configuration
 
-    reader = PdfReader(io.BytesIO(data))
-    if reader.is_encrypted:
-        raise ValueError('암호화된 PDF')
-    return normalize_lines('\n'.join(page.extract_text() or '' for page in reader.pages))
+    # 기본 한도 200만에서 LimitReachedError가 난 2024 나라살림 예산개요(정책브리핑 156614066)가 300만에서 처리됨
+    with apply_configuration(stream_parsing_work_maximum_count=PDF_PARSING_BUDGET):
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise ValueError('암호화된 PDF')
+        return normalize_lines('\n'.join(page.extract_text() or '' for page in reader.pages))
+
+
+def is_html(head: bytes) -> bool:
+    '''파일 앞부분이 HTML 문서인지 (파일이 없을 때 첨부 대신 오는 오류 페이지 감지)'''
+    return head.lstrip(b'\xef\xbb\xbf \t\r\n').lower().startswith((b'<!doctype', b'<html'))
 
 
 EXTRACTORS = {'.hwpx': hwpx_text, '.hwp': hwp_text, '.pdf': pdf_text}

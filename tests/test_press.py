@@ -287,3 +287,131 @@ def test_safe_filename():
     assert safe_filename('a/b:c?.pdf') == 'a_b_c_.pdf'
     long_name = '가' * 200 + '.hwpx'
     assert len(safe_filename(long_name)) == 120 and safe_filename(long_name).endswith('.hwpx')
+
+
+# 정책브리핑 download.do가 파일이 없을 때 첨부 대신 돌려주는 오류 페이지 (Content-Type은 application/x-download)
+ERROR_PAGE = '\r\n<!DOCTYPE html>\r\n<html><body>첨부파일이 존재하지 않습니다</body></html>'.encode()
+
+
+class _FakeDownloadClient:
+    '''주소(=파일 이름)별 응답 본문을 저장. 목록에 없는 주소를 요청하면 KeyError'''
+    def __init__(self, bodies):
+        self.bodies, self.urls = bodies, []
+
+    def download(self, url, path):
+        self.urls.append(url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.bodies[url])
+        return len(self.bodies[url])
+
+
+def _process(tmp_path, monkeypatch, names, bodies, extractors):
+    '''names 순서의 첨부를 처리. extractors로 형식별 추출 함수를 바꿔 실제 문서 없이 시험'''
+    import press_collect
+    monkeypatch.setattr(press_collect, 'ROOT', tmp_path)
+    monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path / 'press')
+    for ext, fn in extractors.items():
+        monkeypatch.setitem(press_collect.EXTRACTORS, ext, fn)
+    client = _FakeDownloadClient(bodies)
+    out = press_collect.process_attachments(client, KoreaKr(), '1', date(2026, 12, 2), [{'name': n, 'url': n} for n in names])
+    return {e['name']: e for e in out}, client
+
+
+def test_html_error_page_is_missing_and_deleted(tmp_path, monkeypatch):
+    import press_collect
+    monkeypatch.setattr(press_collect, 'OUT_DIR', tmp_path / 'press')
+    kept = press_collect.attachment_path(KoreaKr(), '1', date(2026, 12, 2), 2, '자료.hwp')
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(ERROR_PAGE)  # 이전 실행에서 이미 받아 둔 오류 페이지: 내려받기는 건너뛰지만 감지
+    out, client = _process(tmp_path, monkeypatch, ['자료.hwpx', '자료.hwp'], {'자료.hwpx': ERROR_PAGE}, {})
+    assert client.urls == ['자료.hwpx']
+    for name in ('자료.hwpx', '자료.hwp'):
+        assert out[name]['text_status'] == 'missing' and out[name]['path'] is None and out[name]['text'] is None
+    assert list((tmp_path / 'press').rglob('*.hwp*')) == []  # 오류 페이지 파일은 지움
+
+
+def test_falls_back_to_other_format_of_same_document(tmp_path, monkeypatch):
+    def broken(data):
+        raise ValueError('손상')
+    bodies = {'자료.pdf': b'%PDF-1.4', '자료.hwp': b'hwp', '자료.hwpx': ERROR_PAGE, '참고.hwpx': b'PK', '참고.pdf': b'%PDF-1.4'}
+    out, _ = _process(tmp_path, monkeypatch, list(bodies), bodies,
+                      {'.hwp': lambda data: '', '.hwpx': broken, '.pdf': lambda data: 'PDF 본문'})
+    # 자료: HWPX 없음(missing) → HWP 빈 텍스트(empty) → PDF
+    assert [out[n]['text_status'] for n in ('자료.hwpx', '자료.hwp', '자료.pdf')] == ['missing', 'empty', 'extracted']
+    assert out['자료.pdf']['text'] == 'PDF 본문'
+    # 참고: HWPX 추출 오류 → PDF로 대체되어 replaced (오류 이름은 남김)
+    assert (out['참고.hwpx']['text_status'], out['참고.hwpx']['error'], out['참고.pdf']['text_status']) == ('replaced', 'ValueError', 'extracted')
+
+
+def test_failed_stays_failed_when_no_other_format_works(tmp_path, monkeypatch):
+    def broken(data):
+        raise ValueError('손상')
+    bodies = {'자료.hwpx': b'PK', '자료.pdf': b'%PDF-1.4'}
+    out, _ = _process(tmp_path, monkeypatch, list(bodies), bodies, {'.hwpx': broken, '.pdf': lambda data: ''})
+    assert (out['자료.hwpx']['text_status'], out['자료.pdf']['text_status']) == ('failed', 'empty')  # 다음 실행 때 다시 시도
+
+
+def test_empty_text_is_empty_not_failed(tmp_path, monkeypatch):
+    out, _ = _process(tmp_path, monkeypatch, ['스캔.pdf'], {'스캔.pdf': b'%PDF-1.4'}, {'.pdf': lambda data: ''})
+    assert out['스캔.pdf']['text_status'] == 'empty' and out['스캔.pdf']['size'] == 8  # 파일은 남김
+
+
+def test_is_html_detects_error_page_only():
+    from press_text import is_html
+    assert is_html(ERROR_PAGE) and is_html(b'\xef\xbb\xbf<HTML>') and is_html(b'<!doctype html>')
+    assert not is_html(b'%PDF-1.4') and not is_html(b'PK\x03\x04') and not is_html(b'\xd0\xcf\x11\xe0')  # PDF, HWPX(ZIP), HWP(OLE)
+
+
+class _FakeConn:
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+
+def test_page_body_saved_when_no_attachment_text(monkeypatch):
+    import press_collect
+    saved = {}
+    results = {'none': [{'text_status': 'missing'}, {'text_status': 'empty'}], 'some': [{'text_status': 'extracted'}]}
+    monkeypatch.setattr(press_collect, 'saved_keys', lambda *args: set())
+    monkeypatch.setattr(press_collect, 'process_attachments', lambda client, site, key, day, files: results[key])
+    monkeypatch.setattr(press_collect, 'save', lambda conn, site, key, url, detail, attachments: saved.update({key: detail.body}))
+
+    class Site:
+        source = 'test'
+
+        def posts(self, client, start, end):
+            for key in results:
+                yield key, key, lambda: press_collect.Detail('제목', date(2026, 12, 2), None, '', page_body='상세 본문')
+
+    press_collect._collect(_FakeConn(), None, Site(), date(2026, 12, 1), date(2026, 12, 2), refresh=False, max_posts=None)
+    assert saved == {'none': '상세 본문', 'some': ''}  # 첨부 텍스트가 있으면 본문 대신 첨부 사용
+
+
+def test_korea_kr_detail_keeps_page_body_for_fallback():
+    html = KOREA_DETAIL.replace('<iframe src="/docViewer"></iframe>',
+                                '<div class="view_cont"><p>상세 본문</p></div><div class="article_footer">')
+    d = KoreaKr().parse_detail(html)
+    assert len(d.attachments) == 2 and d.body == '' and d.page_body == '상세 본문'
+
+
+def test_saved_keys_retries_only_failed():
+    '''.env의 DB에 시험 행을 넣고 확인한 뒤 되돌림 (commit하지 않음). DB에 접속할 수 없으면 건너뜀'''
+    import press_collect
+    from psycopg.types.json import Jsonb
+    try:
+        conn = press_collect.connect()
+    except Exception as exc:  # noqa: BLE001 - .env 없음, 접속 거부 등
+        pytest.skip(f'DB 접속 불가 ({type(exc).__name__})')
+    source = 'test_saved_keys'  # 실제 출처(korea_kr 등)와 겹치지 않는 시험 전용 값
+    try:
+        for key, statuses in {'missing': ['missing', 'extracted'], 'empty': ['empty'], 'replaced': ['replaced', 'extracted'],
+                              'failed': ['missing', 'failed']}.items():
+            conn.execute('''INSERT INTO raw_press_releases (source, source_key, title, published_at, url, attachments)
+                            VALUES (%s, %s, %s, %s, %s, %s)''',
+                         (source, key, '시험', date(2026, 12, 2), 'http://test', Jsonb([{'text_status': s} for s in statuses])))
+        assert press_collect.saved_keys(conn, source, True, True) == {'missing', 'empty', 'replaced'}
+    finally:
+        conn.rollback()
+        conn.close()
