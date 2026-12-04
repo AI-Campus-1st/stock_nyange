@@ -11,14 +11,17 @@
 - 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
   - 첨부 파일: data/raw/press/<source>/<연도>/<source_key>/<순번>_<파일명> (git 미포함)
   - 첨부 텍스트: 같은 문서의 여러 형식 중 HWPX > HWP > PDF 하나만 추출 (press_text.py). 표·이미지 파일은 내려받기만 함
-    - 고른 형식에서 텍스트를 얻지 못하면(missing·failed·empty) 같은 문서의 다른 형식을 같은 순서로 시도
+    - 추출 함수는 파일 앞부분(매직 바이트)으로 고름 (이름은 .hwpx인데 내용은 HWP인 첨부가 있음)
+    - 고른 형식에서 텍스트를 얻지 못하면(missing·failed·unreadable·empty·too_large) 같은 문서의 다른 형식을 같은 순서로 시도
     - 첨부에서 텍스트를 하나도 얻지 못한 정책브리핑 게시물은 상세 페이지 본문을 body에 저장
   - attachments(JSONB): [{name, url, path, size, ext, text_status, text}]
-    text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / failed / too_large
+    text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / too_large
+                 / failed(내려받기 실패. error에 오류 이름)
+                 / unreadable(받은 파일의 추출 오류: 손상·DRM·배포용 문서 등. error에 오류 이름)
                  / missing(서버에 파일이 없어 HTML 오류 페이지가 옴. 파일은 지우고 path 없음)
                  / empty(추출은 됐지만 텍스트 없음, 스캔 이미지 PDF 등)
-                 / replaced(추출 오류였지만 같은 문서의 다른 형식에서 텍스트를 얻음. error는 남김)
-    다시 시도하는 상태는 failed만 (missing·empty는 다시 받아도 결과가 같고, replaced는 이미 텍스트가 있음)
+                 / replaced(failed·unreadable였지만 같은 문서의 다른 형식에서 텍스트를 얻음. error는 남김)
+    다시 시도하는 상태는 failed만 (unreadable·missing·empty는 다시 받아도 결과가 같고, replaced는 이미 텍스트가 있음)
 - 담당 공무원 이름·직급·연락처는 저장하지 않음: 상세 화면의 담당자·연락처 칸은 읽지 않고, 본문·첨부 텍스트에서 연락처 표와 전화번호 줄 제거
 - 요청 간격 REQUEST_INTERVAL초(출처별 request_interval로 늘림), 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
 - 접속 제한(403, 차단 안내 화면으로 이동)이 감지되면 그 출처의 수집을 즉시 멈춤 (차단 중 요청을 계속 보내지 않게)
@@ -45,8 +48,8 @@ from psycopg.types.json import Jsonb
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from load_raw import ROOT, connect, log  # noqa: E402
-from press_text import (DOC_PRIORITY, EXTRACTORS, choose_documents, clean_text, extension, html_to_text,  # noqa: E402
-                        is_html, safe_filename, scrub_contacts, stem)
+from press_text import (DOC_PRIORITY, EXTRACTORS, choose_documents, clean_text, detect_format, extension,  # noqa: E402
+                        html_to_text, is_html, safe_filename, scrub_contacts, stem)
 
 OUT_DIR = ROOT / 'data' / 'raw' / 'press'
 REQUEST_INTERVAL = 1.0
@@ -493,12 +496,13 @@ def attachment_path(site, key: str, published_at: date, n: int, name: str) -> Pa
 
 
 def extract_text(entry: dict, path: Path) -> None:
-    '''첨부 텍스트 추출 결과를 entry에 기록: extracted / empty(추출됐지만 텍스트 없음, 스캔 이미지 등) / failed'''
+    '''첨부 텍스트 추출 결과를 entry에 기록: extracted / empty(추출됐지만 텍스트 없음, 스캔 이미지 등) / unreadable'''
     try:
-        entry['text'] = scrub_contacts(EXTRACTORS[entry['ext']](path.read_bytes()))
+        data = path.read_bytes()
+        entry['text'] = scrub_contacts(EXTRACTORS[detect_format(data) or entry['ext']](data))
         entry['text_status'] = 'extracted' if entry['text'] else 'empty'
-    except Exception as exc:  # 손상·암호화 문서 등: 그 파일만 실패로 기록하고 계속
-        entry.update(text_status='failed', error=type(exc).__name__)
+    except Exception as exc:  # 손상·DRM·배포용 문서 등: 다시 받아도 같아 재시도하지 않고 오류 이름만 남김
+        entry.update(text_status='unreadable', error=type(exc).__name__)
 
 
 def process_attachments(client: Client, site, key: str, published_at: date, files: list[dict]) -> list[dict]:
@@ -536,7 +540,7 @@ def process_attachments(client: Client, site, key: str, published_at: date, file
         for i in others:
             extract_text(out[i], paths[i])
             if out[i]['text_status'] == 'extracted':
-                if entry['text_status'] == 'failed':  # 다른 형식으로 대체됨: 재시도하지 않게 바꾸고 error는 남김
+                if entry['text_status'] in ('failed', 'unreadable'):  # 다른 형식으로 대체됨: 재시도하지 않게 바꾸고 error는 남김
                     entry['text_status'] = 'replaced'
                 break
     return out
@@ -549,7 +553,8 @@ def process_attachments(client: Client, site, key: str, published_at: date, file
 def saved_keys(conn, source: str, needs_attachments: bool = False, body_fallback: bool = False) -> set[str]:
     '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)
 
-    - 다시 시도하는 첨부 상태는 failed만. missing(서버에 파일 없음)·empty(텍스트 없는 문서)는 다시 받아도 같아 제외,
+    - 다시 시도하는 첨부 상태는 failed(내려받기 실패)만. unreadable(읽을 수 없는 문서)·missing(서버에 파일 없음)·
+      empty(텍스트 없는 문서)는 다시 받아도 같아 제외,
       replaced(다른 형식으로 대체됨)는 이미 텍스트가 있어 제외
 
     - needs_attachments: 본문을 첨부에서만 얻는 출처(정책브리핑, 한국거래소)는 첨부가 하나도 없는 게시물도 다시 시도
