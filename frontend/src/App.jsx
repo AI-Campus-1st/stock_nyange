@@ -8,10 +8,15 @@ import AccountPage from './pages/AccountPage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import { ChallengePage, LearnPage, NotFoundPage, ProfilePage, WordsPage } from './pages/TabPages.jsx'
 import StoreScreen from './store/StoreScreen.jsx'
+import { LearnPreviewProvider } from './learn/learnPreview.jsx'
+import { WalletProvider } from './wallet.jsx'
 
+// Provider 순서: 보유 코인(WalletProvider)이 로그인 상태(useAuth)를 읽으므로 AuthProvider 안쪽에 둠
 export default function App() {
   return (
     <AuthProvider>
+      <WalletProvider>
+      <LearnPreviewProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<AppLayout variant="tabs" />}>
@@ -29,6 +34,8 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </LearnPreviewProvider>
+      </WalletProvider>
     </AuthProvider>
   )
 }

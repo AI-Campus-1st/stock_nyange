@@ -145,6 +145,11 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
 }
+/* 헤더 오른쪽: 보유 코인(SCR-00-E08) + 계정 버튼 */
+.header-right { display: flex; align-items: center; gap: var(--space-xs); margin-left: auto; }
+.coin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--block-cream); font-weight: 700; font-variant-numeric: tabular-nums; transition: transform 0.2s ease; }
+.coin-chip .coin { width: 16px; height: 16px; }
+.coin-chip.is-pop { transform: scale(1.2); }
 .brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 1.125rem; font-weight: 700; color: var(--ink); text-decoration: none; }
 .trial-bar {
   display: flex;
@@ -254,16 +259,69 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .block-mint { background: var(--block-mint); }
 .lesson-card { gap: var(--space-sm); padding: var(--space-xl) var(--space-lg); }
 .lesson-card-title { margin: 0; font-size: 1.25rem; font-weight: 700; line-height: 1.35; }
-/* 챕터 진도: 3칸 막대, 완료·진행 중은 검정, 잠김은 반투명 흰색 */
-.chapter-progress { display: grid; gap: var(--space-xs); margin-bottom: var(--space-xxs); }
-.chapter-current { margin: 0; font-size: 0.9375rem; font-weight: 600; }
-.chapter-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.chapter-step { display: grid; gap: 6px; }
-.chapter-bar { display: block; height: 6px; border-radius: var(--radius-pill); background: rgb(255 255 255 / 0.7); }
-.chapter-step.is-done .chapter-bar, .chapter-step.is-current .chapter-bar { background: var(--primary); }
-.chapter-label { display: flex; align-items: center; gap: 3px; font-size: 0.8125rem; font-weight: 500; }
-.chapter-step.is-current .chapter-label { font-weight: 700; }
-.chapter-step.is-locked .chapter-label { opacity: 0.6; }
+.lesson-card p { margin: 0; }
+.word-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.word-chips li { padding: 2px 12px; border-radius: var(--radius-pill); background: rgb(255 255 255 / 0.7); font-size: 0.875rem; font-weight: 500; }
+.lesson-done { grid-template-columns: auto 1fr; align-items: center; padding: var(--space-md) var(--space-lg); }
+.check { width: 20px; height: 20px; border-radius: 50%; background: var(--success); position: relative; }
+.check::after { content: ''; position: absolute; left: 7px; top: 3px; width: 5px; height: 10px; border: solid var(--on-primary); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); flex-wrap: wrap; }
+.row-between p, .panel > p { margin: 0; }
+
+/* SCR-01-E04 주간 목표: 작은 제목 + 큰 숫자 + 점 찍힌 막대 */
+.goal-card { gap: var(--space-xxs); }
+.goal-greet { display: flex; align-items: center; gap: var(--space-xs); margin-bottom: var(--space-xs); }
+.goal-greet img { border-radius: 50%; background: var(--surface-soft); }
+.goal-number { margin: 0; font-size: 2rem; font-weight: 700; line-height: 1.15; }
+.goal-bar { position: relative; height: 12px; margin: var(--space-xs) 0 2px; border-radius: var(--radius-pill); background: var(--hairline-soft); overflow: hidden; }
+.goal-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-pill); background: var(--primary); transition: width 0.4s ease; }
+.goal-dot { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #b5b5b5; }
+.goal-dot.is-on { background: var(--on-primary); }
+.goal-foot { display: flex; justify-content: space-between; margin: 0; }
+
+/* 챕터 진도·경험치 막대 (SCR-01-E05, SCR-08) */
+.progress { position: relative; height: 8px; border-radius: var(--radius-pill); background: var(--hairline-soft); overflow: hidden; }
+.progress-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-pill); background: var(--primary); }
+
+/* SCR-04 도전: 챕터별 목록형 */
+.section-title { margin: var(--space-xs) 0 0; font-size: 1.125rem; font-weight: 700; }
+.list-section { display: grid; gap: var(--space-xs); }
+.list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--radius-lg); overflow: hidden; }
+.list-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); }
+.list-row + .list-row { border-top: 1px solid var(--hairline-soft); }
+.list-row p { margin: 0; }
+.list-title { font-weight: 600; }
+.tag { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--surface-soft); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
+.chevron { font-size: 1.25rem; }
+.lock-text { display: flex; align-items: center; gap: 4px; margin: 0; }
+
+/* SCR-08 프로필: 섹션 순서는 화면 코드에서 바꾸고, 수료 후 강조하지 않을 섹션은 연한 색으로 표시
+   투명도(opacity) 대신 연한 색을 직접 지정해 배경과 섞여 흐려지지 않게 함 */
+.section { display: grid; }
+.section.is-dim .panel { background: var(--surface-soft); border-color: var(--hairline-soft); color: #6b6b6b; }
+.section.is-dim .progress-fill { background: #9a9a9a; }
+.section.is-dim .muted { opacity: 1; }
+.store-card { grid-template-columns: auto 1fr; align-items: center; gap: var(--space-md); }
+.store-card img { border-radius: 50%; background: rgb(255 255 255 / 0.6); }
+.store-card p { margin: 2px 0 0; }
+.chapter-map, .log { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
+.chapter-row { display: grid; gap: 6px; }
+.chapter-name { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.chapter-row.is-locked .chapter-name { font-weight: 500; }
+.week-days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 0.8125rem; }
+.week-days li { display: grid; justify-items: center; gap: 4px; }
+.day-dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--hairline); }
+.week-days .is-done .day-dot { background: var(--primary); border-color: var(--primary); }
+
+/* SCR-02-E04 개발용 결과 미리보기: 받은 코인 줄이 차례로 나타남 */
+.result-card { text-align: center; }
+.result-score { font-size: 1.5rem; font-weight: 700; }
+.coin-rows { display: grid; gap: 6px; margin-top: var(--space-sm); padding: var(--space-md); border-radius: var(--radius-md); background: var(--surface-soft); text-align: left; }
+.coin-row { display: flex; justify-content: space-between; margin: 0; opacity: 0; transform: translateY(4px); transition: opacity 0.3s ease, transform 0.3s ease; }
+.coin-row.is-shown { opacity: 1; transform: none; }
+.coin-total { padding-top: 6px; border-top: 1px solid var(--hairline); font-weight: 700; }
+.stage-switch { border: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.stage-switch .chips { margin: 0; }
 .profile-head { grid-template-columns: auto 1fr; align-items: center; gap: var(--space-md); }
 .profile-head img { border-radius: 50%; background: var(--surface-soft); }
 .profile-head strong { font-size: 1.125rem; }
@@ -284,7 +342,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 @keyframes pulse { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
   .skeleton-line { animation: none; }
-  button, .button, .panel-link { transition: none; }
+  button, .button, .panel-link, .coin-chip, .coin-row, .goal-fill { transition: none; }
 }
 
 /* 알림: 색상 블록 면 + 검정 글자 (새 강조색을 추가하지 않음) */

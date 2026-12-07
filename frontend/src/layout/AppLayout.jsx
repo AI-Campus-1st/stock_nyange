@@ -1,5 +1,5 @@
 // SCR-00 공통 레이아웃
-// - 헤더(서비스명, 계정 설정 톱니바퀴 버튼), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
+// - 헤더(서비스명, 보유 코인, 계정 설정 톱니바퀴 버튼), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
 // - variant="tabs": 하단 탭 바·챗봇 버튼 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바·챗봇 버튼 없이 [닫기]
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
 import { Link, Outlet, useNavigate } from 'react-router-dom'
@@ -9,6 +9,7 @@ import { Offline } from '../components/StatusView.jsx'
 import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
+import CoinChip from './CoinChip.jsx'
 import TabBar from './TabBar.jsx'
 
 export const DISCLAIMER = '주식 공부를 돕는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
@@ -39,9 +40,13 @@ export default function AppLayout({ variant = 'tabs' }) {
             <strong>스톡냥이</strong>
           </Link>
         )}
-        <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
-          <IconSettings />
-        </Link>
+        {/* 오른쪽 묶음: 보유 코인(SCR-00-E08) + 계정 버튼(SCR-00-E03) */}
+        <div className="header-right">
+          <CoinChip />
+          <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
+            <IconSettings />
+          </Link>
+        </div>
       </header>
 
       {!isLoggedIn && (

@@ -1,28 +1,25 @@
 // SCR-12 냥이 꾸미기 화면 틀: 코인 잔액·충전 + 스토어·옷장 + POP-07 코인 충전
 // - 기존 App.jsx 상단 바에 있던 지갑·충전 기능을 프로필 탭 → [냥이 꾸미기] 경로로 이동
-import { useCallback, useEffect, useState } from 'react'
+// - 잔액은 앱 공통 보유 코인(useWallet)을 사용해 구매·충전 결과가 헤더 코인(SCR-00-E08)에도 바로 반영
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { useWallet } from '../wallet.jsx'
 import CoinChargeModal from './CoinChargeModal.jsx'
 import StorePage from './StorePage.jsx'
 
 function StoreBody() {
   const { user } = useAuth()
-  const [wallet, setWallet] = useState(null)
+  const { wallet, setWallet, reload } = useWallet()
   const [charging, setCharging] = useState(false)
   const [error, setError] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
 
-  const loadWallet = useCallback(() => {
-    api.wallet().then(setWallet).catch((e) => setError(e.message))
-  }, [])
-
-  // 개발 모드 사용자가 바뀌면 지갑을 다시 불러옴
+  // 화면에 들어올 때 서버 잔액으로 다시 맞춤 (개발용 미리보기로 올린 화면 값 정리)
   useEffect(() => {
-    loadWallet()
-  }, [loadWallet, user?.nickname, refreshKey])
+    reload()
+  }, [reload])
 
   return (
     <>
