@@ -9,6 +9,7 @@ import pytest
 
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
+from app.chat.persona import apply_nyang
 from app.chat.retrieval import Chunk, get_retriever_factory, rerank, source_cards, valid_citations
 from app.config import get_settings
 from tests.conftest import user_id_of
@@ -86,14 +87,14 @@ def test_off_topic_is_blocked_without_search(client, use):
     llm, retriever = use(FakeLLM({'topic': 'off_topic', 'advice': False, 'kind': 'concept', 'search_query': '점심'}),
                          FakeRetriever([chunk(1)]))
     body = ask(client, '오늘 점심 뭐 먹지').json()
-    assert body['answer_type'] == 'off_topic' and body['answer'] == prompts.OFF_TOPIC_MESSAGE
+    assert body['answer_type'] == 'off_topic' and body['answer'] == apply_nyang(prompts.OFF_TOPIC_MESSAGE)
     assert retriever.searched == [] and llm.kinds() == ['router']
 
 
 def test_app_help_returns_fixed_guide(client, use):
     use(FakeLLM({'topic': 'app_help', 'advice': False, 'kind': 'concept', 'search_query': '단어장 위치'}), FakeRetriever([]))
     body = ask(client, '단어장은 어디서 봐요?').json()
-    assert body['answer_type'] == 'app_help' and body['answer'] == prompts.APP_HELP_MESSAGE
+    assert body['answer_type'] == 'app_help' and body['answer'] == apply_nyang(prompts.APP_HELP_MESSAGE)
 
 
 def test_grounded_answer_with_source_cards(client, use):
@@ -108,7 +109,7 @@ def test_fact_question_needs_official_source(client, use):
     '''사실 질문은 학습 자료만 인용하면 근거 부족으로 거절 (F-15)'''
     use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}), FakeRetriever([chunk(1, 'lesson')], corp='00000001'))
     body = ask(client, '가나전자가 최근 낸 공시 알려줘').json()
-    assert body['answer_type'] == 'no_evidence' and body['answer'] == prompts.NO_EVIDENCE_MESSAGE
+    assert body['answer_type'] == 'no_evidence' and body['answer'] == apply_nyang(prompts.NO_EVIDENCE_MESSAGE)
 
 
 def test_fact_question_filters_by_company(client, use):
@@ -136,14 +137,14 @@ def test_advice_detected_by_rule_even_if_llm_misses(client, use):
     route = {**ROUTE_FACT, 'advice': False}
     llm, _ = use(FakeLLM(route, answer={'answer': '참고 내용 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')]))
     body = ask(client, '가나전자 지금 사도 돼?').json()
-    assert body['answer_type'] == 'advice' and body['answer'].startswith(prompts.ADVICE_NOTICE)
+    assert body['answer_type'] == 'advice' and body['answer'].startswith(apply_nyang(prompts.ADVICE_NOTICE))
     assert llm.kinds() == ['router', 'advice']
 
 
 def test_advice_without_evidence_only_refuses(client, use):
     use(FakeLLM({**ROUTE_FACT, 'advice': True}), FakeRetriever([]))
     body = ask(client, '가나전자 팔까?').json()
-    assert body['answer_type'] == 'advice' and body['answer'] == prompts.ADVICE_REFUSAL and body['sources'] == []
+    assert body['answer_type'] == 'advice' and body['answer'] == apply_nyang(prompts.ADVICE_REFUSAL) and body['sources'] == []
 
 
 def test_quiz_lock_blocks_chat_and_unlocks(client, use, db_session):
