@@ -1,7 +1,7 @@
 '''전체 파이프라인 순차 실행 진입점
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
-  - daily: 매일 cron 실행 (KRX 시세, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
+  - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
     공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
@@ -44,6 +44,7 @@ import kind_managed_disclosures  # noqa: E402
 import krx_daily_prices  # noqa: E402
 import load_raw  # noqa: E402
 import press_collect  # noqa: E402
+import pykrx_collect  # noqa: E402
 import sector_trend  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
@@ -51,6 +52,8 @@ STEPS = {
     'daily': [
         ('collect_prices', krx_daily_prices.run),
         ('load_prices', partial(load_raw.run, ['prices'])),
+        ('collect_pykrx_index', partial(pykrx_collect.run, ['index', 'fundamental'])),
+        ('load_pykrx_indicators', partial(load_raw.run, ['pykrx_indicators'])),
         ('sector_trend', sector_trend.run),  # 업종분류 파일(data/raw/krx/sector) 필요
         ('collect_press_fss', fss_press.run),
         ('load_press', partial(load_raw.run, ['press'])),
@@ -89,6 +92,7 @@ def setup_logging(log_path=LOG_PATH):
         handler.setFormatter(formatter)
         logger.addHandler(handler)
     logger.setLevel(logging.INFO)
+    logger.propagate = False  # 라이브러리(pykrx 등)가 루트 로거에 기본 출력을 붙여도 같은 줄이 두 번 나오지 않게 함
 
 
 @contextmanager

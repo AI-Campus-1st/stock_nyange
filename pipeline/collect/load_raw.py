@@ -15,10 +15,13 @@
   - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
   - `raw_prices`: `data/raw/krx/daily/*.csv` (KRX Open API 일별 시세, source `krx`)
     - 증분 적재: DB에 있는 마지막 거래일 파일부터 다시 읽음 (첫 적재는 전체)
+  - `raw_prices`: `data/raw/pykrx/adjusted/*.csv` (pykrx 과거 수정주가, source `pykrx`, 시장은 `adjusted_targets.csv`)
+    - 분할·병합으로 과거 수정주가가 바뀌므로 증분 없이 전체 파일 upsert
+  - `raw_indicators`: `data/raw/pykrx/index/*.csv` (KOSPI·KOSDAQ 지수 `KS11`·`KQ11`, KOSPI 투자지표 `KOSPI_PER`·`KOSPI_PBR`·`KOSPI_DY`, source `pykrx`)
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices, pykrx_prices, pykrx_indicators (생략 시 전체)
 """
 import argparse
 import csv
@@ -48,6 +51,7 @@ GLOSSARY_PATH = ROOT / 'shared' / 'glossary_terms.csv'
 ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
 CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
 KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
+PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
@@ -433,10 +437,65 @@ def load_prices(conn, price_dir=KRX_PRICE_DIR):
     load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
 
 
+def pykrx_price_rows(path, market):
+    '''pykrx 수정주가 CSV 1개(한 종목)를 raw_prices 행으로. 거래대금·시가총액·상장주식수는 원본에 없어 NULL'''
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            close = to_amount(r['close'])
+            if close is None:
+                continue
+            yield (r['stock_code'].strip(), to_date(r['trade_date'], '%Y-%m-%d'), 'pykrx', to_amount(r['open']),
+                   to_amount(r['high']), to_amount(r['low']), close, to_int(r['volume']), None, None, None, market)
+
+
+def load_pykrx_prices(conn, pykrx_dir=PYKRX_DIR):
+    pykrx_dir = Path(pykrx_dir)
+    with open(pykrx_dir / 'adjusted_targets.csv', encoding='utf-8-sig', newline='') as f:
+        markets = {r['stock_code']: blank(r['market']) for r in csv.DictReader(f)}
+    paths = sorted((pykrx_dir / 'adjusted').glob('*.csv'))
+    log(f'raw_prices(pykrx) 대상 파일 {len(paths)}개')
+    columns = ['stock_code', 'trade_date', 'source', 'open', 'high', 'low', 'close', 'volume',
+               'trading_value', 'market_cap', 'listed_shares', 'market']
+
+    def rows():
+        for path in paths:
+            yield from pykrx_price_rows(path, markets.get(path.stem))
+    load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
+
+
+PYKRX_INDICATORS = [  # (파일, 칼럼, 지표 코드, 단위)
+    ('kospi_ohlcv.csv', 'close', 'KS11', 'pt'),
+    ('kosdaq_ohlcv.csv', 'close', 'KQ11', 'pt'),
+    ('kospi_fundamental.csv', 'per', 'KOSPI_PER', '배'),
+    ('kospi_fundamental.csv', 'pbr', 'KOSPI_PBR', '배'),
+    ('kospi_fundamental.csv', 'dividend_yield', 'KOSPI_DY', '%'),
+]
+
+
+def pykrx_indicator_rows(index_dir=PYKRX_DIR / 'index'):
+    '''pykrx 지수·투자지표 CSV를 raw_indicators 행으로. 빈 값은 건너뛰고 0은 그대로'''
+    for name, column, code, unit in PYKRX_INDICATORS:
+        path = Path(index_dir) / name
+        if not path.exists():
+            continue
+        with open(path, encoding='utf-8-sig', newline='') as f:
+            for r in csv.DictReader(f):
+                value = to_amount(r[column])
+                if value is None:
+                    continue
+                yield (code, to_date(r['trade_date'], '%Y-%m-%d'), value, unit, 'D', 'pykrx')
+
+
+def load_pykrx_indicators(conn):
+    columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
+    load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], pykrx_indicator_rows())
+
+
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
     'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info, 'prices': load_prices,
+    'pykrx_prices': load_pykrx_prices, 'pykrx_indicators': load_pykrx_indicators,
 }
 
 
