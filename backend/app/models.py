@@ -1,4 +1,4 @@
-'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블과 같은 구조)'''
+'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 애널리스트 의견 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 
@@ -173,3 +173,20 @@ class PipelineRun(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class RawAnalystOpinion(Base):
+    '''애널리스트 의견 (파이프라인 적재, 백엔드는 업계 분석 조회만. 심화 F-54)'''
+
+    __tablename__ = 'raw_analyst_opinions'
+
+    broker: Mapped[str] = mapped_column(String(20), primary_key=True)
+    post_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    published_at: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    target_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    sector: Mapped[str | None] = mapped_column(Text)
+    opinion_raw: Mapped[str] = mapped_column(Text, nullable=False)
+    opinion: Mapped[str] = mapped_column(String(10), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

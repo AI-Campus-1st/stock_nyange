@@ -213,6 +213,27 @@ CREATE TABLE raw_news (
 );
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
 
+-- 애널리스트 의견 (심화 F-54): 미래에셋증권 리서치 게시판 목록 제목에서 꺼낸 의견. 게시글 1건 = 1행
+-- - 의견이 매핑된 글만 적재 (Not Rated·매핑에 없는 표현·해외 종목 제외). 목표주가 미저장
+-- - 6개월 밖 의견도 지우지 않음. 표시 기간은 API에서 계산
+CREATE TABLE raw_analyst_opinions (
+    broker          VARCHAR(20)  NOT NULL,            -- 증권사 (미래에셋증권)
+    post_id         VARCHAR(20)  NOT NULL,            -- 게시판 글 고유 번호
+    published_at    DATE         NOT NULL,            -- 게시일 (= 발표일)
+    title           TEXT         NOT NULL,            -- 목록의 굵은 제목 원문
+    target_type     VARCHAR(10)  NOT NULL CONSTRAINT ck_raw_analyst_opinions_target CHECK (target_type IN ('stock', 'sector')),
+    stock_code      VARCHAR(12),                      -- 종목일 때
+    sector          TEXT,                             -- 업종일 때 (미래에셋증권 업종명 그대로)
+    opinion_raw     TEXT         NOT NULL,            -- 원문 표현 (예: 매수, 비중확대)
+    opinion         VARCHAR(10)  NOT NULL             -- 표시 단계
+                    CONSTRAINT ck_raw_analyst_opinions_opinion CHECK (opinion IN ('바이', '홀드', '셀', '비중확대', '중립', '비중축소')),
+    collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (broker, post_id),
+    CONSTRAINT ck_raw_analyst_opinions_subject CHECK (
+        (target_type = 'stock' AND stock_code IS NOT NULL) OR (target_type = 'sector' AND sector IS NOT NULL))
+);
+CREATE INDEX idx_raw_analyst_opinions_target ON raw_analyst_opinions (target_type, published_at DESC);
+
 
 
 -- =========================================================

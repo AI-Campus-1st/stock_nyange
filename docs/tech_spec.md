@@ -223,6 +223,7 @@ Nov 30, 2026 · @안현우
 | 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인 | `raw_kind_managed`, `raw_market_actions` |
 | 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 pykrx), KOSPI·KOSDAQ 지수와 KOSPI 투자지표(pykrx `pykrx_collect.py`, `run_all.py` daily `collect_pykrx_index`), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
+| 4-1 | `collect_analyst`, `load_analyst` (심화) | `pipeline/collect` (`mirae_analyst.py`, `load_raw.py analyst`) | 일 | 미래에셋증권 리서치 리포트 게시판 목록 | 목록 제목 수집(첫 실행 최근 1개월, 이후 새 글만), 제목에서 종목코드·업종명·의견 추출과 매핑, 매핑된 글만 upsert (`docs/data_spec.md` 3-6) | `raw_analyst_opinions` |
 | 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
@@ -458,11 +459,11 @@ Nov 30, 2026 · @안현우
 | 업계 분석 | 커뮤니티 탭(SCR-10)의 \[애널리스트 의견\] 하위 탭. 업종별로 증권사별 최신 의견(증권사명, 비중확대/중립/비중축소, 발표일)과 의견 수 요약 표시. 업종명은 미래에셋증권 리포트의 업종명 그대로 사용. 비중확대 업종을 위에 표시하고 같은 의견끼리는 발표일 최신순 |
 | 의견 단계 | 원문 표현을 3단계로 바꿔 저장·표시 (매핑은 `docs/data_spec.md` 3-6). 종목: 바이 / 홀드 / 셀, 업계: 비중확대 / 중립 / 비중축소. 매핑에 없는 표현과 Not Rated는 수집하지 않음 |
 | 최신 의견 | 증권사별로 발표일이 가장 늦은 의견 1개만 표시하고 의견 수 요약도 이 기준으로 계산 |
-| 표시 기간 | 종목별 의견·업계 분석 모두 발표일이 기준일(조회일)로부터 최근 6개월(달력 기준) 안인 의견만 표시. 경계일 포함(발표일 >= 조회일 - 6개월). 6개월 전 같은 날짜가 없으면 그 달의 마지막 날로 맞춤(예: 조회일 2026-08-31 → 2026-02-28). 증권사별 최신 의견이 6개월보다 오래된 증권사는 목록과 의견 수 요약에서 제외. 6개월 밖 의견은 DB에서 지우지 않고 표시만 제외 |
+| 표시 기간 | 발표일이 기준일(조회일)로부터 표시 기간 안인 의견만 표시. 업계 분석은 최근 1개월(달력 기준, 관심 산업이 빨리 바뀜), 종목별 의견(보류)은 최근 1주일(7일). 경계일 포함(업계 분석: 발표일 >= 조회일 - 1개월, 종목별 의견: 발표일 >= 조회일 - 7일). 1개월 전 같은 날짜가 없으면 그 달의 마지막 날로 맞춤(예: 조회일 2026-03-31 → 2026-02-28). 증권사별 최신 의견이 표시 기간보다 오래된 증권사는 목록과 의견 수 요약에서 제외. 종목별 의견은 1주일 안의 의견이 하나도 없으면 기간과 관계없이 그 종목의 가장 최신 의견 1건만 표시(의견 수 요약도 그 1건 기준). 표시 기간 밖 의견은 DB에서 지우지 않고 표시만 제외 |
 | 표시하지 않는 항목 | 목표주가 |
 | 투자 권유 차단과의 관계 | 증권사(제3자) 의견을 출처와 함께 보여 주는 것이라 POP-10과 SCR-10 \[애널리스트 의견\] 탭에 한해 F-18·F-49의 예외. POP-10 보류 동안은 SCR-10 \[애널리스트 의견\] 탭만 해당. 챗봇(F-18)은 지금처럼 매매 권유 질문에 의견을 답하지 않고, 커뮤니티 사용자 글·댓글의 종목 추천은 계속 숨김(F-49). 두 화면 모두 "증권사 의견이며 투자 권유가 아니에요" 안내 고정 |
 | 빈 상태 | 수집된 의견이 없으면 "아직 수집된 의견이 없어요" |
-| 저장 구조·API | 저장 구조는 7-2 `raw_analyst_opinions`. API는 미정 (11-2) |
+| 저장 구조·API | 저장 구조는 7-2 `raw_analyst_opinions`. API는 `GET /api/analyst/sectors` (8-3, `backend/app/analyst.py`) |
 
 ## 7. 데이터 명세
 
@@ -663,6 +664,7 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 심화 | 로그인 | F-54 |
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
@@ -1023,7 +1025,6 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | 배포 도메인·HTTPS 인증서 | 미정 (PWA 설치·서비스 워커에 HTTPS 필요) | F-45, nginx 설정, EC2 보안 그룹 |
 | 계정 설정 항목 | 닉네임·비밀번호 변경 등 계정 화면 항목 미정 | F-03, 계정 API |
 | 커뮤니티 운영 기준 (심화) | DB 스캔 주기(제안 30분)와 1회 처리 한도(제안 500건), 작성 횟수 제한(초안 1분 1건·하루 20건), LLM 판별 시간 초과 기준(제안 5초), 숨김 글 운영자 검토 방법(관리 화면 여부) 미정 | F-46\~F-49 |
-| 애널리스트 의견 API (심화) | 출처(미래에셋증권 리서치 리포트 게시판)와 저장 구조(7-2 `raw_analyst_opinions`) 확정. API는 미정 | F-54 |
 
 ### 11-3. 알려진 한계와 대응
 

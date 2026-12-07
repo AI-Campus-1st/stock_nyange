@@ -2,7 +2,7 @@
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
-    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재)
+    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 상장폐지사유 감사의견, 한국거래소 보도자료)
@@ -43,6 +43,7 @@ import fss_press  # noqa: E402
 import kind_managed_disclosures  # noqa: E402
 import krx_daily_prices  # noqa: E402
 import load_raw  # noqa: E402
+import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
 import sector_trend  # noqa: E402
@@ -63,6 +64,8 @@ STEPS = {
         ('collect_disclosures', partial(dart_disclosures_collect.run, wait_on_limit=False)),
         ('load_disclosures', partial(load_raw.run, ['disclosures'])),
         ('extract_disclosure_body', disclosure_body.run),
+        ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
+        ('load_analyst', partial(load_raw.run, ['analyst'])),
     ],
     'weekly': [
         ('collect_corp_codes', dart_corp_codes.run),
