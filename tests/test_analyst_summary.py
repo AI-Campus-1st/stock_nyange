@@ -1,0 +1,114 @@
+'''애널리스트 업계 분석 LLM 요약본 생성 테스트 (네트워크·DB 없음)'''
+import importlib.util
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'pipeline' / 'collect'))
+spec = importlib.util.spec_from_file_location('analyst_summary', ROOT / 'pipeline' / 'llm' / 'analyst_summary.py')
+summary = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(summary)
+
+INPUTS = [{'sector': '반도체', 'opinions': [{'broker': '미래에셋증권', 'opinion': '비중확대', 'published_at': '2026-12-02',
+                                             'title': '[2027년 전망] 반도체 (비중확대/유지)'}]},
+          {'sector': '통신장비', 'opinions': [{'broker': '미래에셋증권', 'opinion': '비중확대', 'published_at': '2026-11-28',
+                                              'title': '통신장비(비중확대/유지)'}]}]
+GOOD = {'overview': '이번 달 증권사는 반도체와 통신장비를 비중확대로 봤어요.',
+        'sectors': [{'sector': '통신장비', 'text': '미래에셋증권은 통신장비를 비중확대로 봤어요.'},
+                    {'sector': '반도체', 'text': '미래에셋증권은 반도체를 비중확대로 봤어요.'}]}
+
+
+def test_check_builds_text_in_input_order():
+    text = summary.check(GOOD, INPUTS)
+    assert text.splitlines() == ['이번 달 증권사는 반도체와 통신장비를 비중확대로 봤어요.',
+                                 '반도체: 미래에셋증권은 반도체를 비중확대로 봤어요.',
+                                 '통신장비: 미래에셋증권은 통신장비를 비중확대로 봤어요.']
+
+
+@pytest.mark.parametrize('result', [
+    {'overview': '요약', 'sectors': GOOD['sectors'][:1]},  # 업종 빠짐
+    {'overview': '요약', 'sectors': GOOD['sectors'] + [{'sector': '은행', 'text': '은행은 중립이에요.'}]},  # 입력에 없는 업종
+    {'overview': '반도체를 매수하세요.', 'sectors': GOOD['sectors']},  # 권유
+    {'overview': '요약', 'sectors': [GOOD['sectors'][0], {'sector': '반도체', 'text': '목표주가는 10만 원이에요.'}]},
+    {'overview': '', 'sectors': GOOD['sectors']},  # 빈 문장
+    {'sectors': GOOD['sectors']},  # 형식 오류
+])
+def test_check_rejects_rule_violations(result):
+    with pytest.raises(ValueError):
+        summary.check(result, INPUTS)
+
+
+def test_months_before_matches_backend_rule():
+    assert summary.months_before(date(2026, 12, 7), 1) == date(2026, 11, 7)
+    assert summary.months_before(date(2026, 3, 31), 1) == date(2026, 2, 28)
+
+
+class FakeConn:
+    '''load_inputs 쿼리 결과를 돌려주고 save 쿼리를 기록'''
+
+    def __init__(self, rows):
+        self.rows, self.saved = rows, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params):
+        if sql.lstrip().startswith('INSERT'):
+            self.saved.append(params)
+        return self
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeClient:
+    '''OpenAI chat.completions.create 대체. 받은 요청을 기록'''
+
+    def __init__(self, content):
+        self.content, self.requests = content, []
+        self.chat = self
+        self.completions = self
+
+    def create(self, **kwargs):
+        self.requests.append(kwargs)
+        message = type('M', (), {'content': json.dumps(self.content, ensure_ascii=False)})
+        return type('R', (), {'choices': [type('C', (), {'message': message})]})
+
+
+ROWS = [('반도체', '미래에셋증권', '비중확대', date(2026, 12, 2), '[2027년 전망] 반도체 (비중확대/유지)'),
+        ('통신장비', '미래에셋증권', '비중확대', date(2026, 11, 28), '통신장비(비중확대/유지)')]
+
+
+def test_run_sends_only_public_fields_and_saves(monkeypatch):
+    conn, client = FakeConn(ROWS), FakeClient(GOOD)
+    monkeypatch.setattr(summary, 'connect', lambda: conn)
+    monkeypatch.setitem(summary.ENV, 'LLM_CHAT_MODEL', 'test-model')
+    summary.run(today=date(2026, 12, 7), client=client)
+    sent = json.loads(client.requests[0]['messages'][1]['content'])
+    assert sent == INPUTS  # 업종명·증권사명·의견·발표일·제목만
+    day, text, sectors, start, model, version = conn.saved[0]
+    assert (day, start, model, version) == (date(2026, 12, 7), date(2026, 11, 7), 'test-model', 'analyst-v1')
+    assert sectors.obj == ['반도체', '통신장비'] and text.startswith('이번 달')
+
+
+def test_run_skips_llm_when_no_sector(monkeypatch):
+    conn, client = FakeConn([]), FakeClient(GOOD)
+    monkeypatch.setattr(summary, 'connect', lambda: conn)
+    summary.run(today=date(2026, 12, 7), client=client)
+    assert client.requests == [] and conn.saved == []
+
+
+def test_run_does_not_save_on_violation(monkeypatch):
+    conn, client = FakeConn(ROWS), FakeClient({'overview': '반도체를 매수하세요.', 'sectors': GOOD['sectors']})
+    monkeypatch.setattr(summary, 'connect', lambda: conn)
+    monkeypatch.setitem(summary.ENV, 'LLM_CHAT_MODEL', 'test-model')
+    with pytest.raises(ValueError):
+        summary.run(today=date(2026, 12, 7), client=client)
+    assert conn.saved == []
