@@ -8,7 +8,7 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 내용 |
 | --- | --- |
-| 기준 저장소 | [Hyeonwoo01/stock\_canary](https://github.com/Hyeonwoo01/stock_canary) |
+| 기준 저장소 | [AI-Campus-1st/stock\_nyange](https://github.com/AI-Campus-1st/stock_nyange) |
 | 기준 브랜치 | `develop` (2026-11-30, PR #75 병합 기준) |
 | 근거 문서 | `docs/guide/기획안_스톡냥이_v4.md`, `docs/system_architecture.md`, `docs/data_spec.md`, `docs/repo_structure.md`, `docker-compose.yml`, `.env.example`, `pipeline/run_all.py` |
 | 대상 독자 | 팀원(데이터 파이프라인, 분석·ML, LLM·RAG, 서비스·배포), 멘토 |
