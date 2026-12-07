@@ -140,7 +140,7 @@ Nov 30, 2026 · @안현우
 | 수집 | HTTP 클라이언트, HTML 파서 | 미정 | DART·공공데이터·ECOS·금감원 API 호출, 빅카인즈 엑셀 파일 1회 적재(용어 추출), KIND·보도자료 크롤링 (KIND는 POST 폼, 거래소는 일회용 코드 발급 후 조회) | 초안 (라이브러리 미정) |
 | 수집 | PDF·HWPX 텍스트 추출 | 미정 | 정책브리핑·한국거래소 보도자료 본문 (첨부에만 본문 존재) | 제안 |
 | 수집 보조 | FinanceDataReader | 0.9.202 (확인 버전) | 상장폐지 목록·사유(`KRX-DELISTING`) | 초안 |
-| 수집 보조 | pykrx | 1.2.10 (확인 버전) | KOSPI 지수(`get_index_ohlcv`, 2015년부터), 2015년부터 과거 수정주가(`get_market_ohlcv`, `adjusted=True`, 심화 문항 과거 사례). 정보데이터시스템 회원 로그인 필요(`KRX_ID`·`KRX_PW`). 일별 시세는 KRX Open API로 수집 | 초안 |
+| 수집 보조 | pykrx | 1.2.10 (확인 버전) | KOSPI·KOSDAQ 지수(`get_index_ohlcv`, 2015년부터), KOSPI 투자지표(`get_index_fundamental`, PER·PBR·배당수익률, 2015년부터), 2015년부터 과거 수정주가(`get_market_ohlcv`, `adjusted=True`, 심화 문항 과거 사례). 수집 스크립트 `pipeline/collect/pykrx_collect.py`. pykrx는 `pandas<3.0`을 선언해 pandas 3.1.1과 충돌하므로 `pipeline/requirements-nodeps.txt`에 두고 `pip install --no-deps`로 설치 (pandas 3.1.1에서 같은 값 반환 확인). 정보데이터시스템 회원 로그인 필요(`KRX_ID`·`KRX_PW`, 수정주가는 네이버 금융 값이라 로그인 불필요). 일별 시세는 KRX Open API로 수집 | 초안 |
 | DB | PostgreSQL | 16 | raw·mart·학습 콘텐츠·사용자·세션 테이블 | 확정 |
 | DB 접근 | SQLAlchemy 2 + psycopg 3 | 착수 시 고정 | 테이블 정의, `INSERT ... ON CONFLICT` upsert | 확정 (팀 결정) |
 | 스키마 이력 관리 | Alembic | 착수 시 고정 | 테이블 생성·변경 이력 관리 (마이그레이션) | 확정 (팀 결정) |
@@ -221,7 +221,7 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집, 원문 본문 텍스트 추출 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures` |
 | 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인 | `raw_kind_managed`, `raw_market_actions` |
-| 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 pykrx), KOSPI 지수(pykrx), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
+| 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 pykrx), KOSPI·KOSDAQ 지수와 KOSPI 투자지표(pykrx `pykrx_collect.py`, `run_all.py` daily `collect_pykrx_index`), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
 | 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
@@ -476,7 +476,8 @@ Nov 30, 2026 · @안현우
 | 공시 목록·원문 | DART OpenAPI | API | LLM 분류, 원인 공시 문항, RAG | 일 | `DART_API_KEY` |
 | 일별 주가·시가총액 (최근 5년, 일 갱신) | 공공데이터포털 금융위원회\_주식시세정보 (2020-01-02부터, 수정주가 아님) | API | 화면 차트, 업종 대장주 수익률, 급변일 탐지, 1장 문항(변동성·최대낙폭·시가총액), 모의 계좌 수익률 (분할·병합 보정 후 사용) | 일 | `DATA_GO_KR_API_KEY` |
 | 과거 수정주가 (2015년부터) | pykrx `get_market_ohlcv` (`adjusted=True`) | 라이브러리 | 2020년 이전 과거 사례 문항 차트, 금융위 API 분할·병합 보정 검증 | 수시 | - |
-| KOSPI 지수 | pykrx `get_index_ohlcv` (`1001`, 2015년부터) | 라이브러리 | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | - |
+| KOSPI·KOSDAQ 지수 | pykrx `get_index_ohlcv` (`1001`, `2001`, 2015년부터) | 라이브러리 | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | `KRX_ID`, `KRX_PW` |
+| KOSPI 투자지표 | pykrx `get_index_fundamental` (`1001`, PER·PBR·배당수익률, 2015년부터) | 라이브러리 | 2장 투자지표 단어 카드 예시 | 일 | `KRX_ID`, `KRX_PW` |
 | 상장폐지 목록·사유 | FinanceDataReader `KRX-DELISTING` | 라이브러리 | `corp_master` 폐지일, 3장 상장폐지 단어 카드 예시 | 수시 | - |
 | 관리종목 (현재 지정) | KRX KIND 투자유의사항 | POST 조회·엑셀 | 3장 레슨 예시 | 일 (스냅샷) | - |
 | 관리종목 지정 공시 이력 | KRX KIND 공시 상세검색 (공시명 "관리종목지정") | POST 조회, 사유가 제목에 없으면 본문에서 추출 | 3장 관리종목 단어 카드 예시 (지정 사유) | 수시 | - |
@@ -499,7 +500,7 @@ Nov 30, 2026 · @안현우
 
 - KIND는 클라우드 IP 접속 차단이 확인되어 국내 IP 환경에서 수집. 메뉴별 응답 인코딩이 UTF-8·EUC-KR로 섞여 있어 응답 헤더 charset 기준으로 디코딩
 - 크롤링은 요청 간격 유지, 실패 시 재시도(확인 중 간헐적 연결 끊김 발생), 사이트별 파서 분리
-- pykrx는 과거 수정주가와 KOSPI 지수에만 사용 (일별 시세는 KRX Open API). 정보데이터시스템 회원 로그인(`KRX_ID`·`KRX_PW`) 필요
+- pykrx는 과거 수정주가, KOSPI·KOSDAQ 지수, KOSPI 투자지표에만 사용 (일별 시세는 KRX Open API). 지수·투자지표·종목 목록은 정보데이터시스템 회원 로그인(`KRX_ID`·`KRX_PW`) 필요. 로그인 실패 상태로 호출을 반복하면 계정이 잠기므로 수집 스크립트는 실패 즉시 종료 (`docs/data_spec.md` 4-8)
 - 용도별 기간: 용어 추출 뉴스 최근 3년, 실데이터 문항 사례(주가·공시 5년), 업종 대장주 재무비율 최근 3사업연도, RAG 보도자료 최근 5년, 화면 차트 최근 6개월(주가 차트 1년) (`docs/data_spec.md` 용도별 데이터 기간)
 - 애널리스트 투자의견: 네이버 증권 리서치는 robots.txt가 `Disallow: /`라 수집 대상에서 제외
 - 애널리스트 투자의견: 삼성증권 리서치 탐색기는 공개 목록에 국내 종목 리포트가 없어 제외
@@ -518,7 +519,7 @@ Nov 30, 2026 · @안현우
 | raw | `raw_kind_managed` | KIND 접수번호, 종목코드, 회사명, 공시 일시, 제목, 지정 사유(제목 괄호 또는 본문 추출) | KIND 접수번호 |
 | raw | `raw_market_actions` | 종목코드, 조치 유형, 지정 사유 원문, 지정일, 해제일, 스냅샷일 | (종목코드, 조치 유형, 지정일) |
 | raw | `raw_delisting` | 종목코드, 종목명, 시장, 증권 구분, 상장일, 폐지일, 폐지 사유 원문, 사유 분류 코드 | (종목코드, 폐지일) |
-| raw | `raw_prices` | 종목코드, 거래일, 출처(금융위 / pykrx), 시가·고가·저가·종가, 거래량, 거래대금, 상장주식수, 시가총액 | (종목코드, 거래일, 출처) |
+| raw | `raw_prices` | 종목코드, 거래일, 출처(krx / pykrx), 시가·고가·저가·종가, 거래량, 거래대금, 상장주식수, 시가총액 | (종목코드, 거래일, 출처) |
 | raw | `raw_indicators` | 지표 코드(KOSPI 지수, 국고채 금리, 경기 지표 등), 관측일, 값 | (지표 코드, 관측일) |
 | raw | `raw_press_releases` | `source`(기관·게시판), 출처 고유 키, 제목, 게시일, 본문 텍스트, 원문 URL, 첨부 URL | (`source`, 출처 고유 키) |
 | raw | `raw_news` | 빅카인즈 뉴스 식별자, 일자, 언론사, 제목, 본문 첫 200자, 통합 분류, 기관, 키워드, URL, 분석제외 여부, 검색어, 원본 파일명 | 뉴스 식별자 |
@@ -576,7 +577,7 @@ Nov 30, 2026 · @안현우
 
 | 대상 | 규모 |
 | --- | --- |
-| 일별 주가 | 금융위 API 최근 5년: 약 2,900종목 × 연 250거래일 × 5년 ≈ 360만 행. pykrx 2015년 이후 과거 수정주가는 별도 (추정) |
+| 일별 주가 | 금융위 API 최근 5년: 약 2,900종목 × 연 250거래일 × 5년 ≈ 360만 행. pykrx 2015년 이후 과거 수정주가는 별도로 6,775,387행 (3,259종목, 2026-12-07 실측) |
 | RAG 공용 문서 | 검수 완료 레슨·용어 사전, 최근 2\~3년 위험 유형 공시, 최근 5년 보도자료 |
 | 학습 콘텐츠 | 레슨 약 25개, 단어 약 125개(레슨당 5개), 단어 문항 약 375문항 이상(하수 단어당 3개 이상 + 중수 해당 단어당 3개 이상, `docs/quiz/quiz.md`), 도전 자료 세트 챕터별 확보, 도전 실데이터 문항 1장·3장 각각 검수 완료 30문항 이상 |
 | 뉴스 | 빅카인즈 `코스피` 기사 3년치 199,380건 (1회 적재) |
@@ -584,7 +585,7 @@ Nov 30, 2026 · @안현우
 ### 7-4. 데이터 품질 규칙
 
 - 계정과목명 불일치: 주요 계정 매핑 테이블 작성. 연결·별도 중 사용 기준은 미정
-- 감자·분할에 따른 주가 불연속: pykrx는 `adjusted=True`로 수정주가 제공. 금융위 API는 수정주가가 아니므로 상장주식수 변화로 분할·병합 보정 후 사용하고, 두 출처 종가 비교로 보정 결과 검증 (예: 카카오 2021-04 액면분할 시 금융위 종가 558,000원 → 120,500원)
+- 감자·분할에 따른 주가 불연속: pykrx는 `adjusted=True`로 수정주가 제공. 금융위 API는 수정주가가 아니므로 상장주식수 변화로 분할·병합 보정 후 사용하고, 두 출처 종가 비교로 보정 결과 검증 (예: 카카오 2021-04 액면분할 시 금융위 종가 558,000원 → 120,500원). pykrx 수정주가도 일부 종목은 주식 병합·감자가 보정되지 않으므로(가격제한폭 초과 일 157건, `docs/data_spec.md` 4-8) 변동성 계산·문항 사례 선정 전에 가격제한폭 초과 일을 확인
 - 거래정지 구간: 두 출처 모두 행이 남고 종가가 직전 값으로 유지됨. 거래량 0인 날은 수익률 계산에서 제외
 - 과거 사례 누락: 상장폐지 종목도 문항 사례(급변일·변동성)에 포함되도록 폐지 종목 시세를 함께 수집
 
@@ -599,7 +600,7 @@ Nov 30, 2026 · @안현우
 | 정책브리핑 | 텍스트에 한해 공공누리 제1유형 (출처 표시) | 짧은 인용 + 기관명 + 원문 링크 |
 | 금융감독원 (보도자료 API, 소비자경보) | 비영리 개인 이용, 정당한 범위 인용, 출처 표시, 내용 무단 변경 금지. 다른 사이트에서 직접 링크 시 금감원에 링크 사실 통지 필요 | 서비스 공개 전 링크 통지, 이후 짧은 인용 + 원문 링크 |
 | 한국거래소·KIND | 사전 동의 없는 복제·전송·배포 금지 (법적고지), robots.txt 없음 | 원문 재게시 금지. 가공 결과(사유 분류, 문항 해설)와 원문 링크만 표시, 인용은 최소화 |
-| pykrx | 한국거래소 정보데이터시스템 자료이므로 한국거래소·KIND와 같은 조건 | 한국거래소·KIND와 같음 |
+| pykrx | 지수·투자지표는 한국거래소 정보데이터시스템 자료이므로 한국거래소·KIND와 같은 조건. 수정주가는 네이버 금융 값이므로 내부 분석·학습용 | 한국거래소·KIND와 같음 |
 | FinanceDataReader | 상장폐지 목록(`KRX-DELISTING`)만 사용. 출처가 한국거래소이므로 한국거래소·KIND와 같은 조건 | 한국거래소·KIND와 같음 |
 | DART, 공공데이터포털, ECOS | 근거 문서에 정리되지 않음 | 확인 후 `docs/data_spec.md`에 기록 |
 | 빅카인즈 | 회원만 다운로드 가능. 분석 결과는 출처 표시로 사용 가능, 기사 본문 인용은 저작권 구매 필요, 전재·복제·배포 금지 | 용어 추출(출현 빈도 계산)에만 사용, 기사 제목·본문 미표시 |
