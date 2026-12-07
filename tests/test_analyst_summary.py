@@ -17,29 +17,41 @@ INPUTS = [{'sector': '반도체', 'opinions': [{'broker': '미래에셋증권', 
                                              'title': '[2027년 전망] 반도체 (비중확대/유지)'}]},
           {'sector': '통신장비', 'opinions': [{'broker': '미래에셋증권', 'opinion': '비중확대', 'published_at': '2026-11-28',
                                               'title': '통신장비(비중확대/유지)'}]}]
-GOOD = {'overview': '이번 달 증권사는 반도체와 통신장비를 비중확대로 봤어요.',
-        'sectors': [{'sector': '통신장비', 'text': '미래에셋증권은 통신장비를 비중확대로 봤어요.'},
-                    {'sector': '반도체', 'text': '미래에셋증권은 반도체를 비중확대로 봤어요.'}]}
+INPUTS.append({'sector': '은행', 'opinions': [{'broker': '미래에셋증권', 'opinion': '중립', 'published_at': '2026-11-20',
+                                         'title': '은행 (중립/유지)'}]})
+GOOD = {'overview': '이번 달에는 비중확대 의견이 많았어요.',
+        'groups': [{'group': 2, 'text': '미래에셋증권은 은행을 중립으로 봤어요.'},
+                   {'group': 1, 'text': '미래에셋증권은 반도체, 통신장비를 비중확대로 봤어요.'}]}
 
 
-def test_check_builds_text_in_input_order():
-    text = summary.check(GOOD, INPUTS)
-    assert text.splitlines() == ['이번 달 증권사는 반도체와 통신장비를 비중확대로 봤어요.',
-                                 '반도체: 미래에셋증권은 반도체를 비중확대로 봤어요.',
-                                 '통신장비: 미래에셋증권은 통신장비를 비중확대로 봤어요.']
+def test_group_inputs_merges_same_opinion_overweight_first():
+    groups = summary.group_inputs(list(reversed(INPUTS)))  # 입력 순서와 관계없이 비중확대 묶음 먼저
+    assert [(g['group'], g['opinions'], [s['sector'] for s in g['sectors']]) for g in groups] == [
+        (1, [{'broker': '미래에셋증권', 'opinion': '비중확대'}], ['통신장비', '반도체']),
+        (2, [{'broker': '미래에셋증권', 'opinion': '중립'}], ['은행'])]
+    assert groups[0]['sectors'][1] == {'sector': '반도체', 'published_at': '2026-12-02',
+                                       'title': '[2027년 전망] 반도체 (비중확대/유지)'}
+
+
+def test_check_builds_one_sentence_per_group_in_order():
+    text = summary.check(GOOD, summary.group_inputs(INPUTS))
+    assert text.splitlines() == ['이번 달에는 비중확대 의견이 많았어요.',
+                                 '미래에셋증권은 반도체, 통신장비를 비중확대로 봤어요.',
+                                 '미래에셋증권은 은행을 중립으로 봤어요.']
 
 
 @pytest.mark.parametrize('result', [
-    {'overview': '요약', 'sectors': GOOD['sectors'][:1]},  # 업종 빠짐
-    {'overview': '요약', 'sectors': GOOD['sectors'] + [{'sector': '은행', 'text': '은행은 중립이에요.'}]},  # 입력에 없는 업종
-    {'overview': '반도체를 매수하세요.', 'sectors': GOOD['sectors']},  # 권유
-    {'overview': '요약', 'sectors': [GOOD['sectors'][0], {'sector': '반도체', 'text': '목표주가는 10만 원이에요.'}]},
-    {'overview': '', 'sectors': GOOD['sectors']},  # 빈 문장
-    {'sectors': GOOD['sectors']},  # 형식 오류
+    {'overview': '요약', 'groups': GOOD['groups'][:1]},  # 묶음 빠짐
+    {'overview': '요약', 'groups': GOOD['groups'] + [{'group': 3, 'text': '방산은 비중확대예요.'}]},  # 없는 묶음
+    {'overview': '요약', 'groups': [GOOD['groups'][0], {'group': 1, 'text': '미래에셋증권은 반도체를 비중확대로 봤어요.'}]},  # 통신장비 빠짐
+    {'overview': '반도체를 매수하세요.', 'groups': GOOD['groups']},  # 권유
+    {'overview': '입력된 업종은 모두 비중확대예요.', 'groups': GOOD['groups']},  # 지시 문구 노출
+    {'overview': '', 'groups': GOOD['groups']},  # 빈 문장
+    {'groups': GOOD['groups']},  # 형식 오류
 ])
 def test_check_rejects_rule_violations(result):
     with pytest.raises(ValueError):
-        summary.check(result, INPUTS)
+        summary.check(result, summary.group_inputs(INPUTS))
 
 
 def test_months_before_matches_backend_rule():
@@ -83,7 +95,8 @@ class FakeClient:
 
 
 ROWS = [('반도체', '미래에셋증권', '비중확대', date(2026, 12, 2), '[2027년 전망] 반도체 (비중확대/유지)'),
-        ('통신장비', '미래에셋증권', '비중확대', date(2026, 11, 28), '통신장비(비중확대/유지)')]
+        ('통신장비', '미래에셋증권', '비중확대', date(2026, 11, 28), '통신장비(비중확대/유지)'),
+        ('은행', '미래에셋증권', '중립', date(2026, 11, 20), '은행 (중립/유지)')]
 
 
 def test_run_sends_only_public_fields_and_saves(monkeypatch):
@@ -92,10 +105,10 @@ def test_run_sends_only_public_fields_and_saves(monkeypatch):
     monkeypatch.setitem(summary.ENV, 'LLM_CHAT_MODEL', 'test-model')
     summary.run(today=date(2026, 12, 7), client=client)
     sent = json.loads(client.requests[0]['messages'][1]['content'])
-    assert sent == INPUTS  # 업종명·증권사명·의견·발표일·제목만
+    assert sent == summary.group_inputs(INPUTS)  # 업종명·증권사명·의견·발표일·제목만
     day, text, sectors, start, model, version = conn.saved[0]
-    assert (day, start, model, version) == (date(2026, 12, 7), date(2026, 11, 7), 'test-model', 'analyst-v1')
-    assert sectors.obj == ['반도체', '통신장비'] and text.startswith('이번 달')
+    assert (day, start, model, version) == (date(2026, 12, 7), date(2026, 11, 7), 'test-model', 'analyst-v2')
+    assert sectors.obj == ['반도체', '통신장비', '은행'] and len(text.splitlines()) == 3
 
 
 def test_run_skips_llm_when_no_sector(monkeypatch):
@@ -106,7 +119,7 @@ def test_run_skips_llm_when_no_sector(monkeypatch):
 
 
 def test_run_does_not_save_on_violation(monkeypatch):
-    conn, client = FakeConn(ROWS), FakeClient({'overview': '반도체를 매수하세요.', 'sectors': GOOD['sectors']})
+    conn, client = FakeConn(ROWS), FakeClient({'overview': '반도체를 매수하세요.', 'groups': GOOD['groups']})
     monkeypatch.setattr(summary, 'connect', lambda: conn)
     monkeypatch.setitem(summary.ENV, 'LLM_CHAT_MODEL', 'test-model')
     with pytest.raises(ValueError):
