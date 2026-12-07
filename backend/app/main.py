@@ -15,6 +15,8 @@ from app.config import get_settings
 from app.data_status import router as data_status_router
 from app.db import Base, get_db, get_engine
 from app.errors import register_error_handlers
+from app.learn import router as learn_router
+from app.rewards import router as rewards_router
 from app.store import catalog
 from app.store.router import router as store_router
 
@@ -38,6 +40,8 @@ app.include_router(store_router)
 app.include_router(chat_router)
 app.include_router(data_status_router)
 app.include_router(analyst_router)
+app.include_router(learn_router)
+app.include_router(rewards_router)
 
 
 @app.get('/api/health')

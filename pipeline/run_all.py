@@ -48,6 +48,7 @@ import load_raw  # noqa: E402
 import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
+import reward_options  # noqa: E402
 import sector_trend  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
@@ -58,6 +59,7 @@ STEPS = {
         ('collect_pykrx_index', partial(pykrx_collect.run, ['index', 'fundamental'])),
         ('load_pykrx_indicators', partial(load_raw.run, ['pykrx_indicators'])),
         ('sector_trend', sector_trend.run),  # 업종분류 파일(data/raw/krx/sector) 필요
+        ('reward_options', reward_options.run),  # 수료 보상 지급 종목 = 업종별 시가총액 1위
         ('collect_press_fss', fss_press.run),
         ('load_press', partial(load_raw.run, ['press'])),
         ('collect_press_crawl', press_collect.run),

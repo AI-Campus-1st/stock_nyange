@@ -1,10 +1,12 @@
-'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본 테이블과 같은 구조)'''
+'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
+업종 대응표, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text,
-                        UniqueConstraint)
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger,
+                        String, Text, UniqueConstraint)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -12,6 +14,7 @@ from app.db import Base
 # SQLite는 INTEGER PRIMARY KEY만 자동 증가하므로 테스트·로컬 실행용으로 타입 대체
 BigId = BigInteger().with_variant(Integer, 'sqlite')
 JsonData = JSON().with_variant(JSONB, 'postgresql')
+BigIntArray = JSON().with_variant(ARRAY(BigInteger), 'postgresql')  # SQLite에는 배열이 없어 JSON으로 대체
 
 
 def _now() -> datetime:
@@ -214,3 +217,92 @@ class UserWatchlist(Base):
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
     stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
     added_on: Mapped[date] = mapped_column(Date, nullable=False)
+
+
+class StockSector(Base):
+    '''종목 → (시장, 업종) 대응표 (파이프라인 sector_trend 적재, 백엔드는 종목명·업종 조회만)'''
+
+    __tablename__ = 'stock_sectors'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    stock_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market: Mapped[str] = mapped_column(String(10), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class LearnChapter(Base):
+    __tablename__ = 'learn_chapters'
+
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    required_for_completion: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class LearnLesson(Base):
+    '''레슨 (관리자 웹·파이프라인이 작성, 백엔드는 조회만)'''
+
+    __tablename__ = 'learn_lessons'
+    __table_args__ = (UniqueConstraint('chapter_no', 'seq'),)
+
+    lesson_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, ForeignKey('learn_chapters.chapter_no'), nullable=False)
+    seq: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    drafted_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(30))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserLearning(Base):
+    '''경험치·레벨·배지·수료일 (수료일만 레슨 완료 API가 기록)'''
+
+    __tablename__ = 'user_learning'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    level: Mapped[int] = mapped_column(SmallInteger, default=1, nullable=False)
+    streak_weeks: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_achieved_week: Mapped[date | None] = mapped_column(Date)
+    badges: Mapped[list] = mapped_column(JsonData, default=list, nullable=False)
+    completed_on: Mapped[date | None] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class UserLessonProgress(Base):
+    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API'''
+
+    __tablename__ = 'user_lesson_progress'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'),
+                                           primary_key=True)
+    session_kind: Mapped[str] = mapped_column(String(10), nullable=False)  # today / extra
+    learned_on: Mapped[date] = mapped_column(Date, nullable=False)
+    question_ids: Mapped[list] = mapped_column(BigIntArray, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RewardStockOption(Base):
+    '''수료 보상 지급 종목 (파이프라인 reward_options가 업종별 시가총액 1위로 갱신)'''
+
+    __tablename__ = 'reward_stock_options'
+
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    selection_rule: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class UserMockHolding(Base):
+    '''모의 계좌: 1인 1종목, 지급 후 변경 없음'''
+
+    __tablename__ = 'user_mock_holdings'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), ForeignKey('reward_stock_options.stock_code'), nullable=False)
+    granted_on: Mapped[date] = mapped_column(Date, nullable=False)
+    grant_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False)
+    grant_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    shares: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)

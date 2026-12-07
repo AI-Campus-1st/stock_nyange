@@ -1,0 +1,117 @@
+'''레슨 완료와 수료 판정 (F-34, F-39, docs/tech_spec.md 6-6)
+
+레슨 완료 (`POST /api/learn/lessons/{id}/complete`)
+- 레슨 시작 API가 만든 진행 기록(`user_lesson_progress`)에 완료 시각을 기록
+  - 시작 기록이 없으면 409 LESSON_NOT_STARTED. 이미 완료한 레슨이면 기록을 바꾸지 않고 현재 상태만 응답
+- 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
+- 코인: 레슨 완료, 챕터 완료 보상 (같은 레슨·챕터는 1번만, store.service.award_coins)
+
+수료
+- 수료 조건 챕터(`learn_chapters.required_for_completion`)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록
+  - 검수 전 레슨은 출제하지 않으므로 조건에서 제외
+- 수료 후 기능은 `get_graduated_user_id` 의존성으로 막음 (수료 전이면 403 COURSE_NOT_COMPLETED)
+
+- 날짜는 한국 시간 기준
+- 로그인 사용자만. 체험 모드(세션 보관) 레슨 완료는 레슨 시작 API와 함께 구현
+'''
+
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from app.auth import get_current_user_id
+from app.db import get_db
+from app.errors import AppError
+from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress
+from app.store.service import award_coins
+
+KST = timezone(timedelta(hours=9))
+EXTRA_DAILY_LIMIT = 4
+
+router = APIRouter(prefix='/api')
+
+
+class LessonComplete(BaseModel):
+    lesson_id: int
+    remaining_extra: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이면 0
+    chapter_completed: bool  # 이 레슨의 챕터를 모두 완료했는지
+    unlocked_chapter: int | None  # 챕터 완료로 열린 다음 챕터 번호. 마지막 챕터면 None
+    course_completed: bool  # 수료 여부
+    completed_on: date | None  # 수료일
+
+
+def today_kst() -> date:
+    return datetime.now(KST).date()
+
+
+def remaining_lessons(db: Session, user_id: int, *conditions) -> int:
+    '''조건에 맞는 검수 완료 레슨 중 아직 완료하지 않은 레슨 수'''
+    done = and_(UserLessonProgress.lesson_id == LearnLesson.lesson_id, UserLessonProgress.user_id == user_id,
+                UserLessonProgress.completed_at.is_not(None))
+    return db.scalar(select(func.count(LearnLesson.lesson_id)).outerjoin(UserLessonProgress, done)
+                     .where(LearnLesson.reviewed.is_(True), UserLessonProgress.lesson_id.is_(None), *conditions))
+
+
+def update_completion(db: Session, user_id: int, today: date) -> date | None:
+    '''수료 조건을 채웠으면 수료일 기록. 수료일(없으면 None) 반환'''
+    learning = db.get(UserLearning, user_id)
+    if learning is not None and learning.completed_on is not None:
+        return learning.completed_on
+    required = select(LearnChapter.chapter_no).where(LearnChapter.required_for_completion.is_(True))
+    has_lessons = db.scalar(select(func.count(LearnLesson.lesson_id))
+                            .where(LearnLesson.reviewed.is_(True), LearnLesson.chapter_no.in_(required)))
+    if not has_lessons or remaining_lessons(db, user_id, LearnLesson.chapter_no.in_(required)):
+        return None
+    if learning is None:
+        learning = UserLearning(user_id=user_id, badges=[])
+        db.add(learning)
+    learning.completed_on = today
+    db.commit()
+    return today
+
+
+def remaining_extra(db: Session, user_id: int, today: date) -> int:
+    rows = db.execute(select(UserLessonProgress.session_kind, UserLessonProgress.completed_at)
+                      .where(UserLessonProgress.user_id == user_id, UserLessonProgress.learned_on == today)).all()
+    if not any(kind == 'today' and done is not None for kind, done in rows):
+        return 0
+    return max(EXTRA_DAILY_LIMIT - sum(kind == 'extra' for kind, _ in rows), 0)
+
+
+def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> LessonComplete:
+    lesson = db.get(LearnLesson, lesson_id)
+    if lesson is None:
+        raise AppError(404, 'LESSON_NOT_FOUND', '없는 레슨이에요')
+    progress = db.get(UserLessonProgress, (user_id, lesson_id))
+    if progress is None:
+        raise AppError(409, 'LESSON_NOT_STARTED', '레슨을 먼저 시작해 주세요')
+    if progress.completed_at is None:
+        # shortcut: 5문제를 모두 풀었는지는 확인하지 않음. 답안 제출 API(POST /api/learn/answers) 구현 시 그 기록으로 확인
+        progress.completed_at = datetime.now(timezone.utc)
+        db.commit()
+    award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
+
+    chapter_completed = remaining_lessons(db, user_id, LearnLesson.chapter_no == lesson.chapter_no) == 0
+    unlocked = None
+    if chapter_completed:
+        award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
+        unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
+    completed_on = update_completion(db, user_id, today)
+    return LessonComplete(lesson_id=lesson_id, remaining_extra=remaining_extra(db, user_id, today),
+                          chapter_completed=chapter_completed, unlocked_chapter=unlocked,
+                          course_completed=completed_on is not None, completed_on=completed_on)
+
+
+def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> int:
+    '''수료 사용자만 통과시키는 의존성'''
+    if db.scalar(select(UserLearning.completed_on).where(UserLearning.user_id == user_id)) is None:
+        raise AppError(403, 'COURSE_NOT_COMPLETED', '1~3장을 모두 마치면 열려요')
+    return user_id
+
+
+@router.post('/learn/lessons/{lesson_id}/complete', response_model=LessonComplete)
+def post_lesson_complete(lesson_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    return complete_lesson(db, user_id, lesson_id, today_kst())
