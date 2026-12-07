@@ -1,21 +1,34 @@
-'''애널리스트 업계 분석 API 테스트'''
+'''애널리스트 의견 API 테스트 (업계 분석·요약본, 관심 종목 5단계)'''
 
+import importlib.util
 from datetime import date, datetime
+from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from app.analyst import KST, months_before, sector_opinions
+from app.analyst import KST, LEVELS, STOCK_LEVELS, months_before, sector_opinions, stock_opinions
 from app.main import app
-from app.models import RawAnalystOpinion
+from app.models import MartAnalystSummary, RawAnalystOpinion, User, UserWatchlist
 
 TODAY = date(2026, 12, 7)
 _post_id = iter(range(1000, 2000))
 
 
-def add(db, sector, opinion, day, broker='미래에셋증권', target_type='sector'):
+def add(db, sector, opinion, day, broker='미래에셋증권', target_type='sector', raw=None):
     db.add(RawAnalystOpinion(broker=broker, post_id=str(next(_post_id)), published_at=day, title=f'{sector} ({opinion}/유지)',
                              target_type=target_type, stock_code='005930' if target_type == 'stock' else None,
-                             sector=None if target_type == 'stock' else sector, opinion_raw=opinion, opinion=opinion))
+                             sector=None if target_type == 'stock' else sector, opinion_raw=raw or opinion, opinion=opinion))
+
+
+def add_stock(db, raw, day, broker='미래에셋증권'):
+    opinion = {'매수': '바이', 'Strong Buy': '바이', '중립': '홀드', 'Reduce': '셀', '매도': '셀'}[raw]
+    add(db, '삼성전자', opinion, day, broker=broker, target_type='stock', raw=raw)
+
+
+def add_summary(db, day, text='요약'):
+    db.add(MartAnalystSummary(summary_date=day, summary=text, sectors=['반도체'], source_start=months_before(day, 1),
+                              llm_model='test', prompt_version='analyst-v1'))
 
 
 def test_months_before_calendar_and_month_end():
@@ -74,3 +87,67 @@ def test_api_response_and_empty_state(client, db_session):
 
 def test_api_requires_login(client):
     assert TestClient(app).get('/api/analyst/sectors').status_code == 401
+
+
+def test_summary_latest_within_period(db_session):
+    with db_session() as db:
+        add_summary(db, date(2026, 12, 5), '전날 요약')
+        add_summary(db, date(2026, 12, 6), '최신 요약')
+        add_summary(db, date(2026, 12, 8), '조회일 이후')
+        db.commit()
+        summary = sector_opinions(db, TODAY).summary
+    assert (summary.text, summary.generated_on) == ('최신 요약', date(2026, 12, 6))
+
+
+def test_summary_older_than_period_is_hidden(db_session):
+    with db_session() as db:
+        add_summary(db, date(2026, 11, 6))  # 1개월 경계일(11-07) 전
+        db.commit()
+        assert sector_opinions(db, TODAY).summary is None
+
+
+def test_stock_opinions_week_latest_per_broker_and_levels(db_session):
+    with db_session() as db:
+        add_stock(db, '중립', date(2026, 12, 1))
+        add_stock(db, 'Strong Buy', date(2026, 12, 5))  # 같은 증권사의 최신 의견만
+        add_stock(db, 'Reduce', date(2026, 11, 30), broker='다른증권')  # 경계일(7일 전): 표시
+        add_stock(db, '매도', date(2026, 11, 29), broker='세번째증권')  # 8일 전: 제외
+        db.commit()
+        result = stock_opinions(db, '005930', TODAY)
+    assert [(o.broker, o.level) for o in result.opinions] == [('미래에셋증권', '매우긍정'), ('다른증권', '부정')]
+    assert result.counts == {'매우부정': 0, '부정': 1, '중립': 0, '긍정': 0, '매우긍정': 1}
+    assert result.latest_only is False
+
+
+def test_stock_opinions_fallback_to_single_latest(db_session):
+    with db_session() as db:
+        add_stock(db, '매수', date(2026, 10, 1))
+        add_stock(db, '매도', date(2026, 11, 2), broker='다른증권')
+        db.commit()
+        result = stock_opinions(db, '005930', TODAY)
+        empty = stock_opinions(db, '000660', TODAY)
+    assert [(o.broker, o.level) for o in result.opinions] == [('다른증권', '매우부정')]
+    assert result.latest_only is True and sum(result.counts.values()) == 1
+    assert empty.opinions == [] and empty.latest_only is False
+
+
+def test_stock_api_only_for_watchlist(client, db_session):
+    assert client.get('/api/analyst/stocks/005930').status_code == 404
+    with db_session() as db:
+        user_id = db.scalar(select(User.user_id).where(User.nickname == 'tester'))
+        db.add(UserWatchlist(user_id=user_id, stock_code='005930', added_on=TODAY))
+        add_stock(db, '매수', datetime.now(KST).date())
+        db.commit()
+    body = client.get('/api/analyst/stocks/005930').json()
+    assert body['opinions'][0]['level'] == '긍정' and list(body['counts']) == LEVELS
+
+
+def test_stock_levels_cover_collector_mapping():
+    '''5단계 매핑이 수집기의 종목 원문 표현을 모두 덮고, 바이/홀드/셀과 방향이 맞아야 함'''
+    path = Path(__file__).resolve().parents[2] / 'pipeline' / 'collect' / 'mirae_analyst.py'
+    spec = importlib.util.spec_from_file_location('mirae_analyst', path)
+    mirae = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mirae)
+    assert set(STOCK_LEVELS) == set(mirae.STOCK_OPINIONS)
+    side = {'매우긍정': '바이', '긍정': '바이', '중립': '홀드', '부정': '셀', '매우부정': '셀'}
+    assert all(side[STOCK_LEVELS[raw]] == opinion for raw, opinion in mirae.STOCK_OPINIONS.items())

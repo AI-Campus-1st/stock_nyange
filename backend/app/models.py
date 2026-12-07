@@ -1,4 +1,4 @@
-'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 애널리스트 의견 테이블과 같은 구조)'''
+'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 
@@ -190,3 +190,27 @@ class RawAnalystOpinion(Base):
     opinion_raw: Mapped[str] = mapped_column(Text, nullable=False)
     opinion: Mapped[str] = mapped_column(String(10), nullable=False)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class MartAnalystSummary(Base):
+    '''애널리스트 업계 분석 LLM 요약본 (파이프라인 생성, 백엔드는 조회만. 심화 F-54)'''
+
+    __tablename__ = 'mart_analyst_summaries'
+
+    summary_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    sectors: Mapped[list] = mapped_column(JsonData, nullable=False)
+    source_start: Mapped[date] = mapped_column(Date, nullable=False)
+    llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserWatchlist(Base):
+    '''관심 종목 (애널리스트 종목 의견 조회 대상 확인용. 등록은 수료 사용자만이라 관심 종목이면 수료 사용자)'''
+
+    __tablename__ = 'user_watchlist'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    added_on: Mapped[date] = mapped_column(Date, nullable=False)

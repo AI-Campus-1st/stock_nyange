@@ -234,6 +234,17 @@ CREATE TABLE raw_analyst_opinions (
 );
 CREATE INDEX idx_raw_analyst_opinions_target ON raw_analyst_opinions (target_type, published_at DESC);
 
+-- 애널리스트 업계 분석 LLM 요약본 (심화 F-54). 매일 배치로 하루 1행, 모든 사용자에게 같은 저장본 표시
+CREATE TABLE mart_analyst_summaries (
+    summary_date    DATE         PRIMARY KEY,          -- 요약일 (KST)
+    summary         TEXT         NOT NULL,
+    sectors         JSONB        NOT NULL,             -- 요약본에 넣은 업종 목록
+    source_start    DATE         NOT NULL,             -- 입력 의견 기간 시작 (요약일 - 1개월)
+    llm_model       VARCHAR(50)  NOT NULL,
+    prompt_version  VARCHAR(20)  NOT NULL,
+    generated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
 
 
 -- =========================================================

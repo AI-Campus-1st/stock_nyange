@@ -2,7 +2,7 @@
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
-    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재)
+    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 상장폐지사유 감사의견, 한국거래소 보도자료)
@@ -30,7 +30,9 @@ LOG_PATH = ROOT / 'data' / 'logs' / 'run_all.log'
 # 수집 스크립트끼리 같은 폴더 기준으로 import하므로 collect·process 폴더를 경로에 추가
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'collect'))
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'process'))
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'llm'))
 
+import analyst_summary  # noqa: E402
 import dart_audit_opinions  # noqa: E402
 import dart_corp_codes  # noqa: E402
 import dart_disclosures_collect  # noqa: E402
@@ -66,6 +68,7 @@ STEPS = {
         ('extract_disclosure_body', disclosure_body.run),
         ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
+        ('summarize_analyst', analyst_summary.run),  # 심화 F-54. 업계 분석 LLM 요약본 (하루 1회)
     ],
     'weekly': [
         ('collect_corp_codes', dart_corp_codes.run),
