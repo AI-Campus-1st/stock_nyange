@@ -23,12 +23,14 @@ def test_months_before_calendar_and_month_end():
     assert months_before(date(2026, 8, 31), 6) == date(2026, 2, 28)  # 2월 31일 없음 → 말일
     assert months_before(date(2028, 8, 31), 6) == date(2028, 2, 29)  # 윤년
     assert months_before(date(2026, 3, 15), 6) == date(2025, 9, 15)  # 해 넘김
+    assert months_before(date(2026, 3, 31), 1) == date(2026, 2, 28)  # 1개월 월말 보정
+    assert months_before(date(2026, 1, 10), 1) == date(2025, 12, 10)
 
 
 def test_display_period_includes_boundary_and_excludes_older(db_session):
     with db_session() as db:
-        add(db, '반도체', '비중확대', date(2026, 6, 7))  # 경계일: 표시
-        add(db, '은행', '중립', date(2026, 6, 6))  # 하루 전: 제외
+        add(db, '반도체', '비중확대', date(2026, 11, 7))  # 경계일: 표시
+        add(db, '은행', '중립', date(2026, 11, 6))  # 하루 전: 제외
         add(db, '방산', '비중확대', date(2026, 12, 8))  # 조회일 이후: 제외
         db.commit()
         result = sector_opinions(db, TODAY)
@@ -38,9 +40,9 @@ def test_display_period_includes_boundary_and_excludes_older(db_session):
 
 def test_latest_opinion_per_broker_and_counts(db_session):
     with db_session() as db:
-        add(db, '반도체', '중립', date(2026, 9, 1))
-        add(db, '반도체', '비중확대', date(2026, 11, 1))  # 같은 증권사의 최신 의견만
-        add(db, '반도체', '비중축소', date(2026, 10, 1), broker='다른증권')
+        add(db, '반도체', '중립', date(2026, 11, 10))
+        add(db, '반도체', '비중확대', date(2026, 12, 1))  # 같은 증권사의 최신 의견만
+        add(db, '반도체', '비중축소', date(2026, 11, 20), broker='다른증권')
         db.commit()
         sector = sector_opinions(db, TODAY).sectors[0]
     assert [(o.broker, o.opinion) for o in sector.opinions] == [('미래에셋증권', '비중확대'), ('다른증권', '비중축소')]

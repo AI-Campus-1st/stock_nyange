@@ -4,7 +4,7 @@
 - 목록의 작성일·게시글 번호·제목(부제목 앞 첫 줄)만 저장하고 PDF는 받지 않음 (`docs/data_spec.md` 3-6)
 - 수집 범위
   - 첫 실행: 최근 1개월(31일)에 닿을 때까지 목록을 거슬러 올라감. 끝까지 받으면 `backfill_done.json` 기록
-    - 표시 기간(6개월)은 이후 매일 새 글이 쌓이며 채워짐
+    - 업계 분석 표시 기간(1개월)을 첫 실행에서 모두 채움
   - 이후 실행: 새 글만. 이미 받은 글만 있는 쪽을 만나면 멈춤
   - 첫 실행이 중간에 끊기면 다음 실행에서 1개월에 닿을 때까지 다시 이어 감 (이미 받은 글은 건너뜀)
 - 쪽 이동: 각 쪽의 쪽 번호 링크(다음 10쪽 링크 포함)를 따라감
@@ -31,7 +31,7 @@ OUT_DIR = ROOT / 'data' / 'raw' / 'mirae'
 LIST_PATH = OUT_DIR / 'report_list.jsonl'
 DONE_PATH = OUT_DIR / 'backfill_done.json'
 INTERVAL = 1.0  # 요청 간격(초)
-BACKFILL_DAYS = 31  # shortcut: 첫 수집은 최근 1개월만, 6개월치가 바로 필요해지면 186으로 늘리고 backfill_done.json 삭제 후 재실행
+BACKFILL_DAYS = 31  # 첫 수집 범위. 업계 분석 표시 기간(1개월, 월말 최대 31일)을 덮음
 MAX_PAGES = 400  # 한 번 실행의 최대 쪽 수 (10건씩, 1년치 약 2,600건)
 
 # 목록 행: 작성일 칸 다음 제목 칸의 view('게시글 번호', '순번')와 링크 글자. 제목은 굵게(<b>) 표시되지 않은 글도 있음
@@ -121,7 +121,7 @@ def read_known():
 
 
 def collect(fetch, known, cutoff, backfill_done, max_pages=MAX_PAGES, interval=INTERVAL):
-    '''목록을 1쪽부터 읽어 새 글 목록과 6개월 끝에 닿았는지 여부 반환
+    '''목록을 1쪽부터 읽어 새 글 목록과 cutoff에 닿았는지 여부 반환
 
     - fetch(link) → 목록 HTML. 1쪽은 기본 주소, 그다음은 이전 쪽에 있는 쪽 번호 링크
     - 멈추는 조건: 빈 쪽이나 다음 쪽 링크 없음(게시판 끝), cutoff보다 오래된 글이 나온 쪽,
