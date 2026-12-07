@@ -21,8 +21,9 @@ export default defineConfig({
         start_url: '/learn',
         scope: '/',
         display: 'standalone',
-        background_color: '#faf6ef',
-        theme_color: '#7b2d3b',
+        // 색 체계는 흑백 + 파스텔 (styles.css). 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색
+        background_color: '#ffffff',
+        theme_color: '#ffffff',
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
