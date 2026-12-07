@@ -150,6 +150,9 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .coin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--block-cream); font-weight: 700; font-variant-numeric: tabular-nums; transition: transform 0.2s ease; }
 .coin-chip .coin { width: 16px; height: 16px; }
 .coin-chip.is-pop { transform: scale(1.2); }
+.coin-chip-link { color: var(--ink); text-decoration: none; }
+.coin-chip-link:hover { background: #ecdfbd; }
+.coin-chip-link:active { transform: scale(0.97); }
 .brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 1.125rem; font-weight: 700; color: var(--ink); text-decoration: none; }
 .trial-bar {
   display: flex;
