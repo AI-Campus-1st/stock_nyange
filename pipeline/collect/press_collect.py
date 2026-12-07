@@ -11,8 +11,17 @@
 - 단계: 기간별 목록 → 상세(제목·등록일·담당부서·본문·첨부 목록) → 첨부 내려받기 → 첨부 텍스트 추출 → DB 저장
   - 첨부 파일: data/raw/press/<source>/<연도>/<source_key>/<순번>_<파일명> (git 미포함)
   - 첨부 텍스트: 같은 문서의 여러 형식 중 HWPX > HWP > PDF 하나만 추출 (press_text.py). 표·이미지 파일은 내려받기만 함
+    - 추출 함수는 파일 앞부분(매직 바이트)으로 고름 (이름은 .hwpx인데 내용은 HWP인 첨부가 있음)
+    - 고른 형식에서 텍스트를 얻지 못하면(missing·failed·unreadable·empty·too_large) 같은 문서의 다른 형식을 같은 순서로 시도
+    - 첨부에서 텍스트를 하나도 얻지 못한 정책브리핑 게시물은 상세 페이지 본문을 body에 저장
   - attachments(JSONB): [{name, url, path, size, ext, text_status, text}]
-    text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / failed / too_large
+    text_status: extracted / duplicate(같은 문서의 다른 형식) / skip(문서 아님) / too_large
+                 / failed(내려받기 실패. error에 오류 이름)
+                 / unreadable(받은 파일의 추출 오류: 손상·DRM·배포용 문서 등. error에 오류 이름)
+                 / missing(서버에 파일이 없어 HTML 오류 페이지가 옴. 파일은 지우고 path 없음)
+                 / empty(추출은 됐지만 텍스트 없음, 스캔 이미지 PDF 등)
+                 / replaced(failed·unreadable였지만 같은 문서의 다른 형식에서 텍스트를 얻음. error는 남김)
+    다시 시도하는 상태는 failed만 (unreadable·missing·empty는 다시 받아도 결과가 같고, replaced는 이미 텍스트가 있음)
 - 담당 공무원 이름·직급·연락처는 저장하지 않음: 상세 화면의 담당자·연락처 칸은 읽지 않고, 본문·첨부 텍스트에서 연락처 표와 전화번호 줄 제거
 - 요청 간격 REQUEST_INTERVAL초(출처별 request_interval로 늘림), 실패 시 재시도. 이미 저장한 게시물은 건너뜀 (--refresh로 다시 수집)
 - 접속 제한(403, 차단 안내 화면으로 이동)이 감지되면 그 출처의 수집을 즉시 멈춤 (차단 중 요청을 계속 보내지 않게)
@@ -39,8 +48,8 @@ from psycopg.types.json import Jsonb
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from load_raw import ROOT, connect, log  # noqa: E402
-from press_text import (EXTRACTORS, choose_documents, clean_text, extension, html_to_text, safe_filename,  # noqa: E402
-                        scrub_contacts)
+from press_text import (DOC_PRIORITY, EXTRACTORS, choose_documents, clean_text, detect_format, extension,  # noqa: E402
+                        html_to_text, is_html, safe_filename, scrub_contacts, stem)
 
 OUT_DIR = ROOT / 'data' / 'raw' / 'press'
 REQUEST_INTERVAL = 1.0
@@ -67,6 +76,7 @@ class Detail:
     department: str | None
     body: str
     attachments: list[dict] = field(default_factory=list)   # [{name, url}]
+    page_body: str = ''   # 첨부에서 텍스트를 하나도 얻지 못하면 body 대신 저장할 상세 페이지 본문 (정책브리핑)
 
 
 # ---------------------------------------------------------------------------
@@ -176,9 +186,14 @@ class FssAlert(ListSite):
 
 
 class KoreaKr(ListSite):
-    '''정책브리핑 보도자료. 상세 본문은 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출'''
+    '''정책브리핑 보도자료. 상세 본문은 대부분 문서 뷰어(iframe)라 텍스트가 없어 첨부에서 추출
+
+    - 첨부가 없는 게시물은 상세 페이지 본문(view_cont)을 저장. 끝의 전재 안내 문구(remark)는 제외
+    - 첨부가 있어도 텍스트를 하나도 얻지 못하면(파일 없음·스캔 이미지 등) 상세 페이지 본문을 저장 (_collect)
+    '''
     source, publisher = 'korea_kr', ''   # 발행 기관은 게시물마다 부처명
     needs_attachments = True              # 본문이 없어 첨부가 없으면 다시 수집
+    body_fallback = True                  # 첨부가 없어도 본문이 있으면 수집 완료로 봄
     base = 'https://www.korea.kr'
     ministries = 'A00041,C00001'         # 재정경제부, 공정거래위원회 (data_spec 4-2)
 
@@ -209,9 +224,17 @@ class KoreaKr(ListSite):
         for href, label in re.findall(r'<span><a href="(/common/download\.do\?[^"]+)">(.*?)</a></span>',
                                       _between(head, '<div class="filedown">', '</dl>'), flags=re.S):
             files.append({'name': html_to_text(label), 'url': self.base + href.replace('&amp;', '&')})
+        page_body = self.page_body(page_html)
         return Detail(title=html_to_text(_between(page_html, '<div class="view_title">', '</div>')),
-                      published_at=_date(spans[0] if spans else ''), department=ministry or None, body='',
-                      attachments=_unique(files))
+                      published_at=_date(spans[0] if spans else ''), department=ministry or None,
+                      body='' if files else page_body, attachments=_unique(files), page_body=page_body)
+
+    @staticmethod
+    def page_body(page_html: str) -> str:
+        '''상세 페이지 본문 텍스트. 전재 안내 문구(<p class="remark">)와 담당자 연락처 제거'''
+        content = _between(page_html, '<div class="view_cont">', '<div class="article_footer">')
+        content = re.sub(r'<p class="remark">.*?</p>', '', content, flags=re.S)
+        return scrub_contacts(html_to_text(content))
 
 
 def _find_records(node, key: str) -> list[dict]:
@@ -472,30 +495,54 @@ def attachment_path(site, key: str, published_at: date, n: int, name: str) -> Pa
     return OUT_DIR / site.source / str(published_at.year) / key / f'{n}_{safe_filename(unquote(name))}'
 
 
+def extract_text(entry: dict, path: Path) -> None:
+    '''첨부 텍스트 추출 결과를 entry에 기록: extracted / empty(추출됐지만 텍스트 없음, 스캔 이미지 등) / unreadable'''
+    try:
+        data = path.read_bytes()
+        entry['text'] = scrub_contacts(EXTRACTORS[detect_format(data) or entry['ext']](data))
+        entry['text_status'] = 'extracted' if entry['text'] else 'empty'
+    except Exception as exc:  # 손상·DRM·배포용 문서 등: 다시 받아도 같아 재시도하지 않고 오류 이름만 남김
+        entry.update(text_status='unreadable', error=type(exc).__name__)
+
+
 def process_attachments(client: Client, site, key: str, published_at: date, files: list[dict]) -> list[dict]:
     plan = choose_documents([f['name'] for f in files])
-    out = []
+    out, paths = [], []
     for n, f in enumerate(files, start=1):
         path = attachment_path(site, key, published_at, n, f['name'])
         entry = {'name': f['name'], 'url': f['url'], 'path': path.relative_to(ROOT).as_posix(), 'ext': extension(f['name']),
                  'size': None, 'text_status': plan[f['name']], 'text': None}
+        out.append(entry)
+        paths.append(path)
         try:
             size = path.stat().st_size if path.exists() else client.download(f['url'], path)
         except requests.RequestException as exc:
             entry.update(text_status='failed', error=type(exc).__name__)
-            out.append(entry)
             continue
         if size < 0:
             entry.update(text_status='too_large', path=None)
-        else:
-            entry['size'] = size
-            if entry['text_status'] == 'extract':
-                try:
-                    entry['text'] = scrub_contacts(EXTRACTORS[entry['ext']](path.read_bytes()))
-                    entry['text_status'] = 'extracted' if entry['text'] else 'failed'
-                except Exception as exc:  # 손상·암호화 문서 등: 그 파일만 실패로 기록하고 계속
-                    entry.update(text_status='failed', error=type(exc).__name__)
-        out.append(entry)
+            continue
+        with path.open('rb') as fh:
+            head = fh.read(256)
+        if is_html(head):  # 서버에 파일이 없을 때 오는 "첨부파일이 존재하지 않습니다" 페이지: 다시 받아도 같아 재시도하지 않음
+            path.unlink()
+            entry.update(text_status='missing', path=None)
+            continue
+        entry['size'] = size
+        if entry['text_status'] == 'extract':
+            extract_text(entry, path)
+    # 추출 대상에서 텍스트를 얻지 못하면 같은 문서의 다른 형식을 HWPX > HWP > PDF 순으로 시도
+    for entry in out:
+        if plan[entry['name']] != 'extract' or entry['text_status'] == 'extracted':
+            continue
+        others = sorted((i for i, e in enumerate(out) if e['text_status'] == 'duplicate' and stem(e['name']) == stem(entry['name'])),
+                        key=lambda i: DOC_PRIORITY[out[i]['ext']])
+        for i in others:
+            extract_text(out[i], paths[i])
+            if out[i]['text_status'] == 'extracted':
+                if entry['text_status'] in ('failed', 'unreadable'):  # 다른 형식으로 대체됨: 재시도하지 않게 바꾸고 error는 남김
+                    entry['text_status'] = 'replaced'
+                break
     return out
 
 
@@ -503,18 +550,24 @@ def process_attachments(client: Client, site, key: str, published_at: date, file
 # DB
 # ---------------------------------------------------------------------------
 
-def saved_keys(conn, source: str, needs_attachments: bool = False) -> set[str]:
+def saved_keys(conn, source: str, needs_attachments: bool = False, body_fallback: bool = False) -> set[str]:
     '''본문 또는 첨부 텍스트까지 저장을 마친 게시물 (첨부 실패가 있으면 다시 시도하도록 제외)
 
+    - 다시 시도하는 첨부 상태는 failed(내려받기 실패)만. unreadable(읽을 수 없는 문서)·missing(서버에 파일 없음)·
+      empty(텍스트 없는 문서)는 다시 받아도 같아 제외,
+      replaced(다른 형식으로 대체됨)는 이미 텍스트가 있어 제외
+
     - needs_attachments: 본문을 첨부에서만 얻는 출처(정책브리핑, 한국거래소)는 첨부가 하나도 없는 게시물도 다시 시도
+    - body_fallback: 첨부가 없어도 본문을 저장한 게시물은 완료로 봄 (정책브리핑. 한국거래소 본문은 "첨부 참조"라 해당 없음)
     '''
     rows = conn.execute(
         '''SELECT source_key FROM raw_press_releases
            WHERE source = %s AND NOT EXISTS (
                SELECT 1 FROM jsonb_array_elements(COALESCE(attachments, '[]'::jsonb)) a
                WHERE a->>'text_status' = 'failed')
-             AND (NOT %s OR jsonb_array_length(COALESCE(attachments, '[]'::jsonb)) > 0)''',
-        (source, needs_attachments)).fetchall()
+             AND (NOT %s OR jsonb_array_length(COALESCE(attachments, '[]'::jsonb)) > 0
+                  OR (%s AND COALESCE(body, '') <> ''))''',
+        (source, needs_attachments, body_fallback)).fetchall()
     return {r[0] for r in rows}
 
 
@@ -564,7 +617,8 @@ def collect(conn, client: Client, site, start: date, end: date, refresh: bool, m
 
 def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, max_posts: int | None,
              only_keys: set[str] | None = None) -> None:
-    done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False))
+    done = set() if refresh else saved_keys(conn, site.source, getattr(site, 'needs_attachments', False),
+                                            getattr(site, 'body_fallback', False))
     if not refresh and only_keys is None and hasattr(site, 'is_old_key'):
         # 첨부를 요청하지 않는 예전 번호 게시물은 저장만 되어 있으면 끝난 것으로 봄 (매번 다시 저장하지 않게)
         done |= {k for k in saved_keys(conn, site.source) if site.is_old_key(k)}
@@ -585,6 +639,8 @@ def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, 
         try:
             detail = get_detail()
             attachments = process_attachments(client, site, key, detail.published_at, detail.attachments)
+            if not detail.body and not any(a['text_status'] == 'extracted' for a in attachments):
+                detail.body = detail.page_body
         except (requests.RequestException, AttributeError, ValueError) as exc:
             failed += 1
             log(f'{site.source} {key}: 상세 실패 ({type(exc).__name__}), 다음 실행 때 다시 시도')
@@ -604,6 +660,40 @@ def _collect(conn, client: Client, site, start: date, end: date, refresh: bool, 
         if saved % 50 == 0:
             log(f'{site.source}: 저장 {saved}, 건너뜀 {skipped}, 실패 {failed}')
     log(f'{site.source}: 완료 (저장 {saved}, 건너뜀 {skipped}, 실패 {failed})')
+
+
+DAILY_SOURCES = ('fsc', 'korea_kr', 'fss_alert')  # 클라우드에서 실행 가능한 출처 (krx는 국내 IP 필요라 local 일정)
+LOOKBACK_DAYS = 7  # 늦게 올라오거나 첨부가 뒤늦게 붙는 게시물을 다시 확인하는 기간
+
+
+def incremental_start(conn, source: str, today: date) -> date:
+    '''출처별 마지막 저장 게시일에서 LOOKBACK_DAYS만큼 앞선 날. 저장한 게시물이 없으면 오늘 기준 LOOKBACK_DAYS 전'''
+    last = conn.execute('SELECT max(published_at) FROM raw_press_releases WHERE source = %s', (source,)).fetchone()[0]
+    return (last or today) - timedelta(days=LOOKBACK_DAYS)
+
+
+def run(sources=DAILY_SOURCES, end: date | None = None) -> None:
+    '''증분 수집 (`run_all.py`의 daily·local 단계)
+
+    - 출처별로 마지막 저장 게시일 직전부터 오늘까지 조회하고, 이미 저장한 게시물은 건너뜀
+    - 한 출처가 실패해도 나머지 출처를 계속 수집한 뒤, 실패한 출처가 있으면 예외를 냄
+    - 5년치 첫 수집은 명령줄 실행(`--start`)으로 따로 진행
+    '''
+    end = end or date.today()
+    client = Client()
+    failed = []
+    with connect() as conn:
+        for source in sources:
+            start = incremental_start(conn, source, end)
+            log(f'{source}: 증분 수집 {start}~{end}')
+            try:
+                collect(conn, client, SITES[source], start, end, refresh=False, max_posts=None)
+            except Exception as exc:  # noqa: BLE001 - 출처 하나의 사이트 변경·차단이 다른 출처 수집을 막지 않게
+                conn.rollback()
+                failed.append(source)
+                log(f'{source}: 증분 수집 실패 ({type(exc).__name__}: {exc})')
+    if failed:
+        raise RuntimeError(f'보도자료 증분 수집 실패: {", ".join(failed)}')
 
 
 def main():

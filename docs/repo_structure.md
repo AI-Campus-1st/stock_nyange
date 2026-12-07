@@ -5,12 +5,12 @@
 ```
 .
 ├── README.md
+├── DOCS_SUBMIT/            # 제출용 기획안·발표자료·주차별 수행일지
 ├── .env.example            # 환경변수 목록 (값 제외)
 ├── docker-compose.yml      # 서비스 구성요소 정의
 ├── .github/                # Issue·PR 템플릿, CODEOWNERS
 ├── docs/                   # 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험 기록
 │   ├── guide/              #   과제 가이드, 평가 항목, 기획안
-│   ├── 수행일지/            #   주차별 수행일지
 │   └── wireframes/         #   화면 구성안
 ├── pipeline/               # 수집 → 정제 → LLM 처리 → 적재
 │   ├── collect/            #   DART, KIND, 주가, 기업기본정보, 보도자료 수집, 뉴스 파일 적재
@@ -33,8 +33,8 @@
 
 | 디렉터리 | 담당 |
 |---|---|
-| `pipeline/collect`, `pipeline/process` | A (보도자료 수집은 C, 대장주·급변일·문항 생성은 B) |
-| `ml/notebooks/` | B |
-| `pipeline/llm`, `backend/` 챗봇 API | C |
+| `pipeline/collect`, `pipeline/process` | 한도윤 (보도자료 수집은 안현우, 대장주·급변일·문항 생성은 한규호) |
+| `ml/notebooks/` | 한규호 |
+| `pipeline/llm`, `backend/` 챗봇 API | 안현우 |
 | `backend/`, `frontend/`, `docker-compose.yml` | `backend/` 학습 API는 B, 공통 틀·계정 API는 C. `frontend/`, `docker-compose.yml`은 A |
 | `docs/schema.sql`, `shared/` | **팀 전원 리뷰** |

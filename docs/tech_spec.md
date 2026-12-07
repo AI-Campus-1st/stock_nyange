@@ -8,7 +8,7 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 내용 |
 | --- | --- |
-| 기준 저장소 | [Hyeonwoo01/stock\_canary](https://github.com/Hyeonwoo01/stock_canary) |
+| 기준 저장소 | [AI-Campus-1st/stock\_nyange](https://github.com/AI-Campus-1st/stock_nyange) |
 | 기준 브랜치 | `develop` (2026-11-30, PR #75 병합 기준) |
 | 근거 문서 | `docs/guide/기획안_스톡냥이_v4.md`, `docs/system_architecture.md`, `docs/data_spec.md`, `docs/repo_structure.md`, `docker-compose.yml`, `.env.example`, `pipeline/run_all.py` |
 | 대상 독자 | 팀원(데이터 파이프라인, 분석·ML, LLM·RAG, 서비스·배포), 멘토 |
@@ -22,7 +22,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/run_all.py` | 실행 골격만 존재. 단계 목록 `STEPS`는 전부 주석 |
 | `docker-compose.yml` | `db`(pgvector/pgvector:pg16)는 기본 실행. backend·frontend는 `app` 프로필, pipeline은 `batch` 프로필로 정의만 있고 Dockerfile 미작성. 관리자 웹은 `admin` 프로필(`admin/Dockerfile`, 호스트 127.0.0.1:8502) |
 | `docs/data_spec.md` | 보도자료 4개 출처 수집 상세, KIND·한국거래소 수집 확인 결과, DART·금융위 주식시세정보·FinanceDataReader 시험 결과, 용도별 데이터 기간 작성됨 |
-| `docs/schema.sql` | 테이블 53개 초안 (raw 12, mart 6, 학습 콘텐츠 8, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
+| `docs/schema.sql` | 테이블 55개 초안 (raw 12, mart 6, 학습 콘텐츠 10, 사용자·세션 14, 벡터 1, 커뮤니티 5(심화), 관리자 7). 설계 기준 문서, 실제 생성은 Alembic 마이그레이션(`migrations/`) |
 | `docs/requirements.md` | 요구사항 33개 (필수 22, 선택 5, 심화 6) |
 | `docs/test_cases.md`, `experiments.md` | 표 머리글과 사전 등록 초안 |
 | `pipeline/collect/` | 데이터 확인·수집 스크립트 7개 (`dart_api_test.py`, `dart_audit_opinions.py`, `dart_full_collect.py`, `fdr_delisted_price_test.py`, `fsc_daily_prices.py`, `fsc_stock_price_test.py`, `kind_managed_disclosures.py`). `run_all.py`에 연결된 운영용 단계는 아님. 보도자료 크롤링 `press_collect.py`(금융위원회·정책브리핑·금감원 소비자경보·한국거래소, 첨부 텍스트 추출 `press_text.py`, 테스트 `tests/test_press.py`) |
@@ -96,6 +96,7 @@ Nov 30, 2026 · @안현우
 | F-51 | 학습 코인 적립 (같은 사건 1회) | 선택 | backend |
 | F-52 | 코인 충전 (유료, 개발 단계 모의 결제) | 선택 | backend, frontend |
 | F-53 | 관리자 웹 (사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정·임시 비밀번호, 커뮤니티 선동 의심 점수·조치) | 선택 | admin |
+| F-54 | 애널리스트 의견 (관심 종목 5단계 막대그래프, 커뮤니티 탭 업계 분석 LLM 요약본과 비중확대/중립/비중축소 카드) | 심화 | pipeline/collect, pipeline/llm, backend, frontend |
 
 ## 3. 시스템 아키텍처
 
@@ -138,8 +139,8 @@ Nov 30, 2026 · @안현우
 | 통계 | SciPy | 미정 | 관리종목 지정·비지정 기업 재무비율 t-검정, 업종별 지정 비율 카이제곱 검정(심화 문항 해설 근거), 학습 전·후 정답률 비교 | 제안 |
 | 수집 | HTTP 클라이언트, HTML 파서 | 미정 | DART·공공데이터·ECOS·금감원 API 호출, 빅카인즈 엑셀 파일 1회 적재(용어 추출), KIND·보도자료 크롤링 (KIND는 POST 폼, 거래소는 일회용 코드 발급 후 조회) | 초안 (라이브러리 미정) |
 | 수집 | PDF·HWPX 텍스트 추출 | 미정 | 정책브리핑·한국거래소 보도자료 본문 (첨부에만 본문 존재) | 제안 |
-| 수집 보조 | FinanceDataReader | 0.9.202 (확인 버전) | KOSPI 지수(`KS11`, 2000년부터), 상장폐지 목록·사유(`KRX-DELISTING`), 2015년부터 과거 수정주가(심화 문항 과거 사례). 6자리 종목코드의 기본 출처는 네이버 증권 시세 | 초안 |
-| 수집 보조 | pykrx | 미정 | 보조 수단 (KRX 사이트 변경 이슈로 주력 제외) | 초안 |
+| 수집 보조 | FinanceDataReader | 0.9.202 (확인 버전) | 상장폐지 목록·사유(`KRX-DELISTING`) | 초안 |
+| 수집 보조 | pykrx | 1.2.10 (확인 버전) | KOSPI·KOSDAQ 지수(`get_index_ohlcv`, 2015년부터), KOSPI 투자지표(`get_index_fundamental`, PER·PBR·배당수익률, 2015년부터), 2015년부터 과거 수정주가(`get_market_ohlcv`, `adjusted=True`, 심화 문항 과거 사례). 수집 스크립트 `pipeline/collect/pykrx_collect.py`. pykrx는 `pandas<3.0`을 선언해 pandas 3.1.1과 충돌하므로 `pipeline/requirements-nodeps.txt`에 두고 `pip install --no-deps`로 설치 (pandas 3.1.1에서 같은 값 반환 확인). 정보데이터시스템 회원 로그인 필요(`KRX_ID`·`KRX_PW`, 수정주가는 네이버 금융 값이라 로그인 불필요). 일별 시세는 KRX Open API로 수집 | 초안 |
 | DB | PostgreSQL | 16 | raw·mart·학습 콘텐츠·사용자·세션 테이블 | 확정 |
 | DB 접근 | SQLAlchemy 2 + psycopg 3 | 착수 시 고정 | 테이블 정의, `INSERT ... ON CONFLICT` upsert | 확정 (팀 결정) |
 | 스키마 이력 관리 | Alembic | 착수 시 고정 | 테이블 생성·변경 이력 관리 (마이그레이션) | 확정 (팀 결정) |
@@ -159,7 +160,7 @@ Nov 30, 2026 · @안현우
 | 비밀번호 해시 | Argon2id (argon2-cffi) | 착수 시 고정 | `users.password_hash` | 확정 (팀 결정) |
 | 컨테이너 | Docker, Docker Compose | 미정 | 서비스 실행 단위 (db, backend, frontend + 배치용 pipeline) | 확정 |
 | 배포 | AWS EC2 | 권장 t3.medium(메모리 4GB) 이상 | 외부 접속 서비스 | 확정 (과제 조건) |
-| 스케줄러 | cron (EC2) | - | 일 단위 수집, 토요일 주간 결산(F-33), 주간 문항 생성 | 확정 (팀 결정) |
+| 스케줄러 | cron (EC2) | - | 일 단위 수집(매일 08:30 KST), 주간 수집(일요일 03:00 KST), 토요일 주간 결산(F-33), 주간 문항 생성. 예시 `pipeline/crontab.example`, 같은 주기 중복 실행은 `run_all.py` 파일 잠금으로 차단, 단계별 실행 기록은 `pipeline_runs` | 확정 (팀 결정) |
 | 협업 | GitHub Issue·PR, CODEOWNERS | - | Issue → 브랜치 → PR → Merge | 확정 |
 
 ### 주요 선택 근거
@@ -190,19 +191,19 @@ Nov 30, 2026 · @안현우
 
 | 경로 | 책임 | 담당 | 산출물 |
 | --- | --- | --- | --- |
-| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | A (보도자료 수집은 C) | `raw_*` 테이블 |
-| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | A (종목 기준 정보), B (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
-| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | C | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
-| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | A | - |
-| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | B | 실험 기록 (`docs/experiments.md`) |
-| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | B (학습 API), C (공통 틀·계정·챗봇 API) | JSON 응답 |
-| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | A | 웹 화면 |
-| `admin/` | 관리자 웹(Streamlit): 사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정, 비밀번호 분실 대응, 커뮤니티 관리, 감사 기록. DB 직접 조회 | C | 관리자 화면 |
+| `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | 한도윤 (보도자료 수집은 안현우) | `raw_*` 테이블 |
+| `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | 한도윤 (종목 기준 정보), 한규호 (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
+| `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | 안현우 | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
+| `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | 한도윤 | - |
+| `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | 한규호 | 실험 기록 (`docs/experiments.md`) |
+| `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | 한규호 (학습 API), 안현우 (공통 틀·계정·챗봇 API) | JSON 응답 |
+| `frontend/` | PWA 앱 틀(하단 탭 4개, 헤더 계정 버튼), 학습·단어장·도전·프로필·계정·관심 종목·대장주 비교·냥이 꾸미기 화면, 플로팅 챗봇, Web App Manifest·서비스 워커, 커뮤니티 탭(심화) | 한도윤 | 웹 화면 |
+| `admin/` | 관리자 웹(Streamlit): 사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정, 비밀번호 분실 대응, 커뮤니티 관리, 감사 기록. DB 직접 조회 | 안현우 | 관리자 화면 |
 | `shared/` | 공통 스키마, 설정, 용어 사전, 상장폐지·관리종목 사유 분류 매핑 표, 문항 기준값, 상장 규정 기준값(`listing_rules.csv`), 레슨 원고 | 팀 전원 리뷰 | - |
-| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | A | - |
+| `data/raw/`, `data/processed/` | 로컬 데이터 (git 미포함) | 한도윤 | - |
 | `tests/` | 단위·통합 테스트 | 전원 | - |
 | `docs/` | 요구사항, 아키텍처, 스키마, 데이터 명세, 테스트 케이스, 실험·트러블슈팅 기록 | 전원 작성, A 취합 | - |
-| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | A | - |
+| `.github/` | Issue 템플릿(feature, data, bug, decision), PR 템플릿, CODEOWNERS | 한도윤 | - |
 
 ### 모듈 경계 규칙 (제안)
 
@@ -220,14 +221,17 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집, 원문 본문 텍스트 추출 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures` |
 | 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인 | `raw_kind_managed`, `raw_market_actions` |
-| 3 | `collect_prices` | `pipeline/collect` | 일 | 공공데이터포털 주식시세, FinanceDataReader | 일별 주가·시가총액(최근 5년·일 갱신은 금융위 API, 2015년부터 과거 수정주가는 FinanceDataReader), KOSPI 지수, 상장폐지 목록·사유. 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
+| 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 pykrx), KOSPI·KOSDAQ 지수와 KOSPI 투자지표(pykrx `pykrx_collect.py`, `run_all.py` daily `collect_pykrx_index`), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
+| 4-1 | `collect_analyst`, `load_analyst` (심화) | `pipeline/collect` (`mirae_analyst.py`, `load_raw.py analyst`) | 일 | 미래에셋증권 리서치 리포트 게시판 목록 | 목록 제목 수집(첫 실행 최근 1개월, 이후 새 글만), 제목에서 종목코드·업종명·의견 추출과 매핑, 매핑된 글만 upsert (`docs/data_spec.md` 3-6) | `raw_analyst_opinions` |
+| 4-2 | `summarize_analyst` (심화) | `pipeline/llm` | 일 (`load_analyst` 뒤) | `raw_analyst_opinions` (업종, 최근 1개월) | 업계 분석 요약본 생성(6-11). 넣을 업종이 없으면 LLM을 부르지 않음 | `mart_analyst_summaries` |
 | 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
-| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), 금융위 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
+| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 업종분류 현황 CSV(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
+| 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
 | 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
 | 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (제안, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
 
@@ -250,8 +254,8 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 명세 |
 | --- | --- |
-| 공시 분류 클래스 | 자금조달 / 감사·회계 / 지배구조 / 영업·법적. 위험과 무관한 공시를 위한 "해당 없음" 클래스 추가 제안. 검수된 분류 결과는 3장 "공시 위험 유형 고르기" 문항 정답으로 사용 |
-| 공시 출력 | 위험 유형, 3줄 쉬운 말 요약 → `mart_disclosure_labels` |
+| 공시 분류 클래스 | 자금조달 / 감사·회계 / 지배구조 / 영업·법적 / 해당 없음. "해당 없음"은 위험과 무관한 공시용이며 3장 `jump_cause` 문항의 오답 공시 선정에 사용. 검수된 분류 결과는 3장 "공시 위험 유형 고르기" 문항 정답으로 사용 |
+| 공시 출력 | 위험 유형, 3줄 쉬운 말 요약 → `mart_disclosure_labels`. 사람 검수 결과는 `reviewed`·`reviewed_by`·`reviewed_at`에 기록 |
 | 소비자경보 선별 | 주식·투자상품 관련 경보만 대상 (단일종목 레버리지·인버스, ETF 신탁, 금 기초자산 금융상품, 공모주 청약 대행 등). 제목 키워드 필터로 1차 선별 후 LLM으로 확정. 대상은 연 2건 수준 |
 | 보도자료 본문 확보 | 금융위: 상세 페이지 HTML / 금감원 보도자료: API `contentsKor` / 금감원 소비자경보: 상세 HTML / 정책브리핑·거래소: 첨부 PDF에서 추출 |
 | 재처리 기준 | 출처별 고유 키(공시 접수번호, 게시물 번호, `newsId`, `contentId`, `nttId`, `noti_no`)로 이미 처리한 문서는 건너뜀. 프롬프트·모델 버전을 함께 저장해 재분류 대상 식별 (제안) |
@@ -317,7 +321,7 @@ Nov 30, 2026 · @안현우
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
 | 세션 이관 | 로그인 시 사용자 확인 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24) |
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
-| 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → `corp_master`로 매핑, 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용 |
+| 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → `corp_master`로 매핑, 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용. 목록의 종목 행을 누르면 애널리스트 의견(POP-10, 심화 F-54, 6-11) |
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
@@ -345,14 +349,14 @@ Nov 30, 2026 · @안현우
 | 오늘의 레슨 | 하루 1개 (날짜 기준 Asia/Seoul 자정). 진도상 다음 레슨을 `session_kind = 'today'`로 시작 |
 | 추가 학습 | 오늘의 레슨 완료 후 하루 최대 4회, 1회 = 다음 레슨 1개 (`session_kind = 'extra'`). 오늘의 레슨 미완료면 `409 TODAY_LESSON_REQUIRED`, 오늘 `extra` 4건이면 `409 EXTRA_LIMIT_REACHED`. 판단은 `user_lesson_progress`의 `learned_on`·`session_kind`로 서버에서 수행 |
 | 챕터 열림 | 챕터의 레슨을 모두 완료하면 다음 챕터 첫 레슨과 그 챕터의 도전 자료 세트·실데이터 유형 열림. 잠긴 챕터는 `403 LESSON_LOCKED` |
-| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz.md` |
+| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md` |
 | 레슨 구성 | `learn_lesson_words`의 단어 5개 카드(`glossary.explanation`, `glossary.card`). 시작 시 단어 5개를 `user_words`에 `status = 'untested'`로 추가하고 테스트 5문제를 정해 `user_lesson_progress.question_ids`에 고정 |
-| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(단어당 3개 이상) 중 1개를 무작위 선택 |
+| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택 |
 | 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음) |
 | 틀린 문항 재출제 (F-37) | 틀리면 그 문항을 `retry_question_id`에 저장하고 다음 날부터 같은 문항 그대로 출제(`last_wrong_on < 오늘` 조건), 맞힐 때까지 계속 출제. 관리자가 출제 중지한 문항(`reviewed = FALSE`, 6-10)이면 같은 단어의 다른 검수 완료 문항으로 대신 출제. 응답에 이전 출제 여부(`retry = true`)를 담아 화면에 "다시" 표시. 이번 레슨 단어 중 칸이 모자라 나오지 못한 단어는 `untested`로 남아 다음 테스트에 출제 |
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음 |
-| 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
+| 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
 | 보상 | 경험치(문제당 지급), 레벨, 주 5회 학습 목표, 배지(챕터 완료, 4주 연속 달성 등) → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
 | 수료 | 1~3장 레슨 모두 완료 시 `user_learning.completed_on` 기록 |
@@ -366,15 +370,20 @@ Nov 30, 2026 · @안현우
 | 문항 유형 (`qtype`) | 챕터 | 제시 자료 (`materials`) | 정답 산출 (`evidence`) | 자동 검사 |
 | --- | --- | --- | --- | --- |
 | `vol_pick` 변동폭 큰 종목 | 1 | 4개 종목 6개월 차트 | `raw_prices`로 계산한 120거래일 일 수익률 표준편차 최대 종목 | 1위와 2위 변동성 차이 0.5%p 이상 |
-| `mdd_range` 최대낙폭 구간 | 1 | 1개 종목 1년 차트 | `raw_prices`로 계산한 최대낙폭 고점·저점 일자 | 보기 구간끼리 겹치지 않음 |
-| `mcap_order` 시가총액 순서 | 1 | 4개 종목 주가·발행주식수 | 시가총액 순서 | 인접 순위 시가총액 차이 10% 이상 |
-| `jump_cause` 원인 공시 | 3 | 종목 차트(급변일 표시), 같은 시기 공시 제목 4개 | `mart_price_jumps.cause_rcept_no` | `usable = TRUE`, 오답 보기는 같은 종목 다른 시기 공시 또는 같은 시기 정기 공시 |
-| `risk_type` 공시 위험 유형 | 3 | 공시 제목 + 3줄 요약 | `mart_disclosure_labels.risk_type` (검수 완료분) | 분류 신뢰도 기준 이상, 요약에 유형명이 그대로 나오지 않음 |
+| `mdd_range` 최대낙폭 구간 | 1 | 1개 종목 1년 차트 | `raw_prices`로 계산한 최대낙폭 고점·저점 일자 | 보기 구간끼리 겹치지 않음, 최대낙폭과 2위 하락 구간 낙폭 차이 5%p 이상, 오답 하락 구간 3개 이상 |
+| `mcap_order` 시가총액 순서 | 1 | 4개 종목 주가·발행주식수(기준일 표시) | 시가총액 순서 | 인접 순위 시가총액 차이 10% 이상 (작은 쪽 기준) |
+| `jump_cause` 원인 공시 | 3 | 종목 차트(급변일 표시), 같은 시기 공시 제목 4개 | `mart_price_jumps.cause_rcept_no` | `usable = TRUE`, 오답 공시 3건 확보 |
+| `risk_type` 공시 위험 유형 | 3 | 공시 제목 + 3줄 요약 | `mart_disclosure_labels.risk_type` (`reviewed = TRUE`) | 요약에 유형명이 그대로 나오지 않음 |
 
 | 항목 | 명세 |
 | --- | --- |
 | 급변일 기준 (`price_jumps`) | 일 수익률 절댓값 ≥ 그 종목 120거래일 일 변동성 × 3. KOSPI 일 수익률 절댓값 2% 이상인 날, 분할·병합·권리락일, 거래정지 직후 첫 거래일 제외 |
 | 원인 공시 연결 | 급변일 당일 장 마감(15:30) 전 또는 전 거래일 장 마감 후 접수된 위험 유형 공시. 후보가 정확히 1건일 때만 `usable = TRUE` |
+| 종목 선정 (`vol_pick`) | 생성일 직전 거래일 KOSPI 시가총액 상위 200개 종목 중 업종(`corp_master`)이 서로 다른 4개를 무작위 선택. 관리종목·거래정지 종목, 120거래일 주가가 모자라는 종목 제외 |
+| 오답 구간 (`mdd_range`) | 하락 구간: 고점(그때까지의 최고 종가)부터 그 고점을 회복하기 전까지의 최저 종가(저점)까지. 1년 차트 안 하락 구간을 낙폭 순으로 정렬해 1위를 정답, 2\~4위를 오답 보기로 사용. 하락 구간은 정의상 서로 겹치지 않음 |
+| 기준일·차이 계산 (`mcap_order`) | 주가·발행주식수는 생성일 직전 거래일 `raw_prices`의 종가·`listed_shares`. 기준일을 제시 자료에 표시. 차이 = (큰 값 − 작은 값) / 작은 값 |
+| 오답 공시 (`jump_cause`) | 같은 종목의 급변일 전후 20거래일 안에 접수된 공시 중 위험 유형이 "해당 없음"인 공시 3건. 3건 미만이면 후보 폐기 |
+| 위험 유형 검수 (`risk_type`) | 사람이 검수를 마친 라벨(`mart_disclosure_labels.reviewed = TRUE`)만 정답 근거로 사용 |
 | 생성 주기·상태 | 매주 생성, `reviewed = FALSE`로 적재. 검수 화면(또는 스프레드시트 내보내기)에서 검수자가 승인하면 `reviewed = TRUE` |
 | 재현성 | 생성 규칙 버전(`rule_version`)과 정답 근거(`evidence`)를 문항과 함께 저장해 기준이 바뀌면 재생성 대상 식별 |
 | 품질 기록 | 유형별 자동 생성 건수, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록 |
@@ -397,13 +406,14 @@ Nov 30, 2026 · @안현우
 | 숨김 이후 | 작성자는 "숨김 처리됨: 사유"를 보고 글을 수정할 수 있으며, 수정하면 다시 판별(`trigger_type = 'edit'`). DB 스캔 재판별이 `ok`면 다시 `visible` |
 | 집계 값 | `like_count`, `comment_count`, `report_count`는 해당 행 추가·삭제와 같은 트랜잭션에서 갱신 |
 | 챗봇과의 관계 | 커뮤니티 글은 `public_docs`에 임베딩하지 않음. 챗봇은 커뮤니티 글을 근거로 쓰지 않음 |
+| 애널리스트 의견 탭 (F-54) | 커뮤니티 탭 상단 하위 탭 \[게시판\] \[애널리스트 의견\]. \[게시판\]은 위 게시판 기능, \[애널리스트 의견\]은 업계 분석 표시 (6-11). 사용자 글이 아니라 판별(F-49) 대상 아님 |
 | 품질 기록 | 판별 정확도(기획안 2-10), 유형별 숨김 건수, DB 스캔 실행별 재판별 건수와 결과가 바뀐 건수(신고된 글 중 숨김으로 바뀐 비율 포함)를 `docs/experiments.md`에 기록 |
 
 ### 6-9. 냥이 꾸미기 스토어와 코인 (F-50~F-52)
 
 | 항목 | 명세 |
 | --- | --- |
-| 진입 | 하단 [프로필] 탭(SCR-08)의 [냥이 꾸미기] 버튼 → SCR-12. 코인 잔액·충전 버튼은 SCR-12 위쪽에 표시 |
+| 진입 | 하단 [프로필] 탭(SCR-08)의 [냥이 꾸미기] 버튼 → SCR-12. 코인 잔액(학습 코인 · 충전 코인)·충전 버튼은 SCR-12 위쪽에 표시. 보유 코인 합계는 모든 화면 헤더(SCR-00-E08)에도 표시하고, 레슨 결과에서 코인을 받으면 헤더 값 갱신 (`GET /api/me/wallet`) |
 | 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
 | 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
 | 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
@@ -438,7 +448,28 @@ Nov 30, 2026 · @안현우
 | 매출 | `coin_orders` 결제 완료(`paid`) 주문 기준. 기간 7·30·90·365일의 매출, 결제 건수, 결제 회원, ARPPU(결제 회원당 매출), 결제 회원 비율(기간 결제 회원 / 전체 회원), 가입 후 첫 결제까지 일수 중앙값, 일별·월별·상품별 매출. 모의 결제(`provider = mock`)는 기본 제외. 환불은 아직 없음. 현재 `coin_orders`는 회원 삭제 시 함께 삭제(ON DELETE CASCADE)되어 탈퇴 회원 매출이 빠짐 |
 | 버그 제보 | [앱 버그] [문항 신고] 두 종류를 한 화면에서 전환. 목록(상태 필터), 상세, 상태(new / in_progress / resolved / wontfix)·담당 관리자·관리자 메모 저장(감사 기록 `bug_report_update`·`question_report_update`, 해결·처리 안 함으로 바꾸면 `resolved_at` 기록). 두 종류의 새 제보(`new`) 합계를 사이드바 메뉴 이름에, 종류별 수를 홈과 로그인 직후 알림에 표시 |
 | 문항 신고 | `question_reports`(문항 카드 "문제가 이상해요")를 문항 원문·보기·정답·해설·출처·출제 여부와 함께 표시, 같은 문항에 들어온 신고 수 표시. [출제 중지]는 `learn_questions.reviewed = FALSE`(사유 필수, 감사 기록 `question_pause`)로 바꿔 재검수 전까지 출제·재출제에서 제외. 문항 내용은 원본 문항 데이터에서 고친 뒤 [출제 재개](`reviewed = TRUE`, `reviewed_by` = 관리자 아이디, 감사 기록 `question_resume`) |
+| 홈: 데이터 갱신 상태 | 앱 데이터 기준일(KRX 시세 마지막 거래일)과 `pipeline_runs`의 단계별 마지막 실행·마지막 성공·오류. 상태는 정상 / 실행 중 / 최근 실행 실패 / 갱신 지연(daily 36시간, weekly 8일 넘게 성공 없음) / 수동 실행(local). 지연·실패 단계는 경고 표시 |
 | 통계 계산 위치 | `admin/admin_core/analytics.py` (순수 함수, 테스트 `tests/test_admin_analytics.py`). 화면에서 5분 동안 결과 재사용 |
+
+### 6-11. 애널리스트 의견 (심화: F-54)
+
+필수 기능 구현 후 진행하는 심화 기능. 증권사 리포트의 투자의견을 종목은 5단계, 업계는 3단계로 바꿔 표시하고, 업계 분석은 LLM 요약본을 함께 표시. 화면은 `docs/screen_spec.md` 20절(POP-10)과 18절(SCR-10 \[애널리스트 의견\] 하위 탭), 출처·수집 규칙은 `docs/data_spec.md` 3-6
+
+| 항목 | 명세 |
+| --- | --- |
+| 종목별 의견 | 대상은 관심 종목(F-02)만. 프로필 탭 관심 종목 목록(SCR-08-E07)의 종목 행을 누르면(\[대장주 비교\] 버튼 제외) POP-10. 종목명·기준일, 의견 분포 막대그래프, 증권사별 최신 의견(증권사명, 5단계 의견, 발표일), 안내 문구와 출처 표시 |
+| 의견 분포 막대그래프 | 가로축은 매우부정·부정·중립·긍정·매우긍정 5칸 고정 순서, 막대 값은 그 단계 의견을 낸 증권사 수(표시 기간 규칙을 적용한 증권사별 최신 의견 기준). 0인 단계도 칸을 표시 |
+| 업계 분석 | 커뮤니티 탭(SCR-10)의 \[애널리스트 의견\] 하위 탭. 맨 위에 LLM 요약본, 그 아래 업종별 카드. 업종별로 증권사별 최신 의견(증권사명, 비중확대/중립/비중축소, 발표일)과 의견 수 요약 표시. 업종명은 미래에셋증권 리포트의 업종명 그대로 사용. 비중확대 업종을 위에 표시하고 같은 의견끼리는 발표일 최신순 |
+| 의견 단계 | 원문 표현을 표시 단계로 바꿔 표시 (매핑은 `docs/data_spec.md` 3-6). 종목: 매우부정 / 부정 / 중립 / 긍정 / 매우긍정 5단계(저장 열 `opinion`은 바이 / 홀드 / 셀 그대로 두고 5단계는 의견 원문 `opinion_raw`로 조회 때 계산), 업계: 비중확대 / 중립 / 비중축소. 매핑에 없는 표현과 Not Rated는 수집하지 않음 |
+| 최신 의견 | 증권사별로 발표일이 가장 늦은 의견 1개만 표시하고 의견 수 요약도 이 기준으로 계산 |
+| 업계 분석 요약본 (LLM) | 매일 배치(`summarize_analyst`, 6-1)로 하루 1개 생성해 `mart_analyst_summaries`에 저장하고 API는 저장된 요약본만 읽음. 모든 사용자에게 같은 저장본을 보여 주고 조회 때 LLM을 다시 부르지 않음. 입력은 업종별 카드와 같은 기준(최근 1개월 안의 업종별 증권사별 최신 의견)의 업종명·증권사명·의견·발표일·리포트 제목(PDF 미수집). 최근 1개월 안에 의견이 없는 업종은 요약본에 넣지 않음. 구성은 전체 흐름 1문장과 같은 의견 업종 묶음마다 1문장. 묶음은 증권사별 의견 조합이 같은 업종끼리 코드에서 미리 나누고(비중확대가 있는 묶음 먼저, 그다음 중립, 비중축소), 묶음 문장에는 그 묶음의 업종명을 모두 넣음(예: "미래에셋증권은 반도체, 통신장비, 방산을 비중확대로 봤어요"). 넣을 업종이 없으면 LLM을 부르지 않고 요약본을 만들지 않음. 같은 날 다시 실행하면 그날 요약본을 덮어씀. 모델은 `LLM_CHAT_MODEL`, 프롬프트 버전 `analyst-v2` |
+| 요약본 문장 규칙 | 증권사 의견을 옮겨 전하는 문장만 허용(예: "미래에셋증권은 반도체를 비중확대로 봤어요"). 매수·매도 권유, 목표주가, 주가·업황 전망 단정, 입력에 없는 업종·증권사·사실 금지. 생성 결과에 권유 표현이 있거나, 묶음 문장에 그 묶음의 업종명이 빠졌거나, 묶음 수가 맞지 않으면 저장하지 않음 |
+| 요약본 생성 실패 | LLM 오류나 문장 규칙 위반이면 저장하지 않고 직전 요약본을 그 생성일과 함께 표시. 요약본이 하나도 없으면 요약 영역을 숨기고 카드만 표시 |
+| 표시 기간 | 발표일이 기준일(조회일)로부터 표시 기간 안인 의견만 표시. 업계 분석은 최근 1개월(달력 기준, 관심 산업이 빨리 바뀜), 종목별 의견은 최근 1주일(7일). 경계일 포함(업계 분석: 발표일 >= 조회일 - 1개월, 종목별 의견: 발표일 >= 조회일 - 7일). 1개월 전 같은 날짜가 없으면 그 달의 마지막 날로 맞춤(예: 조회일 2026-03-31 → 2026-02-28). 증권사별 최신 의견이 표시 기간보다 오래된 증권사는 목록과 의견 수 요약에서 제외. 종목별 의견은 1주일 안의 의견이 하나도 없으면 기간과 관계없이 그 종목의 가장 최신 의견 1건만 표시(막대그래프도 그 1건 기준)하고 "최근 1주일 의견이 없어 가장 최근 의견을 보여 줘요" 안내. 표시 기간 밖 의견은 DB에서 지우지 않고 표시만 제외 |
+| 표시하지 않는 항목 | 목표주가 |
+| 투자 권유 차단과의 관계 | 증권사(제3자) 의견을 출처와 함께 보여 주는 것이라 POP-10과 SCR-10 \[애널리스트 의견\] 탭에 한해 F-18·F-49의 예외. LLM 요약본도 증권사 의견을 옮겨 전하는 범위에서만 예외(요약본 문장 규칙). 챗봇(F-18)은 지금처럼 매매 권유 질문에 의견을 답하지 않고, 커뮤니티 사용자 글·댓글의 종목 추천은 계속 숨김(F-49). 두 화면 모두 "증권사 의견이며 투자 권유가 아니에요" 안내 고정 |
+| 빈 상태 | 수집된 의견이 없으면 "아직 수집된 의견이 없어요" |
+| 저장 구조·API | 저장 구조는 7-2 `raw_analyst_opinions`, `mart_analyst_summaries`. API는 `GET /api/analyst/sectors`, `GET /api/analyst/stocks/{code}` (8-3, `backend/app/analyst.py`) |
 
 ## 7. 데이터 명세
 
@@ -451,8 +482,9 @@ Nov 30, 2026 · @안현우
 | 재무제표 | DART OpenAPI | API | 업종 대장주 재무비율(부채비율·영업이익률·매출 성장률) | 분기 | `DART_API_KEY` |
 | 공시 목록·원문 | DART OpenAPI | API | LLM 분류, 원인 공시 문항, RAG | 일 | `DART_API_KEY` |
 | 일별 주가·시가총액 (최근 5년, 일 갱신) | 공공데이터포털 금융위원회\_주식시세정보 (2020-01-02부터, 수정주가 아님) | API | 화면 차트, 업종 대장주 수익률, 급변일 탐지, 1장 문항(변동성·최대낙폭·시가총액), 모의 계좌 수익률 (분할·병합 보정 후 사용) | 일 | `DATA_GO_KR_API_KEY` |
-| 과거 수정주가 (2015년부터) | FinanceDataReader (기본 출처 네이버 증권 시세) | 라이브러리 | 2020년 이전 과거 사례 문항 차트, 금융위 API 분할·병합 보정 검증 | 수시 | - |
-| KOSPI 지수 | FinanceDataReader `KS11` (2000-01-04부터) | 라이브러리 | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | - |
+| 과거 수정주가 (2015년부터) | pykrx `get_market_ohlcv` (`adjusted=True`) | 라이브러리 | 2020년 이전 과거 사례 문항 차트, 금융위 API 분할·병합 보정 검증 | 수시 | - |
+| KOSPI·KOSDAQ 지수 | pykrx `get_index_ohlcv` (`1001`, `2001`, 2015년부터) | 라이브러리 | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | `KRX_ID`, `KRX_PW` |
+| KOSPI 투자지표 | pykrx `get_index_fundamental` (`1001`, PER·PBR·배당수익률, 2015년부터) | 라이브러리 | 2장 투자지표 단어 카드 예시 | 일 | `KRX_ID`, `KRX_PW` |
 | 상장폐지 목록·사유 | FinanceDataReader `KRX-DELISTING` | 라이브러리 | `corp_master` 폐지일, 3장 상장폐지 단어 카드 예시 | 수시 | - |
 | 관리종목 (현재 지정) | KRX KIND 투자유의사항 | POST 조회·엑셀 | 3장 레슨 예시 | 일 (스냅샷) | - |
 | 관리종목 지정 공시 이력 | KRX KIND 공시 상세검색 (공시명 "관리종목지정") | POST 조회, 사유가 제목에 없으면 본문에서 추출 | 3장 관리종목 단어 카드 예시 (지정 사유) | 수시 | - |
@@ -471,11 +503,15 @@ Nov 30, 2026 · @안현우
 | 뉴스 | 빅카인즈 | 회원 로그인 후 검색 결과 엑셀 다운로드 (1회 20,000건 한도). 3년치 19개 파일 수집 완료 | 용어 추출 (레슨 단어 선정) | 1회 | - |
 | 학습 콘텐츠 (단어 카드·단어 문제) | 팀 작성 + LLM 초안 | 사람 검수 후 등록 | 레슨·단어 테스트(F-34, F-37), 단어장(F-43), RAG 학습 자료 | 수시 | - |
 | 실데이터 문항 | 파이프라인 자동 생성 + 사람 검수 | mart 테이블 + 문항 템플릿 | F-36, F-40, F-44 | 주 | - |
+| 애널리스트 투자의견 (심화) | 미래에셋증권 리서치 리포트 게시판 | 크롤링. 목록 제목에서 종목코드·투자의견 확인, PDF 미수집. 의견이 명확한 리포트만 수집 | 관심 종목 의견, 커뮤니티 탭 업계 분석과 LLM 요약본 (F-54) | 일 | - |
 
 - KIND는 클라우드 IP 접속 차단이 확인되어 국내 IP 환경에서 수집. 메뉴별 응답 인코딩이 UTF-8·EUC-KR로 섞여 있어 응답 헤더 charset 기준으로 디코딩
 - 크롤링은 요청 간격 유지, 실패 시 재시도(확인 중 간헐적 연결 끊김 발생), 사이트별 파서 분리
-- pykrx는 보조 수단으로만 사용
+- pykrx는 과거 수정주가, KOSPI·KOSDAQ 지수, KOSPI 투자지표에만 사용 (일별 시세는 KRX Open API). 지수·투자지표·종목 목록은 정보데이터시스템 회원 로그인(`KRX_ID`·`KRX_PW`) 필요. 로그인 실패 상태로 호출을 반복하면 계정이 잠기므로 수집 스크립트는 실패 즉시 종료 (`docs/data_spec.md` 4-8)
 - 용도별 기간: 용어 추출 뉴스 최근 3년, 실데이터 문항 사례(주가·공시 5년), 업종 대장주 재무비율 최근 3사업연도, RAG 보도자료 최근 5년, 화면 차트 최근 6개월(주가 차트 1년) (`docs/data_spec.md` 용도별 데이터 기간)
+- 애널리스트 투자의견: 네이버 증권 리서치는 robots.txt가 `Disallow: /`라 수집 대상에서 제외
+- 애널리스트 투자의견: 삼성증권 리서치 탐색기는 공개 목록에 국내 종목 리포트가 없어 제외
+- 애널리스트 투자의견: KIS Open API는 개인 앱키가 본인 이용 범위이고 제3자 서비스는 제휴(투자일임·투자자문업 대상)가 필요해 제외
 - 출처별 URL·요청 파라미터·응답 항목은 `docs/data_spec.md`를 단일 기준으로 유지
 
 ### 7-2. 저장 구조
@@ -490,22 +526,26 @@ Nov 30, 2026 · @안현우
 | raw | `raw_kind_managed` | KIND 접수번호, 종목코드, 회사명, 공시 일시, 제목, 지정 사유(제목 괄호 또는 본문 추출) | KIND 접수번호 |
 | raw | `raw_market_actions` | 종목코드, 조치 유형, 지정 사유 원문, 지정일, 해제일, 스냅샷일 | (종목코드, 조치 유형, 지정일) |
 | raw | `raw_delisting` | 종목코드, 종목명, 시장, 증권 구분, 상장일, 폐지일, 폐지 사유 원문, 사유 분류 코드 | (종목코드, 폐지일) |
-| raw | `raw_prices` | 종목코드, 거래일, 출처(금융위 / FinanceDataReader), 시가·고가·저가·종가, 거래량, 거래대금, 상장주식수, 시가총액 | (종목코드, 거래일, 출처) |
+| raw | `raw_prices` | 종목코드, 거래일, 출처(krx / pykrx), 시가·고가·저가·종가, 거래량, 거래대금, 상장주식수, 시가총액 | (종목코드, 거래일, 출처) |
 | raw | `raw_indicators` | 지표 코드(KOSPI 지수, 국고채 금리, 경기 지표 등), 관측일, 값 | (지표 코드, 관측일) |
 | raw | `raw_press_releases` | `source`(기관·게시판), 출처 고유 키, 제목, 게시일, 본문 텍스트, 원문 URL, 첨부 URL | (`source`, 출처 고유 키) |
 | raw | `raw_news` | 빅카인즈 뉴스 식별자, 일자, 언론사, 제목, 본문 첫 200자, 통합 분류, 기관, 키워드, URL, 분석제외 여부, 검색어, 원본 파일명 | 뉴스 식별자 |
+| raw | `raw_analyst_opinions` | 증권사, 게시글 번호, 게시일(= 발표일), 제목 원문, 대상 구분(stock / sector), 종목코드(종목일 때), 업종명(업종일 때), 의견 원문, 표시 단계(바이·홀드·셀 / 비중확대·중립·비중축소), 수집 시각. 목표주가 미저장 (심화 F-54, 6-11) | (증권사, 게시글 번호) |
 | mart | `corp_master` | `corp_code`, 종목코드, 회사명, 시장, 업종, 금융업 여부, 상장·폐지일 (서비스 계층의 종목 기준 키) | `corp_code` |
+| mart | `mart_analyst_summaries` | 요약일, 요약본 본문, 포함 업종 목록, 입력 의견 기준일, 모델·프롬프트 버전, 생성 시각. 구현 때 마이그레이션과 `docs/schema.sql`에 추가 (심화 F-54, 6-11) | 요약일 |
 | mart | `mart_sector_leaders` | 결산 기준일, 시장, 거래소 업종명, 순위, 종목코드, 시가총액, 1·6개월 수익률 | (기준일, 시장, 업종, 순위) |
 | mart | `stock_sectors` | 기준일, 종목코드, 종목명, 시장, 거래소 업종명, 시가총액 (관심 종목의 업종 찾기용 대응표) | (기준일, 종목코드) |
 | mart | `mart_sector_trend` | 결산 기준일, 시장, 거래소 업종명, 업종 종목 수, 대장주 수익률·시장 수익률·초과 수익률(1·3·6개월), 표시 문구 | (기준일, 시장, 업종) |
-| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전 | 접수번호 |
+| mart | `mart_disclosure_labels` | 접수번호, 위험 유형, 요약, 모델·프롬프트 버전, 검수 여부 | 접수번호 |
 | mart | `mart_price_jumps` | 종목코드, 급변일, 일 수익률, 120거래일 변동성, 원인 후보 공시, 후보 수, 문항 사용 가능 여부, 규칙 버전 | (종목코드, 급변일, 규칙 버전) |
-| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도. 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
-| 학습 콘텐츠 | `learn_challenge_sets` | 세트 ID, 챕터, 자료 문단, 출처 유형·링크, 검수 여부 | 세트 ID |
-| 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부 | 챕터 번호 |
+| 학습 콘텐츠 | `glossary` | 용어(= 레슨 단어), 쉬운 풀이, 단어 카드 예시(그림·차트·공시 예시, 관련 단어. 레슨 단어만), 출제 분류·하위 분류, 영문/약어, 주로 나오는 자료, 자료 출현 빈도, 최고 수준(하수 / 중수 / 고수, `docs/quiz/quiz.md`). 원본은 `shared/glossary_terms.csv`, `load_raw.py glossary`로 적재. 최고 수준은 CSV `최고 수준` 칼럼(하수 / 중수)으로 지정하고 고수는 도전 자료 세트 적재 시 지정(CSV 재적재로 고수가 낮아지지 않음). 옛 구조 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행 | (용어, 분류). 같은 용어가 분류별로 다른 풀이를 가질 수 있음 |
+| 학습 콘텐츠 | `learn_challenge_sets` | 세트 키(원본 세트 파일 키, 재적재 시 세트 ID 유지), 챕터, 카드 제목, 자료 문단, 자료 형식(text / list), 출처 유형(disclosure / press)·원천 키·링크·제목, 발행처(공시 회사·발행 기관), 자료 기준일, 작성 주체, 자동 검사 결과, 검수 여부. 제작 기준은 `docs/quiz/quiz_prod_plan_high.md` | 세트 ID (세트 키 UNIQUE) |
+| 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부. `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 추출해 `load_raw.py chapters`로 적재 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
 | 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 용도(word / challenge / custom), 챕터, 연결 단어·분류, 자료 세트·세트 안 순서, 단계(인식 / 적용 / 해석), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge / custom), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_term_examples` | 단어 문항 용례 후보: 용어·분류, 출처 종류(news / disclosure / press)·출처 키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키, 탈락 사유. 문항은 유효기간 없이 유지 | 후보 번호 ((용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE) |
+| 학습 콘텐츠 | `learn_example_scans` | 용례 증분 추출 기록: 용어·분류, 출처 종류, 검색한 마지막 날짜 | (용어, 분류, 출처 종류) |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
 | 학습 콘텐츠 | `store_items` | 아이템 ID, 슬롯, 이름, 설명, 가격, 정렬 순서, 판매 여부 | 아이템 ID |
 | 사용자 | `users` | `user_id`, 닉네임, 비밀번호 해시, 생성일, 상태(active / suspended), 새 비밀번호 설정 필요 여부, 임시 비밀번호 유효 시각 | `user_id` (닉네임 UNIQUE) |
@@ -545,15 +585,15 @@ Nov 30, 2026 · @안현우
 
 | 대상 | 규모 |
 | --- | --- |
-| 일별 주가 | 금융위 API 최근 5년: 약 2,900종목 × 연 250거래일 × 5년 ≈ 360만 행. FinanceDataReader 2015년 이후 과거 수정주가는 별도 (추정) |
+| 일별 주가 | 금융위 API 최근 5년: 약 2,900종목 × 연 250거래일 × 5년 ≈ 360만 행. pykrx 2015년 이후 과거 수정주가는 별도로 6,775,387행 (3,259종목, 2026-12-07 실측) |
 | RAG 공용 문서 | 검수 완료 레슨·용어 사전, 최근 2\~3년 위험 유형 공시, 최근 5년 보도자료 |
-| 학습 콘텐츠 | 레슨 약 25개, 단어 약 125개(레슨당 5개), 단어 문항 약 375문항(단어당 3개 이상, `docs/quiz.md`), 도전 자료 세트 챕터별 확보, 도전 실데이터 문항 1장·3장 각각 검수 완료 30문항 이상 |
+| 학습 콘텐츠 | 레슨 약 25개, 단어 약 125개(레슨당 5개), 단어 문항 약 375문항 이상(하수 단어당 3개 이상 + 중수 해당 단어당 3개 이상, `docs/quiz/quiz.md`), 도전 자료 세트 챕터별 확보, 도전 실데이터 문항 1장·3장 각각 검수 완료 30문항 이상 |
 | 뉴스 | 빅카인즈 `코스피` 기사 3년치 199,380건 (1회 적재) |
 
 ### 7-4. 데이터 품질 규칙
 
 - 계정과목명 불일치: 주요 계정 매핑 테이블 작성. 연결·별도 중 사용 기준은 미정
-- 감자·분할에 따른 주가 불연속: FinanceDataReader는 수정주가 제공. 금융위 API는 수정주가가 아니므로 상장주식수 변화로 분할·병합 보정 후 사용하고, 두 출처 종가 비교로 보정 결과 검증 (예: 카카오 2021-04 액면분할 시 금융위 종가 558,000원 → 120,500원)
+- 감자·분할에 따른 주가 불연속: pykrx는 `adjusted=True`로 수정주가 제공. 금융위 API는 수정주가가 아니므로 상장주식수 변화로 분할·병합 보정 후 사용하고, 두 출처 종가 비교로 보정 결과 검증 (예: 카카오 2021-04 액면분할 시 금융위 종가 558,000원 → 120,500원). pykrx 수정주가도 일부 종목은 주식 병합·감자가 보정되지 않으므로(가격제한폭 초과 일 157건, `docs/data_spec.md` 4-8) 변동성 계산·문항 사례 선정 전에 가격제한폭 초과 일을 확인
 - 거래정지 구간: 두 출처 모두 행이 남고 종가가 직전 값으로 유지됨. 거래량 0인 날은 수익률 계산에서 제외
 - 과거 사례 누락: 상장폐지 종목도 문항 사례(급변일·변동성)에 포함되도록 폐지 종목 시세를 함께 수집
 
@@ -568,7 +608,8 @@ Nov 30, 2026 · @안현우
 | 정책브리핑 | 텍스트에 한해 공공누리 제1유형 (출처 표시) | 짧은 인용 + 기관명 + 원문 링크 |
 | 금융감독원 (보도자료 API, 소비자경보) | 비영리 개인 이용, 정당한 범위 인용, 출처 표시, 내용 무단 변경 금지. 다른 사이트에서 직접 링크 시 금감원에 링크 사실 통지 필요 | 서비스 공개 전 링크 통지, 이후 짧은 인용 + 원문 링크 |
 | 한국거래소·KIND | 사전 동의 없는 복제·전송·배포 금지 (법적고지), robots.txt 없음 | 원문 재게시 금지. 가공 결과(사유 분류, 문항 해설)와 원문 링크만 표시, 인용은 최소화 |
-| FinanceDataReader | 기본 출처가 네이버 증권 시세이므로 네이버 이용약관 적용. 내부 분석·학습용 사용으로 결정 (팀 결정) | 내부 분석·학습용으로만 사용, 화면 시세 표시는 금융위 API 기준 |
+| pykrx | 지수·투자지표는 한국거래소 정보데이터시스템 자료이므로 한국거래소·KIND와 같은 조건. 수정주가는 네이버 금융 값이므로 내부 분석·학습용 | 한국거래소·KIND와 같음 |
+| FinanceDataReader | 상장폐지 목록(`KRX-DELISTING`)만 사용. 출처가 한국거래소이므로 한국거래소·KIND와 같은 조건 | 한국거래소·KIND와 같음 |
 | DART, 공공데이터포털, ECOS | 근거 문서에 정리되지 않음 | 확인 후 `docs/data_spec.md`에 기록 |
 | 빅카인즈 | 회원만 다운로드 가능. 분석 결과는 출처 표시로 사용 가능, 기사 본문 인용은 저작권 구매 필요, 전재·복제·배포 금지 | 용어 추출(출현 빈도 계산)에만 사용, 기사 제목·본문 미표시 |
 
@@ -597,6 +638,7 @@ Nov 30, 2026 · @안현우
 | 공시 분류·요약 (배치) | 공시 원문 (공개 정보) | - |
 | 레슨·문항 초안 (작성 시) | 용어 정의, 상장 규정 기준값, 공개 데이터 예시 | 사용자 정보 일체 |
 | 챗봇 답변 | 질문, 같은 세션의 최근 대화 3개(질문·답변 문장), 근거 청크 (학습 자료·공시·보도자료) | 닉네임, `user_id`, 세션 ID, 학습 기록, 관심 종목 목록 |
+| 애널리스트 업계 분석 요약 (배치, 심화) | 업종명, 증권사명, 업계 의견, 발표일, 리포트 제목 (공개 정보) | 사용자 정보 일체 |
 | 커뮤니티 게시물 판별 (심화) | 글 제목·본문 또는 댓글 본문, 지정 종목명 | 닉네임, `user_id`, 세션 ID, 다른 글·댓글, 신고자 정보 |
 
 - 사용자가 질문에 직접 입력한 개인 정보는 서버에서 막을 수 없으므로, 챗봇 입력창에 "개인 정보를 입력하지 마세요" 안내 표시 (제안)
@@ -605,9 +647,9 @@ Nov 30, 2026 · @안현우
 
 | 메서드 | 경로 | 기능 | 인증 | 요구사항 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률) | 세션 | F-34, F-37, F-39, F-40 |
+| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 문항 수 / 그 장 학습 탭 전체 문항 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
-| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터 진도, 수료 여부 | 로그인 | F-38, F-34 |
+| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 문항 수 / 그 장 학습 탭 전체 문항 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
 | GET | `/api/me/account` | 계정 화면: 로그인 여부, 닉네임, 가입일 | 세션 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
@@ -630,6 +672,9 @@ Nov 30, 2026 · @안현우
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
 | GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목") | 로그인 (수료) | F-40, F-44 |
+| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 | F-54 |
+| GET | `/api/analyst/stocks/{code}` | 관심 종목 의견: 기준일(`as_of`), 증권사별 최신 의견(`broker`, 5단계 `level`, `published_at`), 단계별 증권사 수(`counts`: 매우부정·부정·중립·긍정·매우긍정), 1주일 안의 의견이 없어 가장 최신 의견 1건을 보냈는지(`latest_only`). 관심 종목이 아니면 `404`. 심화 | 로그인 (수료) | F-54, F-02 |
+| GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
 | GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-50 |
@@ -668,6 +713,7 @@ Nov 30, 2026 · @안현우
 
 - 실시간 LLM 호출은 `/api/chat` 하나로 한정 (심화 커뮤니티 구현 시 글·댓글 작성·수정 요청의 1건 단위 판별 추가). LLM 실패 시 챗봇 영역만 `503 LLM_UNAVAILABLE`로 안내하고 학습 화면에는 영향을 주지 않음. 커뮤니티 판별 실패는 오류로 응답하지 않고 금칙어 1차 판단 후 `pending`으로 처리 (6-8)
 - 레슨 열림, 추가 학습 남은 횟수, 테스트 5문제 구성, 체험 1회 여부, 도전 유형 열림, 수료 여부는 서버에서 판단하고 클라이언트 값은 신뢰하지 않음. 정답·해설은 응답 제출 후에만 응답
+- 문항 작성자(`generator`), 생성 규칙 버전, 자동 검사 결과, 검수 기록은 내부 관리 정보로 사용자 API 응답에 포함하지 않음. 관리자 웹에서만 조회 (`docs/quiz/quiz.md` '문항 작성자 기록')
 - `user_id`는 요청 본문·쿼리로 받지 않고 서버 세션에서만 읽음. 다른 사용자의 학습 기록·관심 종목 접근 차단
 - 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite` 쿠키 + CSRF 토큰)
 
@@ -774,7 +820,7 @@ Nov 30, 2026 · @안현우
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | DB 계정 | db, pipeline, backend | 값 비어 있음 |
 | `SESSION_SECRET_KEY` | 세션 서명 키 | backend | 충분한 길이의 난수 사용 (예: `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
 | `LLM_DAILY_REQUEST_LIMIT` | 사용자별 일일 LLM 요청 한도 | backend | 기본값 `20` |
-| `LLM_CHAT_MODEL` | 챗봇 답변 모델 ID | backend | 현재 `gpt-6-luna`. 비어 있으면 챗봇 `503` |
+| `LLM_CHAT_MODEL` | 챗봇 답변, 애널리스트 업계 분석 요약본 모델 ID | backend, pipeline | 현재 `gpt-6-luna`. 비어 있으면 챗봇 `503`, 요약본 배치 실패 |
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
 | `RAG_MIN_SCORE`, `LLM_TIMEOUT_SECONDS` | 근거 인정 최소 코사인 유사도, LLM 응답 대기 시간 | backend | 기본 `0.35`, `30` |
 | `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |

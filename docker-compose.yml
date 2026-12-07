@@ -53,6 +53,9 @@ services:
     env_file: .env
     environment:
       POSTGRES_HOST: db
+    volumes:  # 수집 스크립트가 저장소 루트의 .env 파일과 data 폴더를 직접 읽고 씀
+      - ./.env:/app/.env:ro
+      - ./data:/app/data
     depends_on:
       db:
         condition: service_healthy

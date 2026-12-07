@@ -22,6 +22,7 @@ docker compose up -d
 
 # 3. 테이블 생성 (Alembic 마이그레이션, 저장소 루트에서)
 pip install -r backend/requirements.txt -r pipeline/requirements.txt
+pip install --no-deps -r pipeline/requirements-nodeps.txt   # pykrx (pandas 3과 의존성 선언 충돌)
 alembic upgrade head
 
 # 4. 파이프라인 실행 (daily / weekly / local)
@@ -123,3 +124,9 @@ npm run dev
 - 세션 로그인 구현 전이라 화면 상단의 "개발 모드 사용자" 닉네임으로 사용자 구분
 - 코인 충전은 개발용 모의 결제 (실제 결제 없음)
 - 테스트: `cd backend` 후 `pytest`
+
+## 제출 자료
+
+- 기획안: [2조 기획안](<DOCS_SUBMIT/[2조]기획안_AI 데이터 분석_최종프로젝트.docx>)
+- 발표자료: [스톡냥이 발표자료](DOCS_SUBMIT/stock_nyange_presentation_1201.pptx)
+- 수행일지: [11월 4주차](<DOCS_SUBMIT/수행일지/2조_11월4주차_Stock_Canary_수행일지.docx>), [12월 1주차](<DOCS_SUBMIT/수행일지/2조_12월1주차_스톡냥이_수행일지.docx>)

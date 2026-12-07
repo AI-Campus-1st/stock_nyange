@@ -147,11 +147,12 @@ CREATE TABLE raw_delisting (
 );
 
 -- 일별 종목 시세
--- - 금융위 주식시세정보(source='fsc', 수정주가 아님)와 FinanceDataReader 수정주가(source='fdr')를 출처별로 보관
+-- - KRX Open API 일별매매정보(source='krx', 2020-01-02부터 일 갱신)와 pykrx 수정주가(source='pykrx')를 출처별로 보관
+--   (금융위 주식시세정보 source='fsc'는 KRX로 통일하며 삭제). krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
 CREATE TABLE raw_prices (
     stock_code      VARCHAR(12)  NOT NULL,
     trade_date      DATE         NOT NULL,
-    source          TEXT         NOT NULL,            -- fsc / fdr
+    source          TEXT         NOT NULL,            -- krx / pykrx
     open            NUMERIC(14, 2),
     high            NUMERIC(14, 2),
     low             NUMERIC(14, 2),
@@ -173,7 +174,7 @@ CREATE TABLE raw_indicators (
     value           NUMERIC(20, 6) NOT NULL,
     unit            VARCHAR(20),
     frequency       CHAR(1)      NOT NULL DEFAULT 'D', -- D 일 / M 월
-    source          TEXT         NOT NULL,            -- ecos / fdr
+    source          TEXT         NOT NULL,            -- ecos / pykrx
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (indicator_code, obs_date)
 );
@@ -211,6 +212,38 @@ CREATE TABLE raw_news (
     collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_raw_news_date ON raw_news (news_date);
+
+-- 애널리스트 의견 (심화 F-54): 미래에셋증권 리서치 게시판 목록 제목에서 꺼낸 의견. 게시글 1건 = 1행
+-- - 의견이 매핑된 글만 적재 (Not Rated·매핑에 없는 표현·해외 종목 제외). 목표주가 미저장
+-- - 6개월 밖 의견도 지우지 않음. 표시 기간은 API에서 계산
+CREATE TABLE raw_analyst_opinions (
+    broker          VARCHAR(20)  NOT NULL,            -- 증권사 (미래에셋증권)
+    post_id         VARCHAR(20)  NOT NULL,            -- 게시판 글 고유 번호
+    published_at    DATE         NOT NULL,            -- 게시일 (= 발표일)
+    title           TEXT         NOT NULL,            -- 목록의 굵은 제목 원문
+    target_type     VARCHAR(10)  NOT NULL CONSTRAINT ck_raw_analyst_opinions_target CHECK (target_type IN ('stock', 'sector')),
+    stock_code      VARCHAR(12),                      -- 종목일 때
+    sector          TEXT,                             -- 업종일 때 (미래에셋증권 업종명 그대로)
+    opinion_raw     TEXT         NOT NULL,            -- 원문 표현 (예: 매수, 비중확대)
+    opinion         VARCHAR(10)  NOT NULL             -- 표시 단계
+                    CONSTRAINT ck_raw_analyst_opinions_opinion CHECK (opinion IN ('바이', '홀드', '셀', '비중확대', '중립', '비중축소')),
+    collected_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (broker, post_id),
+    CONSTRAINT ck_raw_analyst_opinions_subject CHECK (
+        (target_type = 'stock' AND stock_code IS NOT NULL) OR (target_type = 'sector' AND sector IS NOT NULL))
+);
+CREATE INDEX idx_raw_analyst_opinions_target ON raw_analyst_opinions (target_type, published_at DESC);
+
+-- 애널리스트 업계 분석 LLM 요약본 (심화 F-54). 매일 배치로 하루 1행, 모든 사용자에게 같은 저장본 표시
+CREATE TABLE mart_analyst_summaries (
+    summary_date    DATE         PRIMARY KEY,          -- 요약일 (KST)
+    summary         TEXT         NOT NULL,
+    sectors         JSONB        NOT NULL,             -- 요약본에 넣은 업종 목록
+    source_start    DATE         NOT NULL,             -- 입력 의견 기간 시작 (요약일 - 1개월)
+    llm_model       VARCHAR(50)  NOT NULL,
+    prompt_version  VARCHAR(20)  NOT NULL,
+    generated_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
 
 
 
@@ -285,7 +318,10 @@ CREATE TABLE mart_disclosure_labels (
     summary         TEXT,                             -- 3줄 쉬운 말 요약
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
-    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
+    classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    reviewed        BOOLEAN      NOT NULL DEFAULT FALSE, -- 사람 검수 완료 여부. TRUE인 라벨만 3장 risk_type 문항 정답 근거
+    reviewed_by     VARCHAR(30),
+    reviewed_at     TIMESTAMPTZ
 );
 
 -- 주가 급변일과 원인 후보 공시 (F-36, 3장 "원인 공시 고르기" 문항)
@@ -312,13 +348,14 @@ CREATE TABLE mart_price_jumps (
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
-    category        VARCHAR(20)  NOT NULL,            -- docs/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
+    category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
     subcategory     VARCHAR(30),                      -- 하위 분류 (예: 매매·거래제도, 금리·통화정책, 자본 변동)
     english         VARCHAR(120),                     -- 영문·약어 (예: PER, Convertible Bond, CB)
     explanation     TEXT         NOT NULL,            -- 쉬운 풀이
     source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
+    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );
@@ -355,35 +392,56 @@ CREATE TABLE learn_lesson_words (
     FOREIGN KEY (term, category) REFERENCES glossary (term, category)
 );
 
--- 도전 자료 세트 (F-44, docs/quiz.md 도전 탭): 실제 뉴스·공시 문단 1개 + 문항 3~5개
+-- 도전 자료 세트 (F-44, docs/quiz/quiz.md 도전 탭): 실제 자료 문단 1개 + 문항 3~5개, 제작 기준은 docs/quiz/quiz_prod_plan_high.md
+-- - 자료는 공시·보도자료만 (뉴스는 원문 게재 불가로 제외)
+-- - 세트 원본: shared/challenge_sets/*.jsonl. set_key 기준 upsert로 재적재해도 set_id 유지
 CREATE TABLE learn_challenge_sets (
     set_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    set_key         VARCHAR(20)  CONSTRAINT uq_learn_challenge_sets_key UNIQUE, -- 원본 세트 파일의 세트 키 (예: C3-001)
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
+    title           TEXT,                             -- 자료 목록 카드 제목 (SCR-04-E02)
+    category        VARCHAR(20),                      -- 세트 분류 (1장 주식·시장 / 2장 금융·경제 / 3장 기업·공시)
+    subcategory     VARCHAR(30),                      -- 세트가 주로 다루는 하위 분류. 하위 분류별 세트 수 관리
     passage         TEXT         NOT NULL,            -- 자료 문단 (화면 상단 고정)
-    source_type     VARCHAR(20)  NOT NULL,            -- news / disclosure / press
+    passage_format  VARCHAR(10)  NOT NULL DEFAULT 'text'
+                    CONSTRAINT ck_learn_challenge_sets_format CHECK (passage_format IN ('text', 'list')), -- text: 문단, list: 공시 표 항목의 '항목: 값' 목록
+    source_type     VARCHAR(20)  NOT NULL
+                    CONSTRAINT ck_learn_challenge_sets_source CHECK (source_type IN ('disclosure', 'press')), -- 공시 / 보도자료
+    source_key      VARCHAR(80),                      -- 원천 키 (공시 rcept_no 또는 보도자료 <source>:<출처 고유 키>). 원문 대조 검사용
     source_url      TEXT         NOT NULL,            -- 원문 출처 링크
+    source_title    TEXT,                             -- 공시 보고서명 또는 보도자료 제목
+    publisher       TEXT,                             -- 공시 회사명 또는 발행 기관 (CMP-03-E02 표시)
+    published_at    DATE,                             -- 자료 기준일 (CMP-03-E02 표시)
+    generator       VARCHAR(50),                      -- 작성자: AI 모델 ID / admin:<관리자 아이디>. 내부 관리용, 사용자 API에 내보내지 않음
+    auto_check      JSONB,                            -- 세트 단위 자동 검사 결과
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz.md
--- - 단어 문항: 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개). 단어를 먼저 고른 뒤 연결된 문항 1개를 무작위 출제
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
+-- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 (진단 수준과 다른 값)
+-- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
+--   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 1개를 수준 구분 없이 무작위 출제
+-- - 단어 문항 원본: shared/word_questions/*.jsonl. question_key 기준 upsert로 재적재해도 question_id 유지
 -- - 틀린 단어 문항은 같은 문항 그대로 다시 출제 (user_words.retry_question_id)
 -- - 도전 문항: 자료 세트 문항(set_id) 또는 파이프라인 자동 생성 실데이터 문항, 챕터 완료 후 열림
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    question_key    VARCHAR(60)  CONSTRAINT uq_learn_questions_key UNIQUE, -- 원본 문항 파일의 문항 키 (단어 문항: W<챕터>-<용어>-<번호>, 예: W1-상한가-1)
     purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
+    subcategory     VARCHAR(30),                      -- 문항의 하위 분류 (docs/quiz/quiz.md 출제 범위 및 분류). 분류별 정답률 점검용
     set_id          BIGINT       REFERENCES learn_challenge_sets (set_id) ON DELETE CASCADE, -- 도전 자료 세트 문항만
     set_seq         SMALLINT,                         -- 자료 세트 안 문항 순서 (1~5)
-    stage           VARCHAR(10),                      -- 인식 / 적용 / 해석 단계
+    level           VARCHAR(4)   CONSTRAINT ck_learn_questions_level CHECK (level IN ('하수', '중수', '고수')), -- 문항 난이도
+    stage           VARCHAR(10)  CONSTRAINT ck_learn_questions_stage CHECK (stage IN ('인식', '이해', '적용', '해석')), -- 인지 단계
     prereq_terms    TEXT[],                           -- 도전 문항의 선수 용어
     source_url      TEXT,                             -- 실제 자료 용례의 출처 링크 (예문이면 NULL)
-    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank, 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
+    qtype           VARCHAR(30)  NOT NULL,            -- 단어: meaning / blank(하수), result(중수), 도전: passage / vol_pick / mdd_range / mcap_order / jump_cause / risk_type 등
     prompt          TEXT         NOT NULL,
     materials       JSONB,                            -- 제시 자료 (차트 기간·종목, 주간 키워드, 공시 제목 등)
     choices         JSONB,                            -- 보기
@@ -392,18 +450,71 @@ CREATE TABLE learn_questions (
     evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
     case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
     stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
-    generator       VARCHAR(50)  NOT NULL,            -- team / 생성 템플릿 이름 / LLM 모델명
+    generator       VARCHAR(50)  NOT NULL,            -- 작성자: AI 모델 ID / admin:<관리자 아이디> / template:<템플릿 이름>. 내부 관리용, 사용자 API에 내보내지 않음
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
     auto_check      JSONB,                            -- 자동 검사 결과 (정답 유일성, 보기 간 차이, 정답 노출)
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
-    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category)
+    FOREIGN KEY (term, term_category) REFERENCES glossary (term, category),
+    CONSTRAINT ck_learn_questions_level_stage CHECK (  -- 난이도와 인지 단계 대응
+        level IS NULL OR stage IS NULL
+        OR (level = '하수' AND stage = '인식')
+        OR (level = '중수' AND stage = '이해')
+        OR (level = '고수' AND stage IN ('적용', '해석'))
+    ),
+    CONSTRAINT ck_learn_questions_word CHECK (  -- 단어 문항 필수 열과 수준별 유형 (CHECK는 NULL 결과를 통과시키므로 IS NOT NULL 명시)
+        purpose <> 'word'
+        OR (question_key IS NOT NULL AND term IS NOT NULL AND level IS NOT NULL AND stage IS NOT NULL AND (
+            (level = '하수' AND qtype IN ('meaning', 'blank'))
+            OR (level = '중수' AND qtype = 'result')
+        ))
+    )
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
 CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
+
+-- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz/quiz_prod_plan.md ②)
+-- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
+-- - status: candidate(후보) / used(문항에 사용) / rejected(탈락, 다시 제안하지 않음). used는 문항 적재 시 word_questions.py load가 기록
+-- - 한국거래소 보도자료(source = 'krx')는 원문 재게시 금지로 후보에서 제외
+-- - 문항은 유효기간 없이 유지 (용례가 오래되어도 교체하지 않음)
+CREATE TABLE learn_term_examples (
+    example_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    source_type     VARCHAR(20)  NOT NULL CONSTRAINT ck_learn_term_examples_source CHECK (source_type IN ('news', 'disclosure', 'press')),
+    source_key      VARCHAR(80)  NOT NULL,            -- 뉴스 식별자 / 공시 접수번호 / <보도자료 출처>:<게시물 키>
+    sentence        TEXT         NOT NULL,            -- 원문 문장 그대로 (문항 지문은 다듬거나 빈칸으로 바꿀 수 있음)
+    url             TEXT         NOT NULL,            -- 원문 링크
+    source_title    TEXT,                             -- 기사 제목, 회사명 + 보고서명, 보도자료 제목
+    publisher       TEXT,                             -- 언론사, DART, 발행 기관
+    published_at    DATE         NOT NULL,            -- 원문 날짜 (후보 정렬: 최근 자료 우선)
+    status          VARCHAR(10)  NOT NULL DEFAULT 'candidate'
+                    CONSTRAINT ck_learn_term_examples_status CHECK (status IN ('candidate', 'used', 'rejected')),
+    question_key    VARCHAR(60)  CONSTRAINT fk_learn_term_examples_question REFERENCES learn_questions (question_key), -- 사용한 문항
+    reject_reason   TEXT,                             -- 탈락 사유 (다른 뜻으로 쓰임, 업종 지식 필요 등)
+    extracted_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT uq_learn_term_examples UNIQUE (term, category, source_type, source_key, sentence),
+    CONSTRAINT fk_learn_term_examples_term FOREIGN KEY (term, category) REFERENCES glossary (term, category),
+    CONSTRAINT ck_learn_term_examples_used CHECK ((status = 'used') = (question_key IS NOT NULL))
+);
+CREATE INDEX idx_learn_term_examples_pick ON learn_term_examples (term, category, status, published_at DESC);
+
+-- 용례 검색 범위 기록 (증분 추출): (용어, 분류, 출처 종류)별로 어느 날짜까지 검색했는지
+-- - 다음 검색은 scanned_through - 겹침 기간(7일)부터. 공시 본문 추출처럼 적재 후 늦게 채워지는 자료를 놓치지 않게 겹쳐 검색
+-- - 기록이 없는 용어(새로 추가된 용어)는 최근 자료부터 검색. --full이면 기록과 관계없이 다시 검색
+CREATE TABLE learn_example_scans (
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    source_type     VARCHAR(20)  NOT NULL CONSTRAINT ck_learn_example_scans_source CHECK (source_type IN ('news', 'disclosure', 'press')),
+    scanned_through DATE         NOT NULL,            -- 검색한 자료의 마지막 날짜 (검색 시점의 출처별 최신 자료 날짜)
+    scanned_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (term, category, source_type),
+    CONSTRAINT fk_learn_example_scans_term FOREIGN KEY (term, category) REFERENCES glossary (term, category)
+);
 
 -- 수료 보상 지급 종목 목록 (F-39): 기준으로 정한 목록에서 사용자가 선택
 CREATE TABLE reward_stock_options (
@@ -821,3 +932,21 @@ CREATE TABLE question_reports (
     UNIQUE (question_id, user_id)
 );
 CREATE INDEX idx_question_reports_status ON question_reports (status, created_at DESC);
+
+-- =========================================================
+-- 8. 파이프라인 운영 (Issue #147, 마이그레이션 0003)
+-- =========================================================
+
+-- 파이프라인 단계별 실행 기록: pipeline/run_all.py가 단계마다 1행 기록
+-- - 단계별 마지막 성공 시각으로 데이터 갱신 지연 표시 (관리자 웹·서비스 화면 기준 시각)
+-- - running으로 남은 행은 실행 중이거나 비정상 종료된 단계
+CREATE TABLE pipeline_runs (
+    run_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'local')),
+    step            VARCHAR(40)  NOT NULL,            -- run_all.py STEPS 이름 (예: collect_prices)
+    status          VARCHAR(10)  NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'failed')),
+    started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    finished_at     TIMESTAMPTZ,
+    error           TEXT                              -- 실패 시 오류 요약 (앞 500자)
+);
+CREATE INDEX idx_pipeline_runs_step ON pipeline_runs (step, status, started_at DESC);

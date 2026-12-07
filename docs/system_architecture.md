@@ -24,8 +24,9 @@ flowchart LR
         S3[KRX KIND<br/>관리종목·시장조치]
         S4[금융위·금감원·거래소<br/>정부·정책 보도자료]
         S5[한국은행 ECOS<br/>국고채 금리 예시]
-        S6[FinanceDataReader<br/>KOSPI·상장폐지]
+        S6[FinanceDataReader<br/>상장폐지]
         S7[빅카인즈<br/>과거 뉴스 파일 1회]
+        S8[pykrx<br/>과거 수정주가·KOSPI 지수]
     end
 
     subgraph PIPE[배치 파이프라인 pipeline/]
@@ -48,7 +49,7 @@ flowchart LR
     LLM[LLM API<br/>OpenAI]
     U((사용자))
 
-    S1 & S2 & S3 & S4 & S5 & S6 & S7 --> P1 --> D1
+    S1 & S2 & S3 & S4 & S5 & S6 & S7 & S8 --> P1 --> D1
     D1 --> P2 --> D1
     D1 --> P5 --> D1
     D1 --> P4

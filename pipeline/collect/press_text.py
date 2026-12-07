@@ -5,6 +5,7 @@
   - HWPX: ZIP 안 Contents/section*.xml의 문단(<hp:p>)별 글자(<hp:t>). 표 안 문단은 따로 한 줄 (바깥 문단에 섞지 않음)
   - HWP 5.0: OLE 파일의 BodyText/Section* 스트림(압축 시 zlib)에서 문단 글자 레코드(태그 67)를 UTF-16으로 읽음
   - PDF: pypdf 텍스트 추출 (한글 띄어쓰기가 빠지는 경우가 있어 같은 문서의 HWPX·HWP가 없을 때만 사용)
+- 추출 함수는 확장자가 아닌 파일 앞부분(매직 바이트)으로 고름. 알 수 없는 앞부분이면 확장자 기준
 - 같은 문서를 여러 형식으로 올린 경우(예: 같은 이름의 .hwpx와 .pdf) HWPX > HWP > PDF 순으로 하나만 사용
 - 담당자 연락처: 공무원 이름·직급·전화번호는 저장하지 않음 (data_spec 4-1)
   - "담당 부서"로 시작하는 연락처 표 구간(문장이 아닌 짧은 줄이 이어지는 부분)과 전화번호가 들어간 줄을 제거
@@ -22,7 +23,8 @@ from xml.etree import ElementTree as ET
 DOC_PRIORITY = {'.hwpx': 0, '.hwp': 1, '.pdf': 2}   # 낮을수록 우선
 PHONE = re.compile(r'\(?0\d{1,2}\)?[\s.-]?\d{3,4}[\s.-]\d{4}')
 CONTACT_START = re.compile(r'^\s*(담당\s*부서|<?\s*담당\s*부서)')
-CONTACT_LINE_MAX = 40       # 연락처 표의 칸은 짧은 줄. 이보다 긴 줄이 나오면 표가 끝난 것으로 판단
+PDF_PARSING_BUDGET = 3_000_000  # pypdf 내용 스트림 하나의 해석 한도 (기본 2,000,000)
+CONTACT_LINE_MAX = 40      # 연락처 표의 칸은 짧은 줄. 이보다 긴 줄이 나오면 표가 끝난 것으로 판단
 UNSAFE_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 # PostgreSQL text·JSONB에 저장할 수 없는 NUL(\x00)과 줄바꿈·탭 외 제어 문자. PDF·HWP 추출 텍스트에 섞여 나오는 경우가 있음
 CONTROL_CHARS = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
@@ -154,15 +156,29 @@ def hwp_text(data: bytes) -> str:
 
 
 def pdf_text(data: bytes) -> str:
-    from pypdf import PdfReader
+    from pypdf import PdfReader, apply_configuration
 
-    reader = PdfReader(io.BytesIO(data))
-    if reader.is_encrypted:
-        raise ValueError('암호화된 PDF')
-    return normalize_lines('\n'.join(page.extract_text() or '' for page in reader.pages))
+    # 기본 한도 200만에서 LimitReachedError가 난 2024 나라살림 예산개요(정책브리핑 156614066)가 300만에서 처리됨
+    with apply_configuration(stream_parsing_work_maximum_count=PDF_PARSING_BUDGET):
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise ValueError('암호화된 PDF')
+        return normalize_lines('\n'.join(page.extract_text() or '' for page in reader.pages))
+
+
+def is_html(head: bytes) -> bool:
+    '''파일 앞부분이 HTML 문서인지 (파일이 없을 때 첨부 대신 오는 오류 페이지 감지)'''
+    return head.lstrip(b'\xef\xbb\xbf \t\r\n').lower().startswith((b'<!doctype', b'<html'))
 
 
 EXTRACTORS = {'.hwpx': hwpx_text, '.hwp': hwp_text, '.pdf': pdf_text}
+# 파일 앞부분(매직 바이트) → 형식. HWPX는 ZIP, HWP 5.0은 OLE 복합 문서
+MAGIC_BYTES = ((b'PK\x03\x04', '.hwpx'), (b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', '.hwp'), (b'%PDF', '.pdf'))
+
+
+def detect_format(data: bytes) -> str | None:
+    '''파일 앞부분으로 문서 형식 판별 (이름은 .hwpx인데 내용은 HWP인 첨부가 있음). 알 수 없으면 None'''
+    return next((ext for magic, ext in MAGIC_BYTES if data.startswith(magic)), None)
 
 
 def scrub_contacts(text: str) -> str:
