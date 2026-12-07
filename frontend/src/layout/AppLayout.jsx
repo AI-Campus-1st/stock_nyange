@@ -42,7 +42,7 @@ export default function AppLayout({ variant = 'tabs' }) {
         )}
         {/* 오른쪽 묶음: 보유 코인(SCR-00-E08) + 계정 버튼(SCR-00-E03) */}
         <div className="header-right">
-          <CoinChip />
+          <CoinChip variant={variant} />
           <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
             <IconSettings />
           </Link>
