@@ -22,6 +22,7 @@ docker compose up -d
 
 # 3. 테이블 생성 (Alembic 마이그레이션, 저장소 루트에서)
 pip install -r backend/requirements.txt -r pipeline/requirements.txt
+pip install --no-deps -r pipeline/requirements-nodeps.txt   # pykrx (pandas 3과 의존성 선언 충돌)
 alembic upgrade head
 
 # 4. 파이프라인 실행 (daily / weekly / local)
