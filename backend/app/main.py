@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import models  # noqa: F401  (테이블 메타데이터 등록)
+from app.analyst import router as analyst_router
 from app.chat.router import router as chat_router
 from app.config import get_settings
 from app.data_status import router as data_status_router
@@ -36,6 +37,7 @@ register_error_handlers(app)
 app.include_router(store_router)
 app.include_router(chat_router)
 app.include_router(data_status_router)
+app.include_router(analyst_router)
 
 
 @app.get('/api/health')

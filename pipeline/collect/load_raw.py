@@ -15,10 +15,12 @@
   - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
   - `raw_prices`: `data/raw/krx/daily/*.csv` (KRX Open API 일별 시세, source `krx`)
     - 증분 적재: DB에 있는 마지막 거래일 파일부터 다시 읽음 (첫 적재는 전체)
+  - `raw_analyst_opinions`: `data/raw/mirae/report_list.jsonl` (미래에셋증권 리서치 게시판 목록, 심화 F-54)
+    - 제목에서 의견을 꺼내 매핑된 글만 적재 (`mirae_analyst.parse_opinion`). 매핑이 바뀌면 다시 적재
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices, analyst (생략 시 전체)
 """
 import argparse
 import csv
@@ -38,6 +40,7 @@ from dotenv import dotenv_values
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # 테스트처럼 파일 경로로 불러와도 같은 폴더 모듈을 찾도록
 import fss_press  # noqa: E402 - 보도자료 본문 정리 규칙 (같은 collect 폴더)
+import mirae_analyst  # noqa: E402 - 애널리스트 의견 제목 해석·매핑 규칙
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV = dotenv_values(ROOT / '.env')
@@ -433,10 +436,26 @@ def load_prices(conn, price_dir=KRX_PRICE_DIR):
     load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
 
 
+def analyst_rows(items):
+    '''수집 목록 행 중 의견이 매핑된 글만 raw_analyst_opinions 행으로'''
+    for it in items:
+        parsed = mirae_analyst.parse_opinion(it['title'])
+        if parsed:
+            yield (mirae_analyst.BROKER, it['post_id'], to_date(it['date'], '%Y-%m-%d'), it['title'], parsed['target_type'],
+                   parsed['stock_code'], parsed['sector'], parsed['opinion_raw'], parsed['opinion'])
+
+
+def load_analyst(conn):
+    columns = ['broker', 'post_id', 'published_at', 'title', 'target_type', 'stock_code', 'sector', 'opinion_raw', 'opinion']
+    items = read_jsonl(mirae_analyst.LIST_PATH) if mirae_analyst.LIST_PATH.exists() else []
+    load_batches(conn, 'raw_analyst_opinions', columns, ['broker', 'post_id'], analyst_rows(items))
+
+
 LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
     'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info, 'prices': load_prices,
+    'analyst': load_analyst,
 }
 
 
