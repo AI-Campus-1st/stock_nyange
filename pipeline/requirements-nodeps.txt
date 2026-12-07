@@ -1,0 +1,5 @@
+# 의존성 확인 없이 설치하는 패키지: pip install --no-deps -r pipeline/requirements-nodeps.txt
+# - pipeline/requirements.txt를 먼저 설치한 뒤 실행 (이 파일 패키지가 쓰는 다른 패키지는 그쪽에 고정)
+# - pykrx 1.2.10은 pandas<3.0을 선언하지만 프로젝트는 pandas 3.1.1 사용. pykrx_collect.py가 쓰는 호출(수정주가·지수·투자지표·종목 목록)은
+#   pandas 3.1.1에서 pandas 2.3.3과 같은 값을 반환함을 확인 (2026-12-07). pip check는 이 조합을 경고로 표시
+pykrx==1.2.10  # 과거 수정주가·KOSPI·KOSDAQ 지수·KOSPI 투자지표 (pykrx_collect.py, 정보데이터시스템 로그인 필요)
