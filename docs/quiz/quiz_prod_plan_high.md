@@ -360,7 +360,6 @@ glossary.max_level 갱신
 * `challenge_sets.py check --db`로 원문 대조까지 검사한 뒤 검수·적재
 
 ## 10. 확인 필요 사항
-* 2장 금융의 자료 세트 제공 여부: `docs/tech_spec.md` 6-6은 '2장은 도전 자료 세트만 있음', `docs/schema.sql`(`learn_chapters` 주석)과 `docs/screen_spec.md` SCR-04-E02는 '2장은 도전 문항 없음'으로 서로 다름
 * 뉴스 자료 사용: 빅카인즈 본문 인용은 저작권 구매가 필요해 현재 제외. `docs/quiz/quiz.md`의 '뉴스나 공시'를 '공시나 보도자료'로 바꿀지, 다른 뉴스 출처를 확보할지
 * 금융감독원 자료의 링크 통지 절차 진행 여부
 * 공시 자료에 공시 전후 주가 변화(`raw_prices`)를 보조 정보로 붙일지 여부 (`docs/quiz/quiz.md`의 '단일 자료' 기준과의 관계)
