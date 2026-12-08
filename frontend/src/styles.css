@@ -496,3 +496,33 @@ button.danger:hover { background: #ebb8a2; }
 .pick-row.is-picked { border-color: var(--primary); background: var(--surface-soft); }
 .pick-row input[type='radio'] { min-height: 0; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); }
 .pick-text { display: grid; gap: 2px; }
+
+/* SCR-02 레슨 */
+input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: var(--primary); }
+.lesson-progress { display: grid; gap: 4px; }
+.word-card { gap: var(--space-sm); }
+.word-card-head { display: flex; align-items: baseline; gap: var(--space-xs); }
+.word-term { margin: 0; font-size: 1.75rem; }
+.word-explanation { margin: 0; font-size: 1.0625rem; font-weight: 600; }
+.sentence { margin: 0; display: grid; gap: 4px; }
+.sentence blockquote { margin: 0; padding: var(--space-sm) var(--space-md); background: var(--surface-soft); border-radius: var(--radius-md); line-height: 1.6; }
+.sentence .source-line { margin: 0; }
+.term-underline { text-decoration-thickness: 2px; text-underline-offset: 4px; font-weight: 700; }
+.blank { display: inline-block; min-width: 3.5em; margin: 0 2px; border-bottom: 2px solid var(--ink); }
+
+/* CMP-03 문항 카드 */
+.question-card { gap: var(--space-sm); }
+.question-head { display: flex; align-items: center; gap: var(--space-xs); margin: 0; }
+.tag-retry { background: var(--block-cream); }
+.question-prompt { margin: 0; font-weight: 700; }
+.choices { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xxs); }
+.choice { display: flex; align-items: flex-start; gap: var(--space-sm); width: 100%; justify-content: flex-start; text-align: left; font-weight: 500; }
+.choice-no { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-soft); font-size: 0.8125rem; font-weight: 700; }
+.choice.is-picked { border-color: var(--primary); background: var(--surface-soft); }
+.choice.is-answer { border-color: transparent; background: var(--block-mint); }
+.choice.is-wrong { border-color: transparent; background: var(--block-cream); }
+.choice:disabled { opacity: 1; color: var(--ink); }
+.question-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.question-actions p { margin: 0; flex-basis: 100%; }
+.answer-box { display: grid; gap: 4px; }
+.answer-box p { margin: 0; }

@@ -758,6 +758,52 @@ Nov 30, 2026 · @안현우
 }
 ```
 
+레슨 시작 응답 예시 (`POST /api/learn/lessons/{id}/start`, 요청 본문 `{"kind": "today"}`)
+
+- 경로의 `{id}`에 레슨 번호 대신 `today`(오늘의 레슨) 또는 `next`(추가 학습)를 넣으면 서버가 진도상 다음 레슨을 고름 (제안)
+- `words`는 단어 카드 5장, `questions`는 테스트 5문제(정답·해설 제외). `retry = true`는 전날까지 틀린 문항 재출제("다시" 태그)
+- `materials`는 `learn_questions.materials` 그대로. 뜻 맞추기(`meaning`)는 `underline`(밑줄 위치), 빈칸(`blank`)은 문장 안 `(   )`
+- 체험 모드(비로그인)는 같은 형식으로 1장 첫 레슨만 응답하고 기록은 세션에 보관
+
+```json
+{
+  "lesson_id": 1,
+  "kind": "today",
+  "chapter_no": 1,
+  "chapter_title": "주식",
+  "seq": 1,
+  "title": "주식과 시장 지수",
+  "extra_used_today": 0,
+  "words": [
+    {"term": "상장", "english": "Listing", "explanation": "회사 주식을 거래소에서 사고팔 수 있게 등록하는 것",
+     "example": {"sentence": "...", "underline": {"start": 0, "end": 2, "text": "상장"}, "source_type": "news",
+                 "source_title": "...", "publisher": "...", "published_at": "2026-11-27", "source_url": "..."},
+     "related": ["공모", "청약"]}
+  ],
+  "questions": [
+    {"question_id": 5501, "term": "상장", "level": "하수", "qtype": "blank", "prompt": "...(   )...",
+     "materials": {"sentence": "...", "source_type": "disclosure", "source_title": "...", "publisher": "DART",
+                   "published_at": "2026-11-30", "source_url": "..."},
+     "choices": ["공시", "상장", "배당", "등기"], "retry": false}
+  ]
+}
+```
+
+답안 제출 응답 예시 (`POST /api/learn/answers`, 요청 본문 `{"lesson_id": 1, "question_id": 5501, "answer": "2"}`)
+
+- `answer`는 고른 보기 번호(1부터). \[건너뛰기\]는 `"answer": null`로 보내고 오답과 같게 채점
+- 정답(`answer`)과 해설은 이 응답에서 처음 내려줌
+
+```json
+{"question_id": 5501, "result": "correct", "answer": "2", "explanation": "...", "source_url": "..."}
+```
+
+- `result`: `correct` / `wrong` / `skipped`
+
+다시 보기 응답 예시 (`GET /api/learn/lessons/{id}`): 레슨 시작 응답에서 `questions`, `kind`, `extra_used_today`를 뺀 형식
+
+문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
+
 챗봇 응답 예시 (`POST /api/chat`)
 
 ```json

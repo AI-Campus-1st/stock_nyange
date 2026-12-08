@@ -90,17 +90,6 @@ export function sampleData(stage) {
   }
 }
 
-// 개발용 레슨 결과 미리보기의 받은 코인 내역 (단가는 shared/store_items.json 초안: 레슨 10, 단어 정답 2)
-export const SAMPLE_LESSON_RESULT = {
-  correct: 4,
-  total: 5,
-  xp: 40,
-  coins: [
-    { label: '레슨 완료', amount: 10 },
-    { label: '단어 정답 4개 × 2', amount: 8 },
-  ],
-}
-
 // POP-02 체험 기록 저장 확인용 예시 체험 기록 (체험 모드는 1장 첫 레슨 1번만 가능)
 // - 레슨(F-34) 연동 시 세션에 보관한 실제 체험 기록으로 교체
 export const SAMPLE_TRIAL_RECORD = {

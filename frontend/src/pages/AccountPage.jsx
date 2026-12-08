@@ -163,7 +163,11 @@ export default function AccountPage() {
               </button>
             ))}
           </div>
-          {/* 결과 화면(SCR-02) [수료 확인하기] 구현 전: 수료 화면 진입 경로 */}
+          {/* 프로필 탭 챕터 지도의 레슨 목록 구현 전: 레슨 다시 보기 진입 경로 */}
+          <Link to="/lesson/1?mode=review" className="button">
+            레슨 다시 보기(SCR-02) 미리보기
+          </Link>
+          {/* 결과 화면(SCR-02) [수료 확인하기]는 학습 API 연동 후 사용: 수료 화면 진입 경로 */}
           {stage === 'graduated' && (
             <Link to="/graduation" className="button">
               수료 화면(SCR-05) 미리보기
