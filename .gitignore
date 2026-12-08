@@ -12,6 +12,7 @@ ml/models/**
 *.csv
 !shared/listing_rules.csv
 !shared/glossary_terms.csv
+!backend/eval/*.csv
 *.parquet
 *.pkl
 *.joblib

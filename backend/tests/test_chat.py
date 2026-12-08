@@ -3,14 +3,14 @@
 - 가짜 LLM은 시스템 프롬프트 종류(분류 / 답변 / 매매 권유 / 일반 설명)별로 정해 둔 응답을 돌려주고 받은 메시지를 기록
 '''
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
-from app.chat.retrieval import Chunk, get_retriever_factory, rerank, source_cards, valid_citations
+from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, pick_glossary, rerank, source_cards, valid_citations
 from app.config import get_settings
 from tests.conftest import user_id_of
 
@@ -46,8 +46,9 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None):
+    def __init__(self, chunks, corp=None, terms=None, glossary=None):
         self.chunks, self.corp, self.searched = chunks, corp, []
+        self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
     def find_corp(self, stock):
         return self.corp
@@ -58,6 +59,17 @@ class FakeRetriever:
     def search(self, vector, corp_code, limit):
         self.searched.append(corp_code)
         return self.chunks
+
+    def find_term(self, candidates):
+        return next((self.terms[c] for c in candidates if c in self.terms), [])
+
+    def glossary_chunks(self, text):
+        return self.glossary
+
+
+def term_row(term, category, explanation, english='Exchange Rate', subcategory=None):
+    return {'term': term, 'category': category, 'subcategory': subcategory, 'english': english,
+            'explanation': explanation, 'updated_at': datetime(2026, 12, 2)}
 
 
 ROUTE_CONCEPT = {'topic': 'finance', 'advice': False, 'kind': 'concept', 'stock': None, 'search_query': '유상증자 뜻'}
@@ -212,3 +224,64 @@ def test_missing_openai_settings_returns_503(client, monkeypatch):
         assert response.status_code == 503 and response.json()['error']['code'] == 'LLM_UNAVAILABLE'
     finally:
         get_settings.cache_clear()
+
+
+def test_definition_question_is_answered_from_glossary(client, use):
+    '''뜻만 묻는 질문은 LLM 없이 사전 뜻풀이로 답하고 하루 한도는 차감 (#219)'''
+    rows = [term_row('환율', '금융·경제', '다른 나라 돈과 바꿀 때의 교환 비율', subcategory='환율·국제수지')]
+    llm, _ = use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([], terms={'환율': rows}))
+    body = ask(client, '환율이 뭐야?').json()
+    assert body['answer'] == apply_nyang("환율은 '다른 나라 돈과 바꿀 때의 교환 비율'이라는 뜻이다.")
+    assert body['answer_type'] == 'answer' and llm.calls == []
+    assert body['term_notes'] == [{'term': '환율', 'english': 'Exchange Rate', 'category': '금융·경제', 'subcategory': '환율·국제수지'}]
+    assert [(s['title'], s['url']) for s in body['sources']] == [('용어 사전: 환율', '/glossary/환율')]
+    assert body['remaining_today'] == get_settings().llm_daily_limit - 1
+    assert client.get('/api/chat/history').json()[-1]['term_notes'] == body['term_notes']
+
+
+def test_duplicate_term_shows_each_meaning_only_when_different(client, use):
+    same = [term_row('상한가', '주식·시장', '하루 최대 상승 가격'), term_row('상한가', '기업·공시', '하루 최대 상승 가격')]
+    diff = [term_row('거래정지', '주식·시장', '매매를 멈추는 것'), term_row('거래정지', '기업·공시', '매매를 멈추는 것. 공시 사유')]
+    use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([], terms={'상한가': same, '거래정지': diff}))
+    body = ask(client, '상한가 뜻').json()
+    assert body['answer'].count('하루 최대 상승 가격') == 1 and len(body['term_notes']) == 2
+    body = ask(client, '거래정지란 무슨 뜻이야?').json()
+    assert '- 주식·시장: 매매를 멈추는 것\n- 기업·공시: 매매를 멈추는 것. 공시 사유' in body['answer']
+
+
+def test_other_questions_get_glossary_evidence(client, use):
+    '''뜻만 묻는 질문이 아니면 LLM으로 답하되, 질문에 든 사전 단어의 문서를 근거 맨 앞에 넣음 (2단계)'''
+    term_doc = chunk(9, key='glossary:환율:금융·경제', score=1.0)
+    llm, _ = use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '설명이다', 'citations': [1]}),
+                 FakeRetriever([chunk(1, score=0.1)], terms={'환율': [term_row('환율', '금융·경제', '교환 비율')]}, glossary=[term_doc]))
+    body = ask(client, '환율이 오르면 주식은 어떻게 돼?').json()
+    assert body['answer_type'] == 'answer' and body['term_notes'] == []
+    assert body['sources'][0]['title'] == '문서 9' and llm.kinds() == ['router', 'answer']
+
+
+def test_definition_candidates():
+    from app.chat.glossary import definition_candidates
+    assert '환율' in definition_candidates('환율이 뭐야?')
+    assert '주가수익비율' in definition_candidates('주가 수익 비율의 의미')
+    assert definition_candidates('환율이 오르면 주식은 어떻게 돼?') == []
+    assert definition_candidates('뭐야?') == []
+
+
+def test_glossary_answer_josa():
+    from app.chat.glossary import glossary_answer
+    assert glossary_answer([term_row('PER', 'a', '주가를 주당순이익으로 나눈 값')]) == "PER은(는) '주가를 주당순이익으로 나눈 값'이라는 뜻이다."
+    assert glossary_answer([term_row('사이드카', 'a', '주문을 멈추는 제도')]) == "사이드카는 '주문을 멈추는 제도'라는 뜻이다."
+
+
+def test_pick_and_merge_glossary():
+    docs = [chunk(1, key='glossary:상장:a'), chunk(2, key='glossary:상장예비심사:a'), chunk(3, key='glossary:공시:a'),
+            chunk(4, key='glossary:공시:b'), chunk(5, key='glossary:주식:a')]
+    picked = pick_glossary(docs, max_terms=2)
+    assert [c.doc_id for c in picked] == [2, 3, 4]  # 긴 단어 우선, 더 긴 단어에 포함된 '상장' 제외
+    merged = merge_glossary(picked[:1], [chunk(2, key='glossary:상장예비심사:a'), chunk(7)], top_k=6)
+    assert [c.doc_id for c in merged] == [2, 7]
+
+
+def test_english_in_is_case_sensitive_whole_word():
+    assert english_in('PER', 'PER 높은 회사는 비싸?') and english_in('PER', 'PER이 높으면')
+    assert not english_in('PER', 'per 높은 회사') and not english_in('IR', 'IRP 계좌') and not english_in('PER', 'SUPER')
