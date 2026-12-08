@@ -77,6 +77,14 @@ export function sampleData(stage) {
           ],
         },
         {
+          no: 2,
+          name: '금융',
+          open: true,
+          items: [
+            { id: 'set-2', kind: '자료 세트', title: '금융위원회 가계대출 관리 보도자료', meta: '4문항', solved: 0, rate: null },
+          ],
+        },
+        {
           no: 3,
           name: '공시',
           open: graduated,

@@ -361,7 +361,7 @@ CREATE TABLE glossary (
     PRIMARY KEY (term, category)
 );
 
--- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 단어 테스트만 (도전 문항 없음)
+-- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 도전 자료 세트만 (실데이터 문항 유형 없음)
 CREATE TABLE learn_chapters (
     chapter_no      SMALLINT     PRIMARY KEY,
     title           TEXT         NOT NULL,
