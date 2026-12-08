@@ -4,7 +4,7 @@
 // - E02 보상 안내: 아직 종목을 받지 않았으면 POP-04를 바로 열기. 받은 뒤에는 지급 종목·가상 지급 금액 요약 + [모의 계좌 보기]
 //   - 받았는지 여부: GET /api/me/mock-account 응답(받음) / REWARD_NOT_CLAIMED 오류(아직 안 받음)
 //   - 보상 API 병합 전(개발 서버에 API 없음)에는 "아직 안 받음"으로 시작. 개발 모드 지급 결과는 이 화면을 떠나면 사라짐
-// - E03 다음 단계: [관심 종목 등록하기] → SCR-06(구현 전이라 비활성), [도전 보기] → SCR-04
+// - E03 다음 단계: [관심 종목 등록하기] → SCR-06, [도전 보기] → SCR-04
 // - 흐름 화면(AppLayout variant="flow"): 탭 바 없이 [닫기]
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -109,9 +109,9 @@ function GraduationBody() {
       <article className="panel">
         <strong>다음 단계</strong>
         <div className="actions">
-          <button type="button" disabled title="관심 종목 관리 화면 구현 후 사용할 수 있어요">
+          <Link to="/watchlist" className="button">
             관심 종목 등록하기
-          </button>
+          </Link>
           <Link to="/challenge" className="button">
             도전 보기
           </Link>
