@@ -127,6 +127,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
+  // 단어장 (SCR-03, F-43). params: { status, chapter, q, sort }, 빈 값은 보내지 않음
+  wordsSummary: () => request('/api/me/words/summary'),
+  words: (params) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([k, v]) => v && !(k === 'status' && v === 'all')))
+    return request(`/api/me/words?${query}`)
+  },
+  wordDetail: (term, category) =>
+    request(`/api/me/words/${encodeURIComponent(term)}?${new URLSearchParams({ category })}`),
   // 도전 자료 세트 (SCR-04-E06, F-44). 답안 answer는 보기 번호 문자열('1'부터)
   challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),
   challengeAnswer: (questionId, answer) =>

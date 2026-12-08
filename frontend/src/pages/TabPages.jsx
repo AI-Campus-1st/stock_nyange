@@ -1,4 +1,4 @@
-// 하단 탭 페이지 (SCR-01 학습, SCR-03 단어장, SCR-04 도전, SCR-08 프로필)
+// 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
 // - 학습 API(F-34 등, B 담당) 연동 전에는 learn/sampleData.js 예시 데이터 사용.
@@ -154,27 +154,6 @@ export function LearnPage() {
           <ChapterProgressCard chapter={data.chapter} />
         </>
       )}
-    </section>
-  )
-}
-
-/* ---------- SCR-03 단어장 탭 ---------- */
-
-export function WordsPage() {
-  return (
-    <section className="page">
-      <h1 className="page-title">단어장</h1>
-      <RequireLogin title="단어장">
-        <Empty
-          title="아직 배운 단어가 없어요"
-          hint="레슨을 마치면 배운 단어가 여기에 모여요"
-          action={
-            <Link to="/learn" className="button primary">
-              레슨 하러 가기
-            </Link>
-          }
-        />
-      </RequireLogin>
     </section>
   )
 }

@@ -5,7 +5,7 @@
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 계정 API(F-03) 구현 전에는 API가 없으면 개발 모드로 대체 (api.js withDevFallback)
 // - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기, 수료 화면(SCR-05) 진입,
-//   챗봇 예시 답변 사용 여부
+//   챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
@@ -16,6 +16,7 @@ import TrialSaveModal from '../account/TrialSaveModal.jsx'
 import WithdrawModal from '../account/WithdrawModal.jsx'
 import { screenIdOf } from '../account/screens.js'
 import { getChatSample, setChatSample } from '../chat/sampleChat.js'
+import { getWordsEmpty, setWordsEmpty } from '../words/devWords.js'
 import { api, withDevFallback } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
@@ -34,6 +35,7 @@ export default function AccountPage() {
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
   const [chatSample, setChatSampleState] = useState(getChatSample)
+  const [wordsEmpty, setWordsEmptyState] = useState(getWordsEmpty)
 
   // 주소에 ?auth=가 있고 비로그인이면 POP-01 열기
   // - 계정 화면에 있는 상태에서 체험 안내 바를 눌러도 열리도록 처음 한 번이 아니라 주소가 바뀔 때마다 확인
@@ -167,6 +169,18 @@ export default function AccountPage() {
             }}
           />
           챗봇 예시 답변 사용 (LLM 연결 실패 시)
+        </label>
+        {/* 단어장 API 구현 전: 배운 단어가 없을 때의 안내 확인용 */}
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={wordsEmpty}
+            onChange={(e) => {
+              setWordsEmpty(e.target.checked)
+              setWordsEmptyState(e.target.checked)
+            }}
+          />
+          단어장 빈 상태 보기 (예시 단어 숨김)
         </label>
         {/* 학습 API 연동 전: 학습·도전·프로필 탭의 예시 데이터 상태 전환 */}
         <fieldset className="stage-switch">
