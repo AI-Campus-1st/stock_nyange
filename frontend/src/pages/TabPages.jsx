@@ -215,22 +215,36 @@ function ChallengeBody() {
           </h2>
           {ch.open ? (
             <ul className="list">
-              {ch.items.map((item) => (
-                <li key={item.id} className="list-row">
-                  <div>
-                    <p className="list-title">
-                      <span className="tag">{item.kind}</span> {item.title}
-                    </p>
-                    <p className="small muted">
-                      {item.meta} · 푼 수 {item.solved}
-                      {item.rate != null && ` · 정답률 ${item.rate}%`}
-                    </p>
-                  </div>
-                  <span className="chevron" aria-hidden="true">
-                    ›
-                  </span>
-                </li>
-              ))}
+              {ch.items.map((item) => {
+                const body = (
+                  <>
+                    <div>
+                      <p className="list-title">
+                        <span className="tag">{item.kind}</span> {item.title}
+                      </p>
+                      <p className="small muted">
+                        {item.meta} · 푼 수 {item.solved}
+                        {item.rate != null && ` · 정답률 ${item.rate}%`}
+                      </p>
+                    </div>
+                    <span className="chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  </>
+                )
+                // 자료 세트는 풀이 화면(SCR-04-E06)으로 이동. 실데이터 유형(E04)은 문항 데이터가 생긴 뒤 연결
+                return (
+                  <li key={item.id}>
+                    {item.setId ? (
+                      <Link to={`/challenge/sets/${item.setId}`} className="list-row list-link">
+                        {body}
+                      </Link>
+                    ) : (
+                      <div className="list-row">{body}</div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <p className="panel panel-soft lock-text small">

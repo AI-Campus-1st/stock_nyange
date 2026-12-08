@@ -81,7 +81,10 @@ export function sampleData(stage) {
           name: '공시',
           open: graduated,
           items: [
-            { id: 'set-3', kind: '자료 세트', title: '유상증자 결정 공시', meta: '5문항', solved: 0, rate: null },
+            // setId: 개발 모드 예시 자료 세트(challenge/sampleChallenge.js) 번호. 누르면 풀이 화면
+            { id: 'set-9001', setId: 9001, kind: '자료 세트', title: '파인디앤씨 제3자배정 유상증자 결정 공시', meta: '4문항', solved: 0, rate: null },
+            { id: 'set-9002', setId: 9002, kind: '자료 세트', title: '삼성전자 자기주식 처분 결정 공시', meta: '3문항', solved: 0, rate: null },
+            { id: 'set-9003', setId: 9003, kind: '자료 세트', title: '삼성전자 감사보고서 제출 공시', meta: '3문항', solved: 0, rate: null },
             { id: 'type-3', kind: '실데이터', title: '원인 공시 찾기', meta: '급변일 공시 고르기', solved: 0, rate: null },
           ],
         },

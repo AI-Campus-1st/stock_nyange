@@ -333,7 +333,9 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .list-section { display: grid; gap: var(--space-xs); }
 .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: var(--radius-lg); overflow: hidden; }
 .list-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); }
-.list-row + .list-row { border-top: 1px solid var(--hairline-soft); }
+.list-row + .list-row, .list > li + li { border-top: 1px solid var(--hairline-soft); }
+.list-link { color: inherit; text-decoration: none; }
+.list-link:hover { background: var(--surface-soft); }
 .list-row p { margin: 0; }
 .list-title { font-weight: 600; }
 .tag { display: inline-block; margin-right: 4px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--surface-soft); font-size: 0.75rem; font-weight: 600; vertical-align: 1px; }
@@ -568,3 +570,21 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .question-actions p { margin: 0; flex-basis: 100%; }
 .answer-box { display: grid; gap: 4px; }
 .answer-box p { margin: 0; }
+
+/* SCR-04-E06 도전 자료 세트 풀이: 자료는 헤더 아래에 고정, 본문은 화면 높이의 40%까지만 보이고 넘치면 자료 안에서 스크롤 */
+.set-flow { display: grid; gap: var(--space-sm); }
+.set-passage { position: sticky; top: 57px; z-index: 10; display: grid; gap: var(--space-xs); box-shadow: var(--elev-1, none); }
+.set-passage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); }
+.set-passage-head p { margin: 0; }
+.set-passage-title { font-weight: 700; word-break: keep-all; }
+.set-passage-body { max-height: 40dvh; overflow-y: auto; border-top: 1px solid var(--hairline-soft); padding-top: var(--space-xs); }
+.set-passage-body p { margin: 0 0 4px; }
+.passage-list { margin: 0 0 var(--space-xs); padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: 0.9375rem; word-break: keep-all; overflow-wrap: anywhere; }
+.set-progress { align-items: center; }
+.prereq { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip-button { min-height: 32px; padding: 4px 12px; border-radius: var(--radius-pill); font-size: 0.875rem; }
+.question-card .evidence { margin-top: var(--space-xs); font-weight: 600; }
+.set-quit { justify-self: center; }
+.set-summary { display: grid; gap: var(--space-xs); }
+.set-passage-head .small-button { flex: none; white-space: nowrap; }
+.modal .word-term { word-break: keep-all; }

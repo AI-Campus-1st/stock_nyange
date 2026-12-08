@@ -127,6 +127,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
+  // 도전 자료 세트 (SCR-04-E06, F-44). 답안 answer는 보기 번호 문자열('1'부터)
+  challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),
+  challengeAnswer: (questionId, answer) =>
+    request('/api/challenge/answers', { method: 'POST', body: JSON.stringify({ question_id: questionId, answer }) }),
   // 챗봇 (CMP-01, F-13~F-19, F-25)
   chatAsk: (question) => request('/api/chat', { method: 'POST', body: JSON.stringify({ question }) }),
   chatHistory: () => request('/api/chat/history'),
