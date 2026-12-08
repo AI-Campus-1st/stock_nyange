@@ -90,3 +90,12 @@ export const SAMPLE_LESSON_RESULT = {
     { label: '단어 정답 4개 × 2', amount: 8 },
   ],
 }
+
+// POP-02 체험 기록 저장 확인용 예시 체험 기록 (체험 모드는 1장 첫 레슨 1번만 가능)
+// - 레슨(F-34) 연동 시 세션에 보관한 실제 체험 기록으로 교체
+export const SAMPLE_TRIAL_RECORD = {
+  lesson: '1장 레슨 1 · 주식이란',
+  correct: 3,
+  total: 5,
+  words: ['주식', '주주', '배당', '시가', '증권사'],
+}
