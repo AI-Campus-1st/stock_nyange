@@ -31,10 +31,25 @@ def test_downgrade_drops_created_table():
     assert created == m0009.TABLES
     assert re.findall(r'^DROP TABLE IF EXISTS (\w+)', m0009.DOWNGRADE, flags=re.M) == list(reversed(created))
 
+def added_columns(table):
+    '''0009 이후 마이그레이션이 이 테이블에 ADD COLUMN으로 더한 열과 정의 (0010 headline 등)'''
+    result = {}
+    for path in sorted((ROOT / 'migrations' / 'versions').glob('0*.py')):
+        if path.name <= '0009':
+            continue
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for body in re.findall(rf'ALTER TABLE {table}(.*?);', module.UPGRADE, flags=re.S):
+            for name, definition in re.findall(r'ADD COLUMN (\w+) ([^,]+)', body):
+                result[name] = ' '.join(definition.split())
+    return result
+
 def test_schema_doc_matches_migration():
-    '''docs/schema.sql의 정의와 열·제약·색인이 같아야 함'''
+    '''docs/schema.sql의 정의와 열·제약·색인이 같아야 함 (이후 마이그레이션의 ADD COLUMN 포함)'''
     schema = (ROOT / 'docs' / 'schema.sql').read_text(encoding='utf-8')
-    assert columns(table_block(schema, 'mart_analyst_summaries')) == columns(table_block(m0009.UPGRADE, 'mart_analyst_summaries'))
+    expected = columns(table_block(m0009.UPGRADE, 'mart_analyst_summaries')) | added_columns('mart_analyst_summaries')
+    assert columns(table_block(schema, 'mart_analyst_summaries')) == expected
     for name in re.findall(r'CONSTRAINT (\w+)', m0009.UPGRADE):
         assert f'CONSTRAINT {name} ' in schema, name
     for index in re.findall(r'CREATE INDEX (\w+) ON (.*);', m0009.UPGRADE):
