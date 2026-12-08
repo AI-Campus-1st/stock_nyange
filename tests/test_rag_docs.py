@@ -73,6 +73,18 @@ def test_press_doc_key_fits_column():
     assert doc.source_key == 'fsc:83895' and len(doc.source_key) <= 60 and doc.publisher == '금융위원회'
 
 
+def test_press_doc_includes_extracted_attachments():
+    row = {'source': 'krx', 'source_key': '1', 'title': '공매도 재개', 'published_at': TODAY, 'publisher': '한국거래소',
+           'body': '첨부참조', 'url': 'u',
+           'attachments': [{'text_status': 'extracted', 'text': 'NSDS 구축'},
+                           {'text_status': 'duplicate', 'text': '중복 본문'}]}
+    text = '\n'.join(press_doc(row).chunks)
+    assert 'NSDS 구축' in text and '중복 본문' not in text
+    assert press_doc({**row, 'body': '', 'attachments': [{'text_status': 'extracted', 'text': 'x'}]}) is not None
+    assert press_doc({**row, 'body': '', 'attachments': None}) is None
+    assert press_doc({**row, 'source': 'korea_kr', 'body': ''}) is None
+
+
 def test_content_hash_changes_with_content_and_model():
     doc = press_doc({'source': 'fsc', 'source_key': '1', 'title': '제목', 'published_at': TODAY, 'publisher': None,
                      'body': '본문', 'url': 'u'})
