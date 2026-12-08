@@ -66,8 +66,21 @@ export function sampleData(stage) {
           name: '주식',
           open: true,
           items: [
-            { id: 'set-1', kind: '자료 세트', title: '삼성전자 액면분할 기사', meta: '4문항', solved: 2, rate: 50 },
+            // setId: 개발 모드 예시 자료 세트(challenge/sampleChallenge.js) 번호. 누르면 풀이 화면
+            { id: 'set-9101', setId: 9101, kind: '자료 세트', title: '금융위원회 언론사 기자 부정거래행위 조치 보도자료', meta: '3문항', solved: 0, rate: null },
+            { id: 'set-9102', setId: 9102, kind: '자료 세트', title: '금융위원회 금융권 시장안정 긴급 점검회의 보도자료', meta: '4문항', solved: 0, rate: null },
+            { id: 'set-9103', setId: 9103, kind: '자료 세트', title: '금융위원회 주식시장 변동성 확대 단계별 대응조치 보도자료', meta: '3문항', solved: 0, rate: null },
             { id: 'type-1', kind: '실데이터', title: '변동폭 비교', meta: '차트 2개 비교', solved: 10, rate: 70 },
+          ],
+        },
+        {
+          no: 2,
+          name: '금융',
+          open: graduated,
+          items: [
+            { id: 'set-9201', setId: 9201, kind: '자료 세트', title: '금융위원회 채권·자금시장 안정프로그램 관계기관 회의 보도자료', meta: '4문항', solved: 0, rate: null },
+            { id: 'set-9202', setId: 9202, kind: '자료 세트', title: '금융위원회 여신전문금융업권 사잇돌대출 출시 보도자료', meta: '4문항', solved: 0, rate: null },
+            { id: 'set-9203', setId: 9203, kind: '자료 세트', title: '금융위원회 외환시장 관련 은행권 간담회 보도자료', meta: '4문항', solved: 0, rate: null },
           ],
         },
         {
@@ -75,7 +88,6 @@ export function sampleData(stage) {
           name: '공시',
           open: graduated,
           items: [
-            // setId: 개발 모드 예시 자료 세트(challenge/sampleChallenge.js) 번호. 누르면 풀이 화면
             { id: 'set-9001', setId: 9001, kind: '자료 세트', title: '파인디앤씨 제3자배정 유상증자 결정 공시', meta: '4문항', solved: 0, rate: null },
             { id: 'set-9002', setId: 9002, kind: '자료 세트', title: '삼성전자 자기주식 처분 결정 공시', meta: '3문항', solved: 0, rate: null },
             { id: 'set-9003', setId: 9003, kind: '자료 세트', title: '삼성전자 감사보고서 제출 공시', meta: '3문항', solved: 0, rate: null },
