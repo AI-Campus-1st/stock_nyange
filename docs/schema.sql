@@ -238,6 +238,7 @@ CREATE INDEX idx_raw_analyst_opinions_target ON raw_analyst_opinions (target_typ
 CREATE TABLE mart_analyst_summaries (
     summary_date    DATE         PRIMARY KEY,          -- 요약일 (KST)
     summary         TEXT         NOT NULL,
+    headline        VARCHAR(60),                       -- 한 줄 요약 (커뮤니티 [전체] 맨 위 카드). 생성 실패·규칙 위반이면 NULL
     sectors         JSONB        NOT NULL,             -- 요약본에 넣은 업종 목록
     source_start    DATE         NOT NULL,             -- 입력 의견 기간 시작 (요약일 - 1개월)
     llm_model       VARCHAR(50)  NOT NULL,
@@ -734,7 +735,7 @@ CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, cor
 -- =========================================================
 -- 6. 커뮤니티 (심화: F-46~F-49, 필수 기능 구현 후 적용)
 -- =========================================================
--- - 작성·좋아요·신고는 로그인 사용자만. 읽기는 체험 모드 포함 전체
+-- - 읽기·작성·좋아요·신고 모두 수료 사용자만 (user_learning.completed_on IS NOT NULL)
 -- - 게시 상태: visible(게시) / pending(판별 대기, 게시 유지 후 DB 스캔에서 재판별) / hidden(숨김, 작성자 본인에게만 표시)
 -- - 판별 유형: ok(정상) / advice(투자 권유·종목 추천) / spam(홍보·스팸) / abuse(욕설·비방) / privacy(개인정보 노출)
 -- - 숨김 여부는 판별 결과로만 결정. 신고는 기록만 하고 게시 상태를 바꾸지 않음
