@@ -4,9 +4,9 @@
 // - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 계정 API(F-03) 구현 전에는 API가 없으면 개발 모드로 대체 (api.js withDevFallback)
-// - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기
+// - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기, 수료 화면(SCR-05) 진입
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
 import ChangePasswordModal from '../account/ChangePasswordModal.jsx'
 import LoginModal from '../account/LoginModal.jsx'
@@ -163,6 +163,12 @@ export default function AccountPage() {
               </button>
             ))}
           </div>
+          {/* 결과 화면(SCR-02) [수료 확인하기] 구현 전: 수료 화면 진입 경로 */}
+          {stage === 'graduated' && (
+            <Link to="/graduation" className="button">
+              수료 화면(SCR-05) 미리보기
+            </Link>
+          )}
         </fieldset>
       </article>
 
