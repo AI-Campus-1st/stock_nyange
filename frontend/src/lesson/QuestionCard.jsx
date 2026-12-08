@@ -1,0 +1,137 @@
+// CMP-03 문항 카드 (screen_spec 4절). 지금은 단어 문항(뜻 고르기·빈칸 채우기·결과 고르기)의 제시 자료만 그림
+// - E01 문항 머리: 문항 번호, 유형 태그, 다시 나온 문항이면 "다시" 태그
+// - E02 제시 자료: 예시 문장(밑줄·빈칸), 출처·기준일. 응답 전에는 매체와 날짜만 보여 줌
+//   (출처 제목·원문에 정답 단어가 들어 있을 수 있어 정답 공개 후 표시)
+// - E03 보기와 [확인]. skippable이면 [건너뛰기]와 안내 (단어 테스트만)
+// - E04 정답·해설: 응답 또는 [건너뛰기] 직후. 정답은 서버 채점 응답으로만 알 수 있음
+// - E05 이의 신고: "문제가 이상해요" → ReportModal
+// - 차트·공시 카드 같은 도전 문항 자료는 도전 화면(SCR-04) 작업 때 추가
+import { useState } from 'react'
+import ReportModal from './ReportModal.jsx'
+import Sentence from './Sentence.jsx'
+
+const QTYPE_LABEL = { meaning: '뜻 고르기', blank: '빈칸 채우기', result: '결과 고르기' }
+const RESULT_TEXT = { correct: '맞혔어요', wrong: '틀렸어요', skipped: '건너뛰었어요' }
+
+// showNumber: 문항 번호 표시 여부. 레슨처럼 위 진행 표시에 "문제 N/5"가 이미 있으면 false
+export default function QuestionCard({ question, number, total, showNumber = true, skippable, onSubmit, onNext, nextLabel }) {
+  const [picked, setPicked] = useState(null) // 고른 보기 번호 ('1'부터, 문자열)
+  const [result, setResult] = useState(null) // 채점 응답 {result, answer, explanation, source_url}
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState(null)
+  const [reporting, setReporting] = useState(false)
+
+  const m = question.materials ?? {}
+  const answered = result !== null
+
+  async function send(answer) {
+    setSending(true)
+    setError(null)
+    try {
+      setResult(await onSubmit(answer))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  // 보기 버튼의 표시 상태: 정답 공개 후 정답은 초록, 내가 고른 오답은 노랑
+  function choiceClass(no) {
+    if (!answered) return picked === no ? 'choice is-picked' : 'choice'
+    if (no === result.answer) return 'choice is-answer'
+    if (no === picked) return 'choice is-wrong'
+    return 'choice'
+  }
+
+  // 응답 전 출처: 매체·날짜만 (제목·링크 숨김)
+  const source = answered
+    ? { ...m, source_url: result.source_url ?? m.source_url }
+    : { publisher: m.publisher, published_at: m.published_at }
+
+  return (
+    <article className="panel question-card" aria-label={`문제 ${number}`}>
+      <p className="question-head small">
+        {showNumber && (
+          <strong>
+            문제 {number}/{total}
+          </strong>
+        )}
+        <span className="tag">{QTYPE_LABEL[question.qtype] ?? question.qtype}</span>
+        {question.retry && <span className="tag tag-retry">다시</span>}
+      </p>
+
+      {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식) */}
+      {question.qtype === 'result' && <p className="question-prompt">{question.prompt}</p>}
+      {m.sentence && <Sentence sentence={m.sentence} underline={m.underline} source={source} />}
+
+      <ol className="choices">
+        {question.choices.map((text, i) => {
+          const no = String(i + 1)
+          return (
+            <li key={no}>
+              <button
+                type="button"
+                className={choiceClass(no)}
+                aria-pressed={picked === no}
+                disabled={answered || sending}
+                onClick={() => setPicked(no)}
+              >
+                <span className="choice-no">{no}</span>
+                <span>{text}</span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+
+      {!answered && (
+        <div className="question-actions">
+          <button type="button" className="primary" disabled={!picked || sending} onClick={() => send(picked)}>
+            확인
+          </button>
+          {skippable && (
+            <>
+              <button type="button" disabled={sending} onClick={() => send(null)}>
+                건너뛰기
+              </button>
+              <p className="small muted">모르면 찍지 말고 '건너뛰기'를 눌러 주세요</p>
+            </>
+          )}
+        </div>
+      )}
+      {error && (
+        <p className="notice warn small" role="alert">
+          {error}
+        </p>
+      )}
+
+      {answered && (
+        <div className={`notice ${result.result === 'correct' ? 'ok' : 'warn'} answer-box`} role="status">
+          <strong>
+            {RESULT_TEXT[result.result]} · 정답 {result.answer}번
+          </strong>
+          {/* 해설은 줄바꿈(\n)으로 보기별 설명이 나뉘어 있어 줄 단위로 표시 */}
+          {result.explanation.split('\n').map((line, i) => (
+            <p key={i} className="small">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {answered && (
+        <div className="row-between">
+          <button type="button" className="link small" onClick={() => setReporting(true)}>
+            문제가 이상해요
+          </button>
+          <button type="button" className="primary" onClick={onNext}>
+            {nextLabel}
+          </button>
+        </div>
+      )}
+
+      {reporting && <ReportModal questionId={question.question_id} onClose={() => setReporting(false)} />}
+    </article>
+  )
+}
