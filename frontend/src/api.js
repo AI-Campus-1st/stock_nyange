@@ -127,4 +127,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
+  // 챗봇 (CMP-01, F-13~F-19, F-25)
+  chatAsk: (question) => request('/api/chat', { method: 'POST', body: JSON.stringify({ question }) }),
+  chatHistory: () => request('/api/chat/history'),
 }
