@@ -238,8 +238,50 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   overflow: hidden;
 }
 .shell-tabs .chat-panel { bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); }
-.chat-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border-bottom: 1px solid var(--hairline); }
-.chat-body { flex: 1; padding: var(--space-md); overflow-y: auto; }
+.chat-panel[hidden] { display: none; }
+.chat-head { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border-bottom: 1px solid var(--hairline); }
+.chat-head strong { flex: 1; }
+.chat-guide { margin: 0; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid var(--hairline); }
+.chat-body { flex: 1; display: grid; align-content: start; gap: var(--space-md); padding: var(--space-md); overflow-y: auto; }
+.chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.chat-suggestions button { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
+.chat-turn { display: grid; gap: var(--space-xs); }
+.chat-bubble { margin: 0; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md); word-break: keep-all; overflow-wrap: anywhere; }
+.chat-bubble p { margin: 0; }
+.chat-bubble p + p { margin-top: 4px; }
+.chat-bubble-question { justify-self: end; max-width: 85%; background: var(--primary); color: var(--on-primary); }
+.chat-bubble-answer { justify-self: start; max-width: 100%; background: var(--surface-soft); }
+/* 단어 사전 보조정보(term_notes): 본문 아래, 출처 카드 위 회색 작은 글씨, 한 단어 한 줄 */
+.chat-term-notes { margin-top: var(--space-xs); }
+.chat-term-notes p { margin: 0; }
+.chat-sources { display: grid; gap: 4px; margin: var(--space-xs) 0 0; padding: 0; list-style: none; }
+.chat-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 6px var(--space-sm); border-radius: var(--radius-md); background: var(--canvas); font-size: 0.875rem; }
+.chat-source-title { flex: 1 1 8em; }
+.chat-failed { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.chat-input { display: grid; gap: 4px; padding: var(--space-xs) var(--space-sm) var(--space-sm); border-top: 1px solid var(--hairline); }
+.chat-input p { margin: 0; }
+.chat-input-row { display: flex; gap: var(--space-xs); }
+.chat-input-row input { flex: 1; min-width: 0; }
+/* 비로그인 잠금 안내: 버튼 바로 위 작은 말풍선 */
+.chat-lock {
+  position: fixed;
+  z-index: 30;
+  right: max(16px, calc((100vw - var(--shell-max)) / 2 + 16px));
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elev-3);
+}
+.chat-lock p { margin: 0; }
+.shell-tabs .chat-lock { bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); }
+/* 좁은 화면: 챗봇 창을 전체 화면 시트로 */
+@media (max-width: 760px) {
+  .chat-panel, .shell-tabs .chat-panel { z-index: 40; inset: 0; width: 100%; height: 100dvh; border: none; border-radius: 0; }
+}
 
 /* 페이지 공통 */
 .page { display: grid; gap: var(--space-md); }
