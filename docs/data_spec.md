@@ -27,7 +27,7 @@
 
 | 데이터 | 출처 (주소) | 접속 조건 | 주요 항목 | 용도 | 기간 | 갱신 | 상태 | 상세 |
 |---|---|---|---|---|---|---|---|---|
-| 금융위원회 보도자료 | 금융위원회 홈페이지 `www.fsc.go.kr/no010101` | 없음 | 게시물 번호, 제목, 등록일, 담당부서, 본문(HTML), 첨부(HWPX·PDF) | RAG | 최근 5년 (2,868건) | 일 | 확인 완료 (2026-11-26). 수집 코드 구현 (`press_collect.py`, `run_all.py` daily `collect_press_crawl`). 5년치 수집 진행 상황은 담당자 확인 필요 (로컬 DB 2026-11-26 ~ 12-03 29건) | 4-1 |
+| 금융위원회 보도자료 | 금융위원회 홈페이지 `www.fsc.go.kr/no010101` | 없음 | 게시물 번호, 제목, 등록일, 담당부서, 본문(HTML), 첨부(HWPX·PDF) | RAG | 최근 5년 | 일 | 수집·적재 완료 (2021-12-09 ~ 2026-12-07, 2,886건, 실패 0건), 일 갱신 (`press_collect.py`, `run_all.py` daily `collect_press_crawl`). 첨부 10,398개 6.05GB는 `data/raw/press/fsc/`에 보관. 첨부 텍스트 상태: 추출 4,215, 같은 문서의 다른 형식(duplicate) 6,101, 문서 아님(skip) 76, 50MB 초과(too_large) 6, 텍스트 없음(empty) 5, 읽기 실패 후 다른 형식으로 대체(replaced) 1 | 4-1 |
 | 정부·정책 보도자료 (재정경제부, 공정거래위원회) | 정책브리핑 `www.korea.kr/briefing/pressReleaseList.do` | 없음 | newsId, 제목, 등록일, 부처명, 본문(첨부 PDF에서 추출, 첨부가 없으면 상세 페이지 본문) | RAG (선택) | 최근 5년 | 일 | 확인 완료(팀원). 수집 코드 구현 (`press_collect.py`, `run_all.py` daily `collect_press_crawl`). 5년치 수집 진행 상황은 담당자 확인 필요 | 4-2 |
 | 금융감독원 소비자경보 (주식·투자상품 관련만) | 금융감독원 홈페이지 `www.fss.or.kr/fss/bbs/B0000175/list.do` | 없음 | nttId, 제목, 등록일, 담당부서, 본문(HTML), 첨부(PDF) | RAG | 최근 5년 | 일 | 확인 완료(팀원). 수집 코드 구현 (`press_collect.py`, `run_all.py` daily `collect_press_crawl`). 5년치 수집 진행 상황은 담당자 확인 필요 | 4-3 |
 | 한국거래소 보도자료 | 한국거래소 `open.krx.co.kr` | 일회용 코드 발급 후 조회 | noti_no, 제목, 작성일, 본문(첨부 HWP·PDF) | RAG | 최근 5년 | 일 | 확인 완료(팀원), 원문 재게시 금지. 수집 코드 구현 (`press_collect.py`, 국내 IP 필요라 `run_all.py` local `collect_press_krx`). 5년치 수집 진행 상황은 담당자 확인 필요 | 4-5 |
