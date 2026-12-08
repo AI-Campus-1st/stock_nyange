@@ -860,6 +860,19 @@ Nov 30, 2026 · @안현우
 }
 ```
 
+용어 사전 응답 예시 (`GET /api/glossary`, 제안)
+- 용어 풀이 툴팁(CMP-02)용. 화면 진입 시 1회 불러와 화면들이 함께 사용
+- 같은 용어가 분류마다 따로 있을 수 있음 (용어 + 분류가 한 행, `glossary` 기본키)
+
+```json
+{
+  "items": [
+    {"term": "시가총액", "category": "주식·시장", "subcategory": "지수·시장", "english": "Market Capitalization",
+     "explanation": "주가 × 발행 주식 수. 시장에서 매겨진 회사 전체의 가격"}
+  ]
+}
+```
+
 단어장 요약 응답 예시 (`GET /api/me/words/summary`): 배운 단어(`user_words` 행 수)와 상태별 단어 수
 
 ```json
