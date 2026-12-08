@@ -1,8 +1,11 @@
 // 하단 탭 페이지 (SCR-01 학습, SCR-03 단어장, SCR-04 도전, SCR-08 프로필)
+// - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
 // - 학습 API(F-34 등, B 담당) 연동 전에는 learn/sampleData.js 예시 데이터 사용.
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, Locked } from '../components/StatusView.jsx'
@@ -266,6 +269,8 @@ function ProfileBody() {
   const { data } = useLearnPreview()
   const p = data.profile
   const graduated = data.graduated
+  // POP-10을 열 관심 종목. null이면 닫힘
+  const [openStock, setOpenStock] = useState(null)
 
   // 섹션 id → 화면 요소. 순서만 바꿔 같은 요소를 다시 사용
   const sections = {
@@ -373,13 +378,40 @@ function ProfileBody() {
         <Locked title="모의 계좌" condition="수료 후 열려요" />
       </article>
     ),
+    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [대장주 비교]는 SCR-07(구현 전)
+    // - 행 전체 버튼과 [대장주 비교] 버튼을 나란히 둠 (버튼 안에 버튼을 넣을 수 없음)
     watchlist: graduated ? (
       <article className="panel">
         <div className="row-between">
           <strong>관심 종목</strong>
-          <span className="small">{p.watchlist.count} / 30종목</span>
+          <span className="small">
+            {p.watchlist.stocks.length} / 30종목{' '}
+            <button type="button" className="link" disabled title="관심 종목 관리 화면 구현 후 사용할 수 있어요">
+              관리
+            </button>
+          </span>
         </div>
-        <p className="small">이번 주 맞춤 문제 {p.watchlist.weeklyQuestions}개</p>
+        <p className="small">
+          이번 주 맞춤 문제 {p.watchlist.weeklyQuestions}개{' '}
+          <Link to="/challenge" className="small">
+            풀기
+          </Link>
+        </p>
+        <ul className="watch-list">
+          {p.watchlist.stocks.map((s) => (
+            <li key={s.code} className="watch-item">
+              <button type="button" className="watch-row" onClick={() => setOpenStock(s)}>
+                <strong>{s.name}</strong>
+                <span className="small muted">
+                  {s.code} · {s.sector}
+                </span>
+              </button>
+              <button type="button" className="small-button" disabled title="업종 대장주 비교 화면 구현 후 사용할 수 있어요">
+                대장주 비교
+              </button>
+            </li>
+          ))}
+        </ul>
       </article>
     ) : (
       <article className="panel panel-soft">
@@ -390,14 +422,19 @@ function ProfileBody() {
 
   const order = graduated ? ORDER_AFTER : ORDER_BEFORE
 
-  return order.map((id) => {
-    const dim = graduated && !ALWAYS_HIGHLIGHT.includes(id)
-    return (
-      <div key={id} className={dim ? 'section is-dim' : 'section'}>
-        {sections[id]}
-      </div>
-    )
-  })
+  return (
+    <>
+      {order.map((id) => {
+        const dim = graduated && !ALWAYS_HIGHLIGHT.includes(id)
+        return (
+          <div key={id} className={dim ? 'section is-dim' : 'section'}>
+            {sections[id]}
+          </div>
+        )
+      })}
+      {openStock && <AnalystStockModal stock={openStock} onClose={() => setOpenStock(null)} />}
+    </>
+  )
 }
 
 export function ProfilePage() {
