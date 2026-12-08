@@ -804,6 +804,31 @@ Nov 30, 2026 · @안현우
 
 문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
 
+종목 검색 응답 예시 (`GET /api/stocks/search?q=삼성`)
+
+- 종목명 부분 일치 또는 6자리 코드 앞자리 일치, 최대 10개. 등록 여부("등록됨")는 화면이 관심 종목 목록과 비교해 표시
+
+```json
+{"items": [{"code": "005930", "name": "삼성전자", "market": "KOSPI"}, {"code": "009150", "name": "삼성전기", "market": "KOSPI"}]}
+```
+
+관심 종목 목록 응답 예시 (`GET /api/me/watchlist`)
+
+- `sector`는 `stock_sectors` 최신 기준일의 거래소 업종명. `data_status`: `ok` / `insufficient`(신규 상장 등 데이터 부족, 맞춤 문제·대장주 비교 제외)
+
+```json
+{
+  "items": [
+    {"code": "005930", "name": "삼성전자", "market": "KOSPI", "sector": "전기·전자", "added_on": "2026-12-08", "data_status": "ok"}
+  ],
+  "limit": 30
+}
+```
+
+관심 종목 추가 (`POST /api/me/watchlist`, 요청 본문 `{"stock_code": "035420"}`): 성공 `201`과 목록 항목 1개. 30종목 초과 `409 WATCHLIST_FULL`, 없는 종목 `404 STOCK_NOT_FOUND`, 이미 등록한 종목 `409 ALREADY_IN_WATCHLIST` (제안)
+
+관심 종목 삭제 (`DELETE /api/me/watchlist/{code}`): 성공 `204`
+
 단어장 요약 응답 예시 (`GET /api/me/words/summary`): 배운 단어(`user_words` 행 수)와 상태별 단어 수
 
 ```json

@@ -11,6 +11,7 @@ import AccountPage from './pages/AccountPage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/TabPages.jsx'
 import StoreScreen from './store/StoreScreen.jsx'
+import WatchlistPage from './watchlist/WatchlistPage.jsx'
 import WordsPage from './words/WordsPage.jsx'
 import { LearnPreviewProvider } from './learn/learnPreview.jsx'
 import { ToastProvider } from './toast.jsx'
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="community" element={<CommunityPage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="store" element={<StoreScreen />} />
+            <Route path="watchlist" element={<WatchlistPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
           <Route element={<AppLayout variant="flow" />}>

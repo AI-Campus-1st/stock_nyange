@@ -127,6 +127,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
+  // 관심 종목 (SCR-06, F-02)
+  searchStocks: (q) => request(`/api/stocks/search?${new URLSearchParams({ q })}`),
+  watchlist: () => request('/api/me/watchlist'),
+  addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
+  removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
   // 단어장 (SCR-03, F-43). params: { status, chapter, q, sort }, 빈 값은 보내지 않음
   wordsSummary: () => request('/api/me/words/summary'),
   words: (params) => {

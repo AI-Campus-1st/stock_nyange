@@ -11,6 +11,7 @@ import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
+import { useDevWatchlist } from '../watchlist/devWatchlist.js'
 import RequireLogin from './RequireLogin.jsx'
 
 /* ---------- SCR-01 학습 탭 ---------- */
@@ -262,6 +263,7 @@ function ProfileBody() {
   const { data } = useLearnPreview()
   const p = data.profile
   const graduated = data.graduated
+  const watchStocks = useDevWatchlist()
   // POP-10을 열 관심 종목. null이면 닫힘
   const [openStock, setOpenStock] = useState(null)
 
@@ -371,17 +373,18 @@ function ProfileBody() {
         <Locked title="모의 계좌" condition="수료 후 열려요" />
       </article>
     ),
-    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [대장주 비교]는 SCR-07(구현 전)
+    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [관리]는 SCR-06, [대장주 비교]는 SCR-07(구현 전)
+    // - 목록은 관심 종목 API 연동 전까지 개발 모드 저장소(watchlist/devWatchlist.js). SCR-06에서 등록·삭제하면 같이 바뀜
     // - 행 전체 버튼과 [대장주 비교] 버튼을 나란히 둠 (버튼 안에 버튼을 넣을 수 없음)
     watchlist: graduated ? (
       <article className="panel">
         <div className="row-between">
           <strong>관심 종목</strong>
           <span className="small">
-            {p.watchlist.stocks.length} / 30종목{' '}
-            <button type="button" className="link" disabled title="관심 종목 관리 화면 구현 후 사용할 수 있어요">
+            {watchStocks.length} / 30종목{' '}
+            <Link to="/watchlist" className="small">
               관리
-            </button>
+            </Link>
           </span>
         </div>
         <p className="small">
@@ -391,7 +394,7 @@ function ProfileBody() {
           </Link>
         </p>
         <ul className="watch-list">
-          {p.watchlist.stocks.map((s) => (
+          {watchStocks.map((s) => (
             <li key={s.code} className="watch-item">
               <button type="button" className="watch-row" onClick={() => setOpenStock(s)}>
                 <strong>{s.name}</strong>

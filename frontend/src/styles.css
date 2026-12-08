@@ -614,3 +614,23 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 }
 .words-filters select { font: inherit; min-height: 44px; padding: 10px 12px; color: var(--ink); background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .words-filters select:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* SCR-06 관심 종목 관리 */
+.stock-search { display: grid; gap: 4px; }
+.stock-search p { margin: 0; }
+.stock-results { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hairline); border-radius: var(--radius-md); overflow: hidden; }
+.stock-results li + li { border-top: 1px solid var(--hairline-soft); }
+.stock-result { display: flex; align-items: baseline; gap: var(--space-xs); width: 100%; min-height: 44px; padding: 8px var(--space-md); border: none; border-radius: 0; background: var(--canvas); text-align: left; font-weight: 400; color: inherit; }
+.stock-result:hover:not(:disabled) { background: var(--surface-soft); }
+.stock-result:disabled { opacity: 1; cursor: default; }
+.stock-result:disabled strong, .stock-result:disabled span.small { opacity: 0.6; }
+.stock-result .tag { margin-left: auto; }
+.watch-manage-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
+.watch-manage-row p { margin: 0; }
+.watch-manage-row > div:first-child { min-width: 0; display: grid; gap: 2px; }
+.watch-manage-actions { display: flex; flex: none; gap: 6px; }
+.watch-manage-list > li + li { border-top: 1px solid var(--hairline-soft); }
+@media (max-width: 420px) {
+  .watch-manage-row { flex-direction: column; align-items: stretch; }
+  .watch-manage-actions { justify-content: flex-end; }
+}

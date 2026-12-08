@@ -9,22 +9,13 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
+import useDebounced from '../hooks/useDebounced.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import WordDetailModal from './WordDetailModal.jsx'
 import { devList, devSummary } from './devWords.js'
 import { CHAPTERS, STATUS_FILTERS, STATUS_LABEL } from './status.js'
 
 const SEARCH_DELAY_MS = 300
-
-// 입력이 멈추고 delay가 지난 뒤의 값만 돌려줌 (글자마다 서버에 요청하지 않도록)
-function useDebounced(value, delay) {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(value), delay)
-    return () => clearTimeout(id)
-  }, [value, delay])
-  return debounced
-}
 
 function Summary({ summary }) {
   const items = [
