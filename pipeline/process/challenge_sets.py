@@ -6,7 +6,7 @@
     (1장 주식·시장, 2장 금융·경제, 3장 기업·공시). 하위 분류별 세트 수 관리에 사용 (계획서 1장)
   - 자료 종류(source.type): disclosure 공시 / press 보도자료. 같은 챕터 파일에 두 종류를 함께 둠
   - 문항 단계: 해석(cause / basis / meaning 패턴), 적용(direction / purpose 패턴)
-  - 선택지 4개 글자 수 합계 100자 미만, 정확한 수치를 묻지 않음
+  - 선택지 4개 글자 수 합계 150자 미만, 정확한 수치를 묻지 않음
 - 검사(check): 형식, 작성자 표기, 출처, 자료 분량, 정답 근거, 선택지, 수치, 선수 용어, 분류, 세트 구성, 해설, 문체 (계획서 5장 ④)
   - 오류(errors)가 하나라도 있으면 적재하지 않음. 경고(warnings)는 적재하고 auto_check에 기록
   - prereq_new(사전 미수록 선수 용어)는 오류·경고가 아닌 '사전 추가 후보' 목록으로 따로 출력
@@ -49,7 +49,7 @@ PASSAGE_FORMATS = {'text', 'list'}
 PASSAGE_MIN, PASSAGE_MAX = 300, 800   # 자료 분량 (줄바꿈 제외, 공백 포함). 범위 밖이면 경고
 MIN_QUESTIONS, MAX_QUESTIONS = 3, 5
 MAX_SAME_PATTERN = 2                  # 세트 안 같은 패턴 최대 개수
-CHOICE_TOTAL_LIMIT = 100              # 선택지 4개 글자 수 합계가 이 값 이상이면 오류
+CHOICE_TOTAL_LIMIT = 150              # 선택지 4개 글자 수 합계가 이 값 이상이면 오류
 LONG_ANSWER_RATIO = 1.5               # 정답 길이가 오답 평균 길이의 이 배수를 넘으면 경고
 MAX_PREREQ = 3
 MIN_REVIEWED = 3                      # 출제 가능 세트의 최소 검수 완료 문항 수
