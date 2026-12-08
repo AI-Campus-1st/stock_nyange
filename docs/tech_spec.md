@@ -804,6 +804,45 @@ Nov 30, 2026 · @안현우
 
 문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
 
+단어장 요약 응답 예시 (`GET /api/me/words/summary`): 배운 단어(`user_words` 행 수)와 상태별 단어 수
+
+```json
+{"learned": 15, "correct": 9, "retry": 3, "untested": 3}
+```
+
+단어장 목록 응답 예시 (`GET /api/me/words?status=retry&chapter=1&q=코스&sort=recent`)
+
+- `status`: `untested`(테스트 전) / `retry`(다시 나올 예정) / `correct`(맞힘), 빼면 전체. `chapter`, `q`(단어 부분 일치)도 빼면 조건 없음
+- `sort`: `recent`(배운 날 내림차순, 기본) / `name`(가나다순)
+- `explanation`은 `glossary`의 쉬운 풀이. `wrong_count`는 틀린 횟수와 건너뛴 횟수의 합
+
+```json
+{
+  "items": [
+    {"term": "지수", "category": "주식·시장", "explanation": "여러 종목의 가격 변화를 ...", "status": "retry",
+     "learned_on": "2026-12-04", "chapter_no": 1, "chapter_title": "주식", "lesson_seq": 1,
+     "correct_count": 0, "wrong_count": 1}
+  ],
+  "total": 1
+}
+```
+
+단어 상세 응답 예시 (`GET /api/me/words/{term}?category=주식·시장`)
+
+- 같은 단어가 여러 분류에 있을 수 있어 `category`로 구분 (`glossary` 기본 키가 (용어, 분류))
+- 목록 항목에 단어 카드(`english`, `example`, `related`)와 테스트 기록(`history`)을 더한 형식. `history[].result`: `correct` / `wrong` / `skipped`
+
+```json
+{
+  "term": "지수", "category": "주식·시장", "english": "Index", "explanation": "...", "status": "retry",
+  "learned_on": "2026-12-04", "chapter_no": 1, "lesson_seq": 1, "correct_count": 0, "wrong_count": 1,
+  "example": {"sentence": "...", "underline": {"start": 18, "end": 20, "text": "지수"}, "source_type": "news",
+              "source_title": "...", "publisher": "서울신문", "published_at": "2026-11-27", "source_url": "..."},
+  "related": ["순매수", "거래량", "종가"],
+  "history": [{"solved_on": "2026-12-04", "result": "wrong"}]
+}
+```
+
 도전 자료 세트 응답 예시 (`GET /api/challenge/sets/{id}`)
 
 - `learn_challenge_sets` 1행과 세트 문항(`seq` 순서, 정답·해설·근거 제외)

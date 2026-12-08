@@ -588,3 +588,29 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .set-summary { display: grid; gap: var(--space-xs); }
 .set-passage-head .small-button { flex: none; white-space: nowrap; }
 .modal .word-term { word-break: keep-all; }
+
+/* SCR-03 단어장 */
+.words-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-xs); margin: 0; text-align: center; }
+.words-summary div { display: grid; grid-template-rows: 1fr auto; align-items: end; gap: 2px; }
+.words-summary dt { word-break: keep-all; }
+.words-summary dd { margin: 0; font-size: 1.375rem; font-weight: 700; }
+.words-status { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0; }
+.words-filters { display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-xs); }
+.words-filters input { min-width: 0; }
+.word-row { width: 100%; min-height: 0; border: none; border-radius: 0; background: none; text-align: left; font-weight: 400; color: inherit; }
+.word-row:hover { background: var(--surface-soft); }
+.word-row > div { min-width: 0; display: grid; gap: 2px; }
+/* 쉬운 풀이는 한 줄만, 넘치면 말줄임 */
+.word-row-explanation { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.status-correct, .result-correct { background: var(--block-mint); }
+.status-retry, .result-wrong, .result-skipped { background: var(--block-cream); }
+.word-history { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.word-history li { display: flex; align-items: center; gap: var(--space-sm); }
+.word-detail .word-card { margin: var(--space-xs) 0 var(--space-sm); }
+.word-detail .word-term { word-break: keep-all; }
+@media (max-width: 420px) {
+  .words-filters { grid-template-columns: 1fr 1fr; }
+  .words-filters input { grid-column: 1 / -1; }
+}
+.words-filters select { font: inherit; min-height: 44px; padding: 10px 12px; color: var(--ink); background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-md); }
+.words-filters select:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
