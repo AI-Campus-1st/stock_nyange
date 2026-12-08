@@ -80,6 +80,12 @@ export const api = {
   analystSectors: () => request('/api/analyst/sectors'),
   analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),
 
+  // 수료 보상과 모의 계좌 (F-39, 수료 사용자만)
+  rewardOptions: () => request('/api/rewards/options'),
+  claimReward: (stockCode) =>
+    request('/api/rewards/claim', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
+  mockAccount: () => request('/api/me/mock-account'),
+
   // 계정 (tech_spec 8-3)
   signup: (nickname, password) =>
     request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),

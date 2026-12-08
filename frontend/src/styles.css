@@ -480,3 +480,19 @@ button.danger:hover { background: #ebb8a2; }
 .bar-track { display: flex; align-items: flex-end; width: 28px; height: 96px; }
 .bar-fill { width: 100%; min-height: 2px; background: var(--block-lilac); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
 .bar-label { font-size: 0.75rem; white-space: nowrap; }
+
+/* SCR-05 수료 */
+.graduation-card { justify-items: center; text-align: center; }
+.graduation-card .page-title { margin: 0; }
+.graduation-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-xs); width: 100%; margin: var(--space-xs) 0 0; }
+.graduation-stats div { display: grid; gap: 2px; padding: var(--space-xs) 4px; background: var(--canvas); border-radius: var(--radius-md); }
+.graduation-stats dt { font-size: 0.8125rem; }
+.graduation-stats dd { margin: 0; font-weight: 700; font-size: 0.9375rem; white-space: nowrap; }
+.reward-summary dt { width: 112px; }
+
+/* POP-04 수료 보상 종목 선택 */
+.pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xxs); max-height: 50vh; overflow-y: auto; }
+.pick-row { display: flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border: 1px solid var(--hairline); border-radius: var(--radius-md); cursor: pointer; }
+.pick-row.is-picked { border-color: var(--primary); background: var(--surface-soft); }
+.pick-row input[type='radio'] { min-height: 0; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); }
+.pick-text { display: grid; gap: 2px; }
