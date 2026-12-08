@@ -5,6 +5,7 @@
 - 검색 결과는 챗봇 답변으로 다시 저장하지 않음 (6-3 8번)
 '''
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
@@ -17,6 +18,7 @@ from app.chat.guard import is_stock_code
 SEARCH_LIMIT = 20         # 벡터 검색 후보 수
 TOP_K = 6                 # 답변 생성에 넘기는 근거 수
 COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료 가중치
+MAX_GLOSSARY_TERMS = 2    # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
 SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료'}
 
@@ -41,6 +43,33 @@ class Retriever(Protocol):
     def completed_chapters(self, user_id: int) -> set[int]: ...
 
     def search(self, query_vector: list[float], corp_code: str | None, limit: int) -> list[Chunk]: ...
+
+    def find_term(self, candidates: list[str]) -> list[dict]: ...
+
+    def glossary_chunks(self, text: str) -> list[Chunk]: ...
+
+
+def pick_glossary(chunks: list[Chunk], max_terms: int = MAX_GLOSSARY_TERMS) -> list[Chunk]:
+    '''질문에 든 사전 단어의 문서 중 긴 단어 우선 max_terms개. 더 긴 단어에 포함된 단어는 제외 (상장예비심사가 있으면 상장 제외)'''
+    by_term: dict[str, list[Chunk]] = {}
+    for c in chunks:
+        by_term.setdefault(c.source_key.split(':')[1], []).append(c)
+    kept: list[str] = []
+    for term in sorted(by_term, key=len, reverse=True):
+        if len(kept) < max_terms and not any(term in k for k in kept):
+            kept.append(term)
+    return [c for term in kept for c in by_term[term]]
+
+
+def english_in(english: str, text_: str) -> bool:
+    '''영어 이름이 글에 따로 쓰였는지 (대소문자 구분). 앞뒤가 영문이면 다른 단어의 일부로 봄 (IRP 속 IR 제외)'''
+    return re.search(rf'(?<![A-Za-z]){re.escape(english)}(?![A-Za-z])', text_) is not None
+
+
+def merge_glossary(glossary: list[Chunk], chunks: list[Chunk], top_k: int = TOP_K) -> list[Chunk]:
+    '''사전 문서를 맨 앞에 두고 검색 결과와 합쳐 top_k개 (같은 문서는 한 번)'''
+    keys = {c.source_key for c in glossary}
+    return (glossary + [c for c in chunks if c.source_key not in keys])[:top_k]
 
 
 def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K) -> list[Chunk]:
@@ -118,6 +147,33 @@ class PgVectorRetriever:
                 ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
         ), {'q': vector, 'corp': corp_code, 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def find_term(self, candidates: list[str]) -> list[dict]:
+        '''후보 중 사전 단어 또는 영어 이름(대소문자 무시)과 공백 무시하고 같은 단어의 분류별 행.
+        단어 일치를 영어 이름 일치보다, 긴 단어를 짧은 단어보다 우선'''
+        rows = self.db.execute(text(
+            '''SELECT term, category, subcategory, english, explanation, updated_at FROM glossary
+               WHERE replace(term, ' ', '') = ANY(:c) OR lower(replace(english, ' ', '')) = ANY(:lc)
+               ORDER BY replace(term, ' ', '') = ANY(:c) DESC, char_length(term) DESC, category'''
+        ), {'c': candidates, 'lc': [c.lower() for c in candidates]}).mappings().all()
+        return [dict(r) for r in rows if r['term'] == rows[0]['term']]
+
+    def glossary_chunks(self, text_: str) -> list[Chunk]:
+        '''글에 들어 있는 사전 단어 또는 영어 이름(2글자 이상, 대소문자 구분)의 사전 문서. 정확히 일치한 단어라 유사도 1로 둠'''
+        rows = self.db.execute(text(
+            '''SELECT d.doc_id, d.source_type, d.source_key, d.content, d.title, d.url, d.published_at, d.publisher,
+                      d.chapter_no, 1.0 AS score, strpos(:t, g.term) > 0 AS by_term, g.english
+               FROM glossary g JOIN public_docs d ON d.source_key = 'glossary:' || g.term || ':' || g.category
+               WHERE (char_length(g.term) >= 2 AND strpos(:t, g.term) > 0)
+                  OR (char_length(g.english) >= 2 AND strpos(:t, g.english) > 0)'''
+        ), {'t': text_}).mappings()
+        chunks = []
+        for r in rows:
+            r = dict(r)
+            by_term, english = r.pop('by_term'), r.pop('english')
+            if by_term or english_in(english, text_):
+                chunks.append(Chunk(**{**r, 'score': float(r['score'])}))
+        return pick_glossary(chunks)
 
 
 def get_retriever_factory():
