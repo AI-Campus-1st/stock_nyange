@@ -41,6 +41,33 @@ python pipeline/run_all.py --schedule daily
   - 그 DB가 현재 `docs/schema.sql`과 구조가 다르면 볼륨을 지우고(`docker compose down -v`, 데이터 삭제) `alembic upgrade head`로 새로 만드는 쪽이 안전
 - 스키마를 바꿀 때: `alembic revision -m "변경 내용"`으로 새 파일을 만들고 `upgrade()`·`downgrade()`를 직접 작성, `docs/schema.sql`도 같은 내용으로 수정
 
+### 팀원별 DB 병합 (`pipeline/collect/merge_dbs.py`)
+
+- 팀원 PC마다 따로 쌓인 DB 여러 개를 최신 스키마의 새 DB 하나로 합침. 원본 DB끼리 Alembic 기록·스키마가 달라도 됨
+- 병합 대상: 수집 원본(`raw_*`), 가공 결과(`mart_*`, `corp_master`, `stock_sectors`, `public_docs`), 학습 콘텐츠(`glossary`, `learn_*`), `reward_stock_options`, `store_items`
+- 병합 제외: 사용자·운영 테이블(`users`, `user_*`, `coin_*`, `community_*`, `sessions`, `admin_*` 등). 새 DB에서 비어 있음
+- 같은 키의 행이 여러 DB에 있을 때 남기는 행: 검수 완료 → 검수 시각 최신 → 생성·수집 시각 최신 → 인자 순서가 앞인 DB
+  - 테이블별 기준은 스크립트의 `RANKS` 참고 (예: 용례는 `used` > `rejected` > `candidate`)
+- 자동 번호 키(`question_id`, `lesson_id` 등): 첫 번째 원본의 번호 유지, 이후 원본에만 있는 행은 새 번호. 참조 칼럼도 함께 바꿈
+- 레슨 단어: 레슨별로 이긴 DB의 단어 목록만 사용. 다른 레슨과 겹치는 단어는 건너뛰고 실행 끝에 목록 출력
+- 연결부터 적재까지 한 트랜잭션. 실패하면 대상 DB에 아무것도 남지 않음
+- 순서 (DB 서버 PC, 저장소 루트, PowerShell 기준)
+  1. 팀원마다 덤프 생성 후 서버 PC의 `data/dump/`로 전달
+     - `docker compose exec db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges -f /tmp/finance.dump'`
+     - `docker compose cp db:/tmp/finance.dump data/dump/finance_이름.dump`
+  2. 덤프마다 원본 DB를 만들어 복원 (`src_1`, `src_2`, `src_3`. 동률일 때 우선할 DB를 `src_1`로)
+     - `docker compose exec db sh -c 'createdb -U "$POSTGRES_USER" src_1'`
+     - `docker compose cp data/dump/finance_이름.dump db:/tmp/src_1.dump`
+     - `docker compose exec db sh -c 'pg_restore -U "$POSTGRES_USER" -d src_1 --no-owner /tmp/src_1.dump'`
+  3. 빈 대상 DB를 만들고 최신 스키마 적용 (예: `finance_merged`)
+     - `docker compose exec db sh -c 'createdb -U "$POSTGRES_USER" finance_merged'`
+     - `$env:POSTGRES_DB='finance_merged'; .venv/Scripts/alembic upgrade head; Remove-Item Env:POSTGRES_DB`
+  4. 사전 확인: `.venv/Scripts/python pipeline/collect/merge_dbs.py --check --target finance_merged src_1 src_2 src_3`
+     - 적재 없이 테이블별 원본 행 수, 원본에 없는 칼럼(대상 기본값으로 채움) 출력
+  5. 병합: `.venv/Scripts/python pipeline/collect/merge_dbs.py --target finance_merged src_1 src_2 src_3`
+     - 테이블별 원본 행 수·병합 행 수·덮어쓴 행 수 표 출력. 원본 1개(약 540만 행)당 3분 정도 (로컬 시험 기준)
+  6. 결과 확인 후 `.env`의 `POSTGRES_DB`를 `finance_merged`로 바꾸고, 원본 DB는 `dropdb`로 삭제
+
 ### 관리자 웹 (운영 관리자 전용)
 
 - Streamlit 앱(`admin/`). 일반 회원은 접근할 수 없고 관리자 계정으로만 로그인
