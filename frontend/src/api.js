@@ -132,6 +132,7 @@ export const api = {
   watchlist: () => request('/api/me/watchlist'),
   addWatchlist: (stockCode) => request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
   removeWatchlist: (stockCode) => request(`/api/me/watchlist/${stockCode}`, { method: 'DELETE' }),
+  glossary: () => request('/api/glossary'),
   stockPeers: (stockCode) => request(`/api/stocks/${encodeURIComponent(stockCode)}/peers`),
   // 단어장 (SCR-03, F-43). params: { status, chapter, q, sort }, 빈 값은 보내지 않음
   wordsSummary: () => request('/api/me/words/summary'),

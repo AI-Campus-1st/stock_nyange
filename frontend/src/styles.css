@@ -663,4 +663,3 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .peers-table thead th { font-size: 0.8125rem; font-weight: 600; border-bottom-color: var(--hairline); }
 .peers-table tr.is-stock th, .peers-table tr.is-stock td { font-weight: 700; }
 .peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
-.peers-table .term-tip-body { left: auto; right: 0; }
