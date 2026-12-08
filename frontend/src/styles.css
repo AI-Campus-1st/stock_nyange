@@ -390,7 +390,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 /* 모달: 60% 어둡게 + 강한 그림자 */
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; background: var(--scrim); display: grid; place-items: center; padding: var(--space-md); }
 .modal { position: relative; width: min(420px, 100%); background: var(--canvas); border-radius: var(--radius-lg); padding: var(--space-lg); box-shadow: var(--elev-3); }
-.modal h2 { margin: 0 0 var(--space-xs); font-size: 1.375rem; }
+.modal h2 { margin: 0 0 var(--space-xs); padding-right: 72px; font-size: 1.375rem; } /* 오른쪽 위 [닫기] 버튼과 겹치지 않게 */
 .modal .close { position: absolute; top: var(--space-sm); right: var(--space-sm); min-height: 36px; padding: 6px 14px; }
 .packages { list-style: none; padding: 0; display: grid; gap: var(--space-xs); }
 .packages button { width: 100%; justify-content: space-between; min-height: 56px; padding: var(--space-sm) var(--space-lg); }
@@ -464,3 +464,19 @@ button.danger:hover { background: #ebb8a2; }
 .opinion-list { gap: var(--space-xxs); padding-top: var(--space-xs); border-top: 1px solid var(--hairline-soft); }
 /* 글쓰기(E04): 챗봇 버튼 바로 위 오른쪽 */
 .write-fab { position: fixed; z-index: 15; right: max(var(--space-md), calc(50% - var(--shell-max) / 2 + var(--space-md))); bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom)); box-shadow: var(--elev-2); }
+
+/* SCR-08-E07 관심 종목 행 */
+.watch-list { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; }
+.watch-item { display: flex; align-items: center; gap: var(--space-xs); border-top: 1px solid var(--hairline-soft); }
+.watch-row { flex: 1; display: grid; justify-content: stretch; justify-items: start; gap: 2px; min-height: 56px; padding: var(--space-xs) 0; border: none; border-radius: 0; background: none; text-align: left; font-weight: 400; }
+.watch-row:hover { background: var(--surface-soft); }
+.small-button { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
+
+/* POP-10 애널리스트 의견: 5단계 막대그래프 */
+.analyst-modal .opinion-list { margin: var(--space-sm) 0; }
+.opinion-bars { list-style: none; margin: var(--space-sm) 0; padding: var(--space-sm) var(--space-xs) 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-xs); border-bottom: 1px solid var(--hairline); }
+.bar-item { display: grid; justify-items: center; gap: var(--space-xxs); }
+.bar-value { font-weight: 700; font-size: 0.9375rem; }
+.bar-track { display: flex; align-items: flex-end; width: 28px; height: 96px; }
+.bar-fill { width: 100%; min-height: 2px; background: var(--block-lilac); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.bar-label { font-size: 0.75rem; white-space: nowrap; }

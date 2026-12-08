@@ -53,7 +53,17 @@ export function sampleData(stage) {
         { date: '12-03', lesson: '1장 레슨 2', kind: '추가 학습', score: 3 },
       ].slice(done ? 0 : 1),
       account: { stock: '삼성전자', shares: 0.12, returnPct: 4.2, baseDate: '2026-12-04' },
-      watchlist: { count: 3, weeklyQuestions: 5 },
+      // 관심 종목 (F-02): 종목 행을 누르면 POP-10 애널리스트 의견. 코드는 개발 DB에 의견이 수집된 종목 기준
+      // (삼성전자는 의견이 없는 상태 확인용)
+      watchlist: {
+        weeklyQuestions: 5,
+        stocks: [
+          { code: '047050', name: '포스코인터내셔널', sector: '상사' },
+          { code: '278470', name: '에이피알', sector: '화장품' },
+          { code: '051900', name: 'LG생활건강', sector: '화장품' },
+          { code: '005930', name: '삼성전자', sector: '반도체' },
+        ],
+      },
     },
     challenge: {
       chapters: [
