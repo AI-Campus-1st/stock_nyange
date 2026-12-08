@@ -122,7 +122,7 @@ def test_fact_question_filters_by_company(client, use):
 def test_concept_without_evidence_gets_general_explanation(client, use):
     llm, _ = use(FakeLLM(ROUTE_CONCEPT, general={'answer': '일반적인 설명이에요'}), FakeRetriever([chunk(1, score=0.1)]))
     body = ask(client, '유상증자가 뭐야?').json()
-    assert body['answer_type'] == 'general' and body['answer'].startswith(prompts.GENERAL_NOTICE)
+    assert body['answer_type'] == 'general' and body['answer'].startswith(apply_nyang(prompts.GENERAL_NOTICE))
     assert body['sources'] == [] and llm.kinds() == ['router', 'general']  # 유사도 미달 근거로는 답변 생성 안 함
 
 
