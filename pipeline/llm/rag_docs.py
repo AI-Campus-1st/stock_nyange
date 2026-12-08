@@ -19,6 +19,7 @@ from datetime import date
 CHUNK_CHARS = 900
 OVERLAP_CHARS = 150
 MAX_CHUNKS_PER_DOC = 40   # 아주 긴 공시(정기보고서 등)의 임베딩 비용 상한
+ATTACHMENT_SOURCES = {'krx'}  # 첨부 추출 텍스트를 RAG 문서에 넣는 보도자료 출처
 
 CHAPTER_BY_CATEGORY = {'주식·시장': 1, '금융·경제': 2, '기업·공시': 3}
 LEARNING_PUBLISHER = '스톡냥이 학습 자료'
@@ -122,7 +123,12 @@ def disclosure_doc(row: dict) -> RagDoc | None:
 
 
 def press_doc(row: dict) -> RagDoc | None:
-    body = (row.get('body') or '').strip()
+    '''본문 + 첨부에서 추출한 텍스트. 한국거래소는 본문이 "첨부 참조"라 첨부 텍스트가 실제 내용.
+    정책브리핑 첨부는 금융과 무관한 부처 자료(공정위 제재 등)가 검색 상위를 차지해 제외.
+    같은 내용의 HWP·PDF 중 하나는 text_status가 duplicate라 extracted만 사용'''
+    attachments = (row.get('attachments') or []) if row['source'] in ATTACHMENT_SOURCES else []
+    texts = [row.get('body') or ''] + [a.get('text') or '' for a in attachments if a.get('text_status') == 'extracted']
+    body = '\n'.join(t.strip() for t in texts if t.strip())
     if not body:
         return None
     publisher = row.get('publisher') or row['source']
