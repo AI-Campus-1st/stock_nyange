@@ -1,7 +1,7 @@
 // SCR-06 관심 종목 관리 (screen_spec 10절, F-02, F-40)
 // - 진입: 프로필 탭 관심 종목 [관리], 수료 화면 [관심 종목 등록하기]. 로그인·수료 사용자만
 // - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
-// - E02 종목 목록: 종목명, 코드, 업종, 등록일, [대장주 비교](SCR-07 구현 전이라 비활성), [삭제], "N / 30종목"
+// - E02 종목 목록: 종목명, 코드, 업종, 등록일, [대장주 비교](SCR-07, 데이터 부족 종목은 비활성), [삭제], "N / 30종목"
 // - E03 이번 주 맞춤 문제, E04 개인정보 안내
 // - 관심 종목 API가 없으면(개발 서버) 개발 모드 저장소(devWatchlist.js)로 대체. 프로필 탭과 같은 목록을 씀
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -97,9 +97,15 @@ function WatchRow({ stock, onRemove, busy }) {
         {lacking && <p className="small muted">데이터가 쌓이면 맞춤 문제와 대장주 비교에 들어가요</p>}
       </div>
       <div className="watch-manage-actions">
-        <button type="button" className="small-button" disabled title="업종 대장주 비교 화면 구현 후 사용할 수 있어요">
-          대장주 비교
-        </button>
+        {lacking ? (
+          <button type="button" className="small-button" disabled title="데이터가 쌓이면 비교할 수 있어요">
+            대장주 비교
+          </button>
+        ) : (
+          <Link to={`/stocks/${stock.code}/peers`} className="button small-button">
+            대장주 비교
+          </Link>
+        )}
         <button type="button" className="small-button" disabled={busy} onClick={() => onRemove(stock)}>
           삭제
         </button>

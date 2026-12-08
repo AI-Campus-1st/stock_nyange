@@ -1,12 +1,14 @@
 // 앱 틀(F-45): 주소별 화면 연결 (react-router-dom)
 // - 탭 화면은 AppLayout(하단 탭 포함), 레슨 같은 흐름 화면은 AppLayout variant="flow"(탭 대신 [닫기])
 // - "/"로 들어오면 첫 화면인 학습 탭으로 이동
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import ChallengeSetPage from './challenge/ChallengeSetPage.jsx'
 import CommunityPage from './community/CommunityPage.jsx'
 import GraduationPage from './graduation/GraduationPage.jsx'
+import { Loading } from './components/StatusView.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/TabPages.jsx'
@@ -16,6 +18,9 @@ import WordsPage from './words/WordsPage.jsx'
 import { LearnPreviewProvider } from './learn/learnPreview.jsx'
 import { ToastProvider } from './toast.jsx'
 import { WalletProvider } from './wallet.jsx'
+
+// 업종 대장주 비교: 차트 라이브러리(Recharts)가 커서 이 화면에 들어올 때만 내려받음 (React.lazy 지연 로딩)
+const PeersPage = lazy(() => import('./peers/PeersPage.jsx'))
 
 // Provider 순서: 보유 코인(WalletProvider)이 로그인 상태(useAuth)를 읽으므로 AuthProvider 안쪽에 둠
 export default function App() {
@@ -42,6 +47,11 @@ export default function App() {
             <Route path="lesson/:lessonId" element={<LessonPage />} />
             <Route path="graduation" element={<GraduationPage />} />
             <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
+            <Route path="stocks/:code/peers" element={
+                <Suspense fallback={<Loading />}>
+                  <PeersPage />
+                </Suspense>
+              } />
           </Route>
         </Routes>
       </BrowserRouter>
