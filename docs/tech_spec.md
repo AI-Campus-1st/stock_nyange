@@ -804,6 +804,42 @@ Nov 30, 2026 · @안현우
 
 문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
 
+도전 자료 세트 응답 예시 (`GET /api/challenge/sets/{id}`)
+
+- `learn_challenge_sets` 1행과 세트 문항(`seq` 순서, 정답·해설·근거 제외)
+- `passage_format`: `list`는 줄마다 '항목: 값', `text`는 문단. 화면은 줄바꿈(`\n`) 단위로 표시
+- `prereq`는 문항의 선수 용어(용어, 분류). 화면은 칩으로 표시하고 누르면 단어 카드
+- 잠긴 챕터의 세트는 `403 LESSON_LOCKED`
+
+```json
+{
+  "set_id": 31,
+  "chapter_no": 3,
+  "title": "파인디앤씨 제3자배정 유상증자 결정 공시",
+  "passage": "1. 신주의 종류와 수: 보통주식 (주) 2,000,000\n...",
+  "passage_format": "list",
+  "source": {"type": "disclosure", "title": "주요사항보고서(유상증자결정)", "publisher": "파인디앤씨",
+             "published_at": "2026-12-02", "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261202000067"},
+  "questions": [
+    {"question_id": 7001, "seq": 1, "stage": "적용", "prompt": "...",
+     "choices": ["높아짐", "낮아짐", "변하지 않음", "납입일 이후 원래대로 돌아옴"],
+     "prereq": [{"term": "지분율", "category": "기업·공시"}, {"term": "제3자배정", "category": "기업·공시"}]}
+  ]
+}
+```
+
+도전 답안 제출 응답 예시 (`POST /api/challenge/answers`, 요청 본문 `{"question_id": 7001, "answer": "2"}`)
+
+- `answer`는 고른 보기 번호(1부터). 도전 문항에는 \[건너뛰기\]가 없음
+- 정답·해설·정답 근거(`evidence`)는 이 응답에서 처음 내려줌. `user_challenge_attempts`에 1행 기록
+
+```json
+{"question_id": 7001, "result": "wrong", "answer": "2", "explanation": "...",
+ "evidence": {"passage_quote": "5. 증자방식: 제3자배정증자"}}
+```
+
+- `result`: `correct` / `wrong`
+
 챗봇 응답 예시 (`POST /api/chat`)
 
 ```json

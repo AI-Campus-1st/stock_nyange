@@ -5,18 +5,32 @@
 // - E03 보기와 [확인]. skippable이면 [건너뛰기]와 안내 (단어 테스트만)
 // - E04 정답·해설: 응답 또는 [건너뛰기] 직후. 정답은 서버 채점 응답으로만 알 수 있음
 // - E05 이의 신고: "문제가 이상해요" → ReportModal
-// - 차트·공시 카드 같은 도전 문항 자료는 도전 화면(SCR-04) 작업 때 추가
+// - 도전 자료 세트 문항(qtype 'set'): 자료는 세트 화면 위쪽에 따로 고정되어 있어 이 카드에는 질문문과 보기만
+//   정답 공개 후 정답 근거(자료 속 문장)를 함께 표시
+// - 실데이터 유형의 차트 자료는 해당 유형 작업 때 추가
 import { useState } from 'react'
 import ReportModal from './ReportModal.jsx'
 import Sentence from './Sentence.jsx'
 
-const QTYPE_LABEL = { meaning: '뜻 고르기', blank: '빈칸 채우기', result: '결과 고르기' }
+const QTYPE_LABEL = { meaning: '뜻 고르기', blank: '빈칸 채우기', result: '결과 고르기', set: '자료 세트' }
 const RESULT_TEXT = { correct: '맞혔어요', wrong: '틀렸어요', skipped: '건너뛰었어요' }
 
 // showNumber: 문항 번호 표시 여부. 레슨처럼 위 진행 표시에 "문제 N/5"가 이미 있으면 false
-export default function QuestionCard({ question, number, total, showNumber = true, skippable, onSubmit, onNext, nextLabel }) {
-  const [picked, setPicked] = useState(null) // 고른 보기 번호 ('1'부터, 문자열)
-  const [result, setResult] = useState(null) // 채점 응답 {result, answer, explanation, source_url}
+// saved: 이미 푼 문항으로 돌아왔을 때의 {picked, result}. onAnswered로 부모에 알려 둔 값을 다시 받아 그대로 표시
+export default function QuestionCard({
+  question,
+  number,
+  total,
+  showNumber = true,
+  skippable,
+  saved,
+  onSubmit,
+  onAnswered,
+  onNext,
+  nextLabel,
+}) {
+  const [picked, setPicked] = useState(saved?.picked ?? null) // 고른 보기 번호 ('1'부터, 문자열)
+  const [result, setResult] = useState(saved?.result ?? null) // 채점 응답 {result, answer, explanation, evidence, source_url}
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
   const [reporting, setReporting] = useState(false)
@@ -28,7 +42,9 @@ export default function QuestionCard({ question, number, total, showNumber = tru
     setSending(true)
     setError(null)
     try {
-      setResult(await onSubmit(answer))
+      const graded = await onSubmit(answer)
+      setResult(graded)
+      onAnswered?.({ picked: answer, result: graded })
     } catch (e) {
       setError(e.message)
     } finally {
@@ -61,8 +77,8 @@ export default function QuestionCard({ question, number, total, showNumber = tru
         {question.retry && <span className="tag tag-retry">다시</span>}
       </p>
 
-      {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식) */}
-      {question.qtype === 'result' && <p className="question-prompt">{question.prompt}</p>}
+      {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식). 자료 세트는 질문문만 */}
+      {(question.qtype === 'result' || question.qtype === 'set') && <p className="question-prompt">{question.prompt}</p>}
       {m.sentence && <Sentence sentence={m.sentence} underline={m.underline} source={source} />}
 
       <ol className="choices">
@@ -117,6 +133,7 @@ export default function QuestionCard({ question, number, total, showNumber = tru
               {line}
             </p>
           ))}
+          {result.evidence?.passage_quote && <p className="small evidence">근거 · {result.evidence.passage_quote}</p>}
         </div>
       )}
 

@@ -4,6 +4,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
 import AppLayout from './layout/AppLayout.jsx'
+import ChallengeSetPage from './challenge/ChallengeSetPage.jsx'
 import CommunityPage from './community/CommunityPage.jsx'
 import GraduationPage from './graduation/GraduationPage.jsx'
 import AccountPage from './pages/AccountPage.jsx'
@@ -37,6 +38,7 @@ export default function App() {
           <Route element={<AppLayout variant="flow" />}>
             <Route path="lesson/:lessonId" element={<LessonPage />} />
             <Route path="graduation" element={<GraduationPage />} />
+            <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
           </Route>
         </Routes>
       </BrowserRouter>
