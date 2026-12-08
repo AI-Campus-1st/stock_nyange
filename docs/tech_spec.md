@@ -894,6 +894,31 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | pipeline | `batch` 프로필. db healthcheck 통과 후 실행, 볼륨 연결 없음 |
 | 남은 작업 | `backend/`, `frontend/`, `pipeline/`의 Dockerfile 작성, EC2 배포 시 db 포트 매핑 제거, 배포 시 `alembic upgrade head` 실행 단계 추가 |
 
+### 9-4. DB 작업 흐름 (로컬 시험 후 서버 반영)
+
+서버 DB(`10.10.0.160`)가 기준 DB이며, 서버 DB에 쓰는 작업은 로컬 DB(`docker compose up -d`로 실행한 db 컨테이너)에서 먼저 시험하고 결과 검토와 승인 후에만 서버 DB에 반영
+
+| 구분 | 내용 |
+| --- | --- |
+| 적용 대상 | 스키마 마이그레이션(`alembic upgrade`, `alembic downgrade`), 데이터 적재·수정·삭제, 수동 SQL, 파이프라인 적재 |
+| 예외 | 서버 DB 조회와 상태 확인 같은 읽기 전용 작업 (`check_db.py` 등) |
+| 승인 | 작업을 지시한 담당자가 로컬 시험 결과를 검토하고 명시적으로 승인. 승인은 작업마다 따로 받음 |
+
+진행 순서
+
+1. 로컬 DB와 서버 DB의 버전 비교: `alembic_version` 리비전, 주요 테이블 행 수
+2. 버전 차이가 있을 때만 로컬 DB를 서버 DB로 최신화
+   - 로컬 DB 백업: `pg_dump -Fc`로 `data/db_backup/`에 저장 (`data/`는 커밋 제외 경로)
+   - 서버 DB 내보내기: `pg_dump -Fc --no-owner --no-privileges` (서버 계정의 소유자·권한 정보 제외)
+   - 로컬 DB 교체: `drop database finance with (force)`, `create database finance` 후 `pg_restore`로 복원
+   - 복원 후 두 DB의 리비전과 테이블별 행 수가 같은지 확인
+3. 로컬 DB에서 작업 시험. 시험 전 접속 대상이 로컬 DB인지 확인 (`.env`의 `POSTGRES_*` 값)
+4. 시험 결과 보고: 변경된 테이블과 행 수, 마이그레이션 리비전, 오류 여부
+5. 승인 후 같은 작업을 서버 DB에 반영
+6. 반영 후 서버 DB의 결과를 확인해 보고
+
+- `pg_dump`, `pg_restore`는 서버와 같은 PostgreSQL 16 버전인 db 컨테이너 안에서 실행 (`docker exec finance_final_prj-db-1 pg_dump ...`)
+
 ## 10. 테스트 및 품질
 
 `tests/`에는 KOSPI PBR 계산 단위 테스트만 있음. 기획안의 T-01\~T-35(T-30\~T-35는 심화 커뮤니티)를 요구사항과 연결하고, 레슨 열림·추가 학습 횟수·테스트 5문제 구성·틀린 단어 재출제·채점·문항 정답 산출처럼 결정적인 로직은 단위 테스트로, 이관·삭제·수료 흐름은 통합 테스트로 자동화함
