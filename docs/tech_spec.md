@@ -829,6 +829,37 @@ Nov 30, 2026 · @안현우
 
 관심 종목 삭제 (`DELETE /api/me/watchlist/{code}`): 성공 `204`
 
+업종 대장주 비교 응답 예시 (`GET /api/stocks/{code}/peers`, 제안)
+- 기준일(`base_date`): 업종 대장주 마트(`mart_sector_leaders`) 기준일. 수익률은 기준일까지 20·120거래일 시가총액 변화율(%, 소수 첫째 자리)
+- `rank`: 업종 내 시가총액 순위. `leaders`는 자신을 뺀 상위 3종목, 업종 보통주가 4개 미만이면 있는 만큼(`few_peers: true`)
+- `comparison`: 기간별 종목 수익률, 대장주 평균(시가총액 합 변화율), 차이(%p), 결과(`similar` ±3%p 이내, `stronger`, `weaker`), 계산에 쓴 대장주 수(`leaders_used`, 기간 시작일 시세 없는 종목 제외). 비교 문장은 화면이 이 값으로 만듦
+- `rows`: 비교 표 행. 재무비율은 최근 사업보고서 기준(%), 금융업(`is_financial`)이면 화면이 재무비율 대신 안내 문구 표시
+- `chart`: 기간별 날짜와 종목별 누적 수익률(기간 시작일 0%, 시세 없는 날 `null`)
+- 업종분류에 없는 종목 `404 SECTOR_NOT_FOUND`, 없는 종목 `404 STOCK_NOT_FOUND`
+
+```json
+{
+  "stock": {"code": "051900", "name": "LG생활건강", "market": "KOSPI", "sector": "화학"},
+  "base_date": "2026-12-02",
+  "sector_size": 102,
+  "rank": 10,
+  "few_peers": false,
+  "leaders": [{"code": "096770", "name": "SK이노베이션"}, {"code": "051910", "name": "LG화학"}, {"code": "278470", "name": "에이피알"}],
+  "comparison": {
+    "1m": {"stock_return": 8.4, "leader_return": -7.5, "leaders_used": 3, "diff": 15.9, "label": "stronger"},
+    "6m": {"stock_return": 1.4, "leader_return": -21.3, "leaders_used": 3, "diff": 22.7, "label": "stronger"}
+  },
+  "rows": [
+    {"code": "051900", "name": "LG생활건강", "role": "stock", "return_1m": 8.4, "return_6m": 1.4, "is_financial": false,
+     "financial_year": 2025, "debt_ratio": 23.3, "op_margin": 2.7, "revenue_growth": -6.7}
+  ],
+  "chart": {
+    "1m": {"dates": ["2026-11-04", "...", "2026-12-02"], "series": [{"code": "051900", "values": [0, "...", 8.4]}]},
+    "6m": {"dates": ["2026-06-09", "...", "2026-12-02"], "series": [{"code": "051900", "values": [0, "...", 1.4]}]}
+  }
+}
+```
+
 단어장 요약 응답 예시 (`GET /api/me/words/summary`): 배운 단어(`user_words` 행 수)와 상태별 단어 수
 
 ```json
@@ -923,6 +954,7 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- |
 | `STOCK_NOT_FOUND` | 404 | 검색·등록한 종목을 찾지 못함 |
 | `WATCHLIST_FULL` | 409 | 관심 종목 30개 초과 등록 |
+| `SECTOR_NOT_FOUND` | 404 | 업종 대장주 비교에서 거래소 업종분류에 없는 종목 |
 | `LLM_UNAVAILABLE` | 503 | LLM API 실패 |
 | `RATE_LIMITED` | 429 | 일일 요청 수 초과 |
 | `QUIZ_IN_PROGRESS` | 409 | 오늘의 테스트·도전 문제를 푸는 중 챗봇 질문 |

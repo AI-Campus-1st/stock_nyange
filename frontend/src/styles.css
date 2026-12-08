@@ -634,3 +634,33 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
   .watch-manage-row { flex-direction: column; align-items: stretch; }
   .watch-manage-actions { justify-content: flex-end; }
 }
+
+/* CMP-02 용어 풀이 툴팁 */
+.term-tip { position: relative; display: inline-block; }
+.term-tip-term { min-height: 0; padding: 0; border: none; border-radius: 0; background: none; font: inherit; font-weight: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.term-tip-term:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.term-tip-body { position: absolute; z-index: 20; left: 0; top: calc(100% + 6px); width: max-content; max-width: min(260px, 80vw); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md); background: var(--block-navy); color: var(--on-primary); font-size: 0.8125rem; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; word-break: keep-all; box-shadow: var(--elev-2); }
+
+/* SCR-07 업종 대장주 비교 */
+.peers-header { display: grid; gap: 2px; }
+.peers-header p { margin: 0; }
+.peers-summary { margin: var(--space-xs) 0 0; font-size: 1.0625rem; line-height: 1.5; word-break: keep-all; }
+.peers-period { margin-bottom: 0; }
+.peers-chart { margin: var(--space-sm) 0 0; display: grid; gap: var(--space-xs); }
+.peers-chart figcaption { margin: 0; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px var(--space-md); margin: 0; padding: 0; list-style: none; }
+.chart-legend li, .chart-tooltip li { display: flex; align-items: center; gap: 6px; }
+.legend-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.chart-box { width: 100%; min-width: 0; }
+.chart-tooltip { padding: var(--space-xs) var(--space-sm); background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-md); box-shadow: var(--elev-2); }
+.chart-tooltip p, .chart-tooltip ul { margin: 0; padding: 0; list-style: none; }
+.chart-tooltip strong { margin-left: auto; padding-left: var(--space-xs); }
+.table-scroll { overflow-x: auto; margin-top: var(--space-sm); }
+.peers-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.peers-table caption { text-align: left; padding-bottom: var(--space-xs); }
+.peers-table th, .peers-table td { padding: 8px 6px; border-bottom: 1px solid var(--hairline-soft); text-align: right; white-space: nowrap; }
+.peers-table th:first-child { text-align: left; font-weight: 500; white-space: normal; word-break: keep-all; }
+.peers-table thead th { font-size: 0.8125rem; font-weight: 600; border-bottom-color: var(--hairline); }
+.peers-table tr.is-stock th, .peers-table tr.is-stock td { font-weight: 700; }
+.peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
+.peers-table .term-tip-body { left: auto; right: 0; }

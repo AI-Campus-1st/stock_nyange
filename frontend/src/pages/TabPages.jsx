@@ -373,7 +373,7 @@ function ProfileBody() {
         <Locked title="모의 계좌" condition="수료 후 열려요" />
       </article>
     ),
-    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [관리]는 SCR-06, [대장주 비교]는 SCR-07(구현 전)
+    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [관리]는 SCR-06, [대장주 비교]는 SCR-07(데이터 부족 종목은 비활성)
     // - 목록은 관심 종목 API 연동 전까지 개발 모드 저장소(watchlist/devWatchlist.js). SCR-06에서 등록·삭제하면 같이 바뀜
     // - 행 전체 버튼과 [대장주 비교] 버튼을 나란히 둠 (버튼 안에 버튼을 넣을 수 없음)
     watchlist: graduated ? (
@@ -402,9 +402,15 @@ function ProfileBody() {
                   {s.code} · {s.sector}
                 </span>
               </button>
-              <button type="button" className="small-button" disabled title="업종 대장주 비교 화면 구현 후 사용할 수 있어요">
-                대장주 비교
-              </button>
+              {s.data_status === 'insufficient' ? (
+                <button type="button" className="small-button" disabled title="데이터가 쌓이면 비교할 수 있어요">
+                  대장주 비교
+                </button>
+              ) : (
+                <Link to={`/stocks/${s.code}/peers`} className="button small-button">
+                  대장주 비교
+                </Link>
+              )}
             </li>
           ))}
         </ul>
