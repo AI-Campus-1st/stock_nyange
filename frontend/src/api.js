@@ -24,15 +24,38 @@ export function setDevUser(name) {
 async function request(path, options = {}) {
   const res = await fetch(path, {
     ...options,
-    headers: { 'Content-Type': 'application/json', 'X-Dev-User': getDevUser(), ...(options.headers || {}) },
+    // HTTP 헤더 값에는 한글을 넣을 수 없어 퍼센트 인코딩해서 전송 (냥이 → %EB%83%A5%EC%9D%B4, 영문·숫자는 그대로)
+    // - 백엔드 get_current_user_id가 unquote로 원래 닉네임 복원
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Dev-User': encodeURIComponent(getDevUser()),
+      ...(options.headers || {}),
+    },
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const error = new Error(body?.error?.message || '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요')
     error.code = body?.error?.code
+    error.status = res.status
+    // 개발 서버에서만: 아직 없는 API(404·405)이거나 백엔드가 꺼져 있어 프록시가 실패한 경우(5xx, 본문 없음) 표시
+    // - 서비스 오류 형식({"error": {...}})으로 온 응답은 해당하지 않음
+    error.notImplemented =
+      import.meta.env.DEV && !body?.error && (res.status === 404 || res.status === 405 || (res.status >= 500 && body == null))
     throw error
   }
   return body
+}
+
+// 계정 API(F-03)·버그 제보 API(F-53) 구현 전 개발 모드 대체
+// - API 호출이 notImplemented로 실패하면 devResult를 성공 응답처럼 돌려줌
+// - 그 밖의 오류(닉네임 중복, 비밀번호 틀림 등 서버 판단)는 그대로 화면에 전달
+export async function withDevFallback(call, devResult) {
+  try {
+    return await call()
+  } catch (e) {
+    if (e.notImplemented) return { ...devResult, devFallback: true }
+    throw e
+  }
 }
 
 export const api = {
@@ -51,5 +74,24 @@ export const api = {
     request(`/api/coins/orders/${encodeURIComponent(orderId)}/confirm`, {
       method: 'POST',
       body: JSON.stringify({ payment_key: paymentKey, amount_krw: amountKrw }),
+    }),
+
+  // 계정 (tech_spec 8-3)
+  signup: (nickname, password) =>
+    request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  login: (nickname, password) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+  importSession: () => request('/api/me/import-session', { method: 'POST' }),
+  withdraw: (reasons, comment) => request('/api/me', { method: 'DELETE', body: JSON.stringify({ reasons, comment }) }),
+  bugReport: (category, content, screenId, appVersion) =>
+    request('/api/bug-reports', {
+      method: 'POST',
+      body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
 }

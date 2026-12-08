@@ -2,7 +2,7 @@
 // - 헤더(서비스명, 보유 코인, 계정 설정 톱니바퀴 버튼), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
 // - variant="tabs": 하단 탭 바·챗봇 버튼 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바·챗봇 버튼 없이 [닫기]
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
-import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { IconClose, IconSettings } from '../components/icons.jsx'
 import { Offline } from '../components/StatusView.jsx'
@@ -19,6 +19,7 @@ export default function AppLayout({ variant = 'tabs' }) {
   const online = useOnline()
   const dataStatus = useDataStatus()
   const navigate = useNavigate()
+  const location = useLocation()
 
   // 앱 안에서 이동해 왔으면 이전 화면으로, 주소로 바로 들어왔으면 학습 탭으로
   // (react-router가 history.state.idx에 앱 안 이동 횟수를 기록)
@@ -43,7 +44,8 @@ export default function AppLayout({ variant = 'tabs' }) {
         {/* 오른쪽 묶음: 보유 코인(SCR-00-E08) + 계정 버튼(SCR-00-E03) */}
         <div className="header-right">
           <CoinChip variant={variant} />
-          <Link to="/account" className="icon-button account-button" aria-label="계정 설정">
+          {/* state.from: 직전 화면 경로. 버그 제보(POP-09)에 화면 ID로 첨부 */}
+          <Link to="/account" state={{ from: location.pathname }} className="icon-button account-button" aria-label="계정 설정">
             <IconSettings />
           </Link>
         </div>
@@ -52,8 +54,8 @@ export default function AppLayout({ variant = 'tabs' }) {
       {!isLoggedIn && (
         <div className="trial-bar" role="status">
           <span>체험 모드: 창을 닫으면 기록이 사라져요</span>
-          {/* POP-01 로그인·가입 모달은 F-03 연동 시 연결, 지금은 계정 화면으로 이동 */}
-          <Link to="/account" className="trial-login">
+          {/* 계정 화면으로 이동하며 POP-01 로그인·가입 모달을 바로 열기 */}
+          <Link to="/account?auth=login" className="trial-login">
             로그인하고 저장
           </Link>
         </div>

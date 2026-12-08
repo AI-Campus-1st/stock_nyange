@@ -19,6 +19,20 @@ def test_dev_header_required(client):
     assert res.json()['error']['code'] == 'UNAUTHORIZED'
 
 
+def test_dev_header_korean_nickname(client, db_session):
+    '''한글 닉네임은 퍼센트 인코딩된 헤더로 와도 원래 닉네임으로 사용자 생성'''
+    from urllib.parse import quote
+
+    from sqlalchemy import select
+
+    from app.models import User
+
+    res = client.get('/api/me/wallet', headers={'X-Dev-User': quote('냥이')})
+    assert res.status_code == 200
+    with db_session() as db:
+        assert db.scalar(select(User.nickname).where(User.nickname == '냥이')) == '냥이'
+
+
 def test_new_wallet_is_empty(client):
     res = client.get('/api/me/wallet')
     assert res.json() == {'free_coins': 0, 'paid_coins': 0, 'total_coins': 0}
