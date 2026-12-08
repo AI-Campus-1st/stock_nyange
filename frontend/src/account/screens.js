@@ -7,6 +7,7 @@ const SCREEN_IDS = [
   ['/profile', 'SCR-08'],
   ['/account', 'SCR-09'],
   ['/store', 'SCR-12'],
+  ['/community', 'SCR-10'],
 ]
 
 // 경로의 앞부분으로 비교 (/lesson/12 → SCR-02). 모르는 경로는 null

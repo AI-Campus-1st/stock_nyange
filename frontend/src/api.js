@@ -76,6 +76,9 @@ export const api = {
       body: JSON.stringify({ payment_key: paymentKey, amount_krw: amountKrw }),
     }),
 
+  // 애널리스트 의견 (F-54)
+  analystSectors: () => request('/api/analyst/sectors'),
+
   // 계정 (tech_spec 8-3)
   signup: (nickname, password) =>
     request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),

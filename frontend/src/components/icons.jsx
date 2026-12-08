@@ -49,6 +49,16 @@ export function IconProfile(props) {
   )
 }
 
+export function IconCommunity(props) {
+  return (
+    <svg {...base} {...props}>
+      {/* 말풍선 2개가 겹친 모양: 앞 말풍선(왼쪽 아래) + 뒤 말풍선(오른쪽 위) */}
+      <path d="M3 6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8l-4 3v-3.3A2 2 0 0 1 3 12z" />
+      <path d="M16 8h3a2 2 0 0 1 2 2v6a2 2 0 0 1-1 1.7V21l-4-3h-5a2 2 0 0 1-2-2v-2" />
+    </svg>
+  )
+}
+
 export function IconLock(props) {
   return (
     <svg {...base} width={14} height={14} {...props}>

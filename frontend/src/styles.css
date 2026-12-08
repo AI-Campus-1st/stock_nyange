@@ -194,7 +194,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding: 6px var(--space-xs) env(safe-area-inset-bottom);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--canvas);
   border-top: 1px solid var(--hairline);
 }
@@ -448,3 +448,19 @@ button.danger:hover { background: #ebb8a2; }
 .toast { margin: 0; padding: 12px 20px; max-width: 420px; border-radius: var(--radius-pill); background: var(--primary); color: var(--on-primary); font-weight: 600; box-shadow: var(--elev-2); animation: toast-in 0.2s ease-out; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+/* SCR-10 커뮤니티 탭 */
+.headline-card { display: grid; justify-content: stretch; justify-items: start; gap: var(--space-xxs); width: 100%; min-height: 0; padding: var(--space-md) var(--space-lg); text-align: left; background: var(--block-lilac); border-color: var(--block-lilac); border-radius: var(--radius-lg); font-weight: 400; }
+.headline-card:hover { background: #b9a2ee; }
+.headline-text { font-size: 1.125rem; font-weight: 700; line-height: 1.35; }
+.sort-chips { margin-bottom: 0; }
+.post-list, .sector-list, .opinion-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.post-card { display: grid; gap: var(--space-xxs); padding: var(--space-md); border: 1px solid var(--hairline); border-radius: var(--radius-md); }
+.post-card p { margin: 0; }
+.post-title { font-weight: 700; }
+/* 본문 앞 2줄만 표시하고 나머지는 말줄임 */
+.post-body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.summary-line { margin: 0; }
+.opinion-list { gap: var(--space-xxs); padding-top: var(--space-xs); border-top: 1px solid var(--hairline-soft); }
+/* 글쓰기(E04): 챗봇 버튼 바로 위 오른쪽 */
+.write-fab { position: fixed; z-index: 15; right: max(var(--space-md), calc(50% - var(--shell-max) / 2 + var(--space-md))); bottom: calc(var(--tabbar-h) + 76px + env(safe-area-inset-bottom)); box-shadow: var(--elev-2); }
