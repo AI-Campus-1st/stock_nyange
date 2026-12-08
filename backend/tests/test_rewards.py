@@ -3,8 +3,10 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
+from app import learn, rewards
 from app.learn import complete_lesson
 from app.models import (CoinLedger, LearnChapter, LearnLesson, RawPrice, RewardStockOption, StockSector, UserLearning,
                         UserLessonProgress)
@@ -12,6 +14,17 @@ from app.rewards import GRANT_AMOUNT, claim, mock_account
 from tests.conftest import user_id_of
 
 TODAY = date(2026, 12, 7)
+
+
+@pytest.fixture(autouse=True)
+def fixed_today(monkeypatch):
+    '''API 경로의 오늘 날짜(today_kst)를 TODAY로 고정 (실행 날짜와 관계없이 같은 결과)
+
+    - 테스트가 넣는 학습 기록 날짜(TODAY)와 API가 계산에 쓰는 날짜를 맞춤
+    - rewards는 today_kst를 import해 쓰므로 두 모듈 모두 바꿈
+    '''
+    monkeypatch.setattr(learn, 'today_kst', lambda: TODAY)
+    monkeypatch.setattr(rewards, 'today_kst', lambda: TODAY)
 
 
 def seed_lessons(db, chapters=(1, 2, 3), per_chapter=2):
