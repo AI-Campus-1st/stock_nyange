@@ -4,9 +4,10 @@
 // - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 계정 API(F-03) 구현 전에는 API가 없으면 개발 모드로 대체 (api.js withDevFallback)
-// - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기
+// - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기, 수료 화면(SCR-05) 진입,
+//   챗봇 예시 답변 사용 여부
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
 import ChangePasswordModal from '../account/ChangePasswordModal.jsx'
 import LoginModal from '../account/LoginModal.jsx'
@@ -14,6 +15,7 @@ import NewPasswordModal from '../account/NewPasswordModal.jsx'
 import TrialSaveModal from '../account/TrialSaveModal.jsx'
 import WithdrawModal from '../account/WithdrawModal.jsx'
 import { screenIdOf } from '../account/screens.js'
+import { getChatSample, setChatSample } from '../chat/sampleChat.js'
 import { api, withDevFallback } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
@@ -31,6 +33,7 @@ export default function AccountPage() {
   // 지금 열린 모달 하나만 기억: { type: 'login' | 'trial' | 'newPassword' | 'withdraw' | 'password' | 'bug', ... }
   const [modal, setModal] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [chatSample, setChatSampleState] = useState(getChatSample)
 
   // 주소에 ?auth=가 있고 비로그인이면 POP-01 열기
   // - 계정 화면에 있는 상태에서 체험 안내 바를 눌러도 열리도록 처음 한 번이 아니라 주소가 바뀔 때마다 확인
@@ -153,6 +156,18 @@ export default function AccountPage() {
             새 비밀번호 설정(POP-08) 미리보기 · 임시 비밀번호 temp1234
           </button>
         )}
+        {/* LLM 키가 없는 로컬 백엔드에서 챗봇 확인용. 끄면 실제 오류 화면([다시 시도]) 확인 */}
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={chatSample}
+            onChange={(e) => {
+              setChatSample(e.target.checked)
+              setChatSampleState(e.target.checked)
+            }}
+          />
+          챗봇 예시 답변 사용 (LLM 연결 실패 시)
+        </label>
         {/* 학습 API 연동 전: 학습·도전·프로필 탭의 예시 데이터 상태 전환 */}
         <fieldset className="stage-switch">
           <legend className="small">학습 상태 미리보기 (예시 데이터)</legend>
@@ -163,6 +178,16 @@ export default function AccountPage() {
               </button>
             ))}
           </div>
+          {/* 프로필 탭 챕터 지도의 레슨 목록 구현 전: 레슨 다시 보기 진입 경로 */}
+          <Link to="/lesson/1?mode=review" className="button">
+            레슨 다시 보기(SCR-02) 미리보기
+          </Link>
+          {/* 결과 화면(SCR-02) [수료 확인하기]는 학습 API 연동 후 사용: 수료 화면 진입 경로 */}
+          {stage === 'graduated' && (
+            <Link to="/graduation" className="button">
+              수료 화면(SCR-05) 미리보기
+            </Link>
+          )}
         </fieldset>
       </article>
 

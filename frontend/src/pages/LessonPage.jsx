@@ -1,79 +1,368 @@
-// SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기])
-// - 앱 틀 단계의 자리 표시. 단어 카드·테스트는 F-34(B 담당) 연동 시 구현
-// - 개발용 결과 미리보기: 레슨 결과(SCR-02-E04)의 받은 코인 내역을 한 줄씩 보여 주고,
-//   합계가 나타날 때 헤더 보유 코인(SCR-00-E08) 숫자를 올림. 서버에 저장하지 않음
+// SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기]). screen_spec 6절
+// - 주소: /lesson/today(오늘의 레슨), /lesson/extra(추가 학습), /lesson/{번호}?mode=review(다시 보기)
+// - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04)
+// - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
+// - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
+// - 레슨 API(시작·답안·다시 보기) 구현 전에는 개발 모드 예시 레슨(lesson/sampleLesson.js)으로 대체
+//   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
 import { useEffect, useState } from 'react'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { api, withDevFallback } from '../api.js'
 import { useAuth } from '../auth.jsx'
-import { Empty } from '../components/StatusView.jsx'
-import { SAMPLE_LESSON_RESULT } from '../learn/sampleData.js'
+import { ProgressBar } from '../components/Progress.jsx'
+import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
+import QuestionCard from '../lesson/QuestionCard.jsx'
+import WordCard from '../lesson/WordCard.jsx'
+import { SAMPLE_ANSWERS, SAMPLE_QUESTIONS, SAMPLE_WORDS } from '../lesson/sampleLesson.js'
 import { useWallet } from '../wallet.jsx'
 
+const EXTRA_DAILY_LIMIT = 4
 const ROW_GAP_MS = 400
+// 코인 단가 초안 (shared/store_items.json): 레슨 완료 10, 단어 정답 2. 개발 모드 예시 결과에만 사용
+const DEV_COIN_LESSON = 10
+const DEV_COIN_PER_CORRECT = 2
 
-function ResultPreview({ result }) {
-  const { previewGain } = useWallet()
-  // 화면에 나타난 줄 수: 0 → 내역 줄 수 → 내역 줄 수 + 1(합계)
+function devLesson(kind) {
+  return {
+    lesson_id: 1,
+    kind,
+    chapter_no: 1,
+    chapter_title: '주식',
+    seq: 1,
+    title: '주식과 시장 지수',
+    extra_used_today: kind === 'extra' ? 1 : 0,
+    words: SAMPLE_WORDS,
+    questions: SAMPLE_QUESTIONS,
+  }
+}
+
+// 개발 모드 채점: 서버 채점 응답과 같은 모양으로 돌려줌
+function devGrade(questionId, answer) {
+  const key = SAMPLE_ANSWERS[questionId]
+  if (!key) throw new Error('예시 정답표에 없는 문항이에요')
+  const result = answer === null ? 'skipped' : answer === key.answer ? 'correct' : 'wrong'
+  return { question_id: questionId, result, answer: key.answer, explanation: key.explanation }
+}
+
+function devComplete(lesson, correct) {
+  return {
+    lesson_id: lesson.lesson_id,
+    remaining_extra: lesson.kind === 'today' ? EXTRA_DAILY_LIMIT : EXTRA_DAILY_LIMIT - lesson.extra_used_today,
+    chapter_completed: false,
+    unlocked_chapter: null,
+    course_completed: false,
+    completed_on: null,
+    coins: [
+      { label: '레슨 완료', amount: DEV_COIN_LESSON },
+      { label: `단어 정답 ${correct}개 × ${DEV_COIN_PER_CORRECT}`, amount: correct * DEV_COIN_PER_CORRECT },
+    ],
+  }
+}
+
+// SCR-02-E00 레슨 구분 태그
+function kindLabel(mode, lesson) {
+  if (mode === 'trial') return '체험 레슨'
+  if (mode === 'review') return '다시 보기'
+  if (lesson.kind === 'extra') return `추가 학습 ${lesson.extra_used_today + 1}/${EXTRA_DAILY_LIMIT}`
+  return '오늘의 레슨'
+}
+
+/* ---------- E04 결과 ---------- */
+
+function CoinRows({ coins, onShown }) {
+  // 화면에 나타난 줄 수: 0 → 내역 줄 수 → 내역 줄 수 + 1(합계). setTimeout으로 줄마다 간격을 두고 늘림
   const [visible, setVisible] = useState(0)
-  const total = result.coins.reduce((sum, c) => sum + c.amount, 0)
+  const total = coins.reduce((sum, c) => sum + c.amount, 0)
 
-  // setTimeout으로 줄마다 ROW_GAP_MS 간격을 두고 visible을 1씩 늘림. 합계 줄에서 헤더 코인 증가
-  // 화면을 벗어나면 정리 함수가 남은 타이머를 모두 취소
   useEffect(() => {
-    const steps = result.coins.length + 1
+    const steps = coins.length + 1
     const ids = []
     for (let i = 1; i <= steps; i += 1) {
       ids.push(
         window.setTimeout(() => {
           setVisible(i)
-          if (i === steps) previewGain(total)
+          if (i === steps) onShown(total) // 합계가 나타날 때 헤더 보유 코인 증가
         }, i * ROW_GAP_MS),
       )
     }
+    // 화면을 벗어나면 남은 타이머를 모두 취소
     return () => ids.forEach((id) => window.clearTimeout(id))
-  }, [result, total, previewGain])
+  }, [coins, total, onShown])
 
   return (
-    <article className="panel result-card">
-      <p className="result-score">
-        {result.correct} / {result.total} 맞혔어요
-      </p>
-      <p className="small muted">경험치 +{result.xp}</p>
-      <div className="coin-rows">
-        <p className="eyebrow">받은 코인</p>
-        {result.coins.map((c, i) => (
-          <p key={c.label} className={visible > i ? 'coin-row is-shown' : 'coin-row'}>
-            <span>{c.label}</span>
-            <strong>+{c.amount}</strong>
-          </p>
-        ))}
-        <p className={visible > result.coins.length ? 'coin-row coin-total is-shown' : 'coin-row coin-total'}>
-          <span>합계</span>
-          <strong>+{total}</strong>
+    <div className="coin-rows">
+      <p className="eyebrow">받은 코인</p>
+      {coins.map((c, i) => (
+        <p key={c.label} className={visible > i ? 'coin-row is-shown' : 'coin-row'}>
+          <span>{c.label}</span>
+          <strong>+{c.amount}</strong>
         </p>
-      </div>
-    </article>
+      ))}
+      <p className={visible > coins.length ? 'coin-row coin-total is-shown' : 'coin-row coin-total'}>
+        <span>합계</span>
+        <strong>+{total}</strong>
+      </p>
+    </div>
+  )
+}
+
+function LessonResult({ mode, words, graded, done, onCoinsShown }) {
+  const correct = graded.filter((g) => g.result === 'correct').length
+  // 틀린 단어: 오답과 건너뛴 문항의 단어 (중복 제거)
+  const wrongTerms = [...new Set(graded.filter((g) => g.result !== 'correct').map((g) => g.term))]
+  const complete = done.data
+
+  return (
+    <>
+      <article className="panel result-card">
+        <p className="result-score">
+          {correct} / {graded.length} 맞혔어요
+        </p>
+        {complete?.coins && <CoinRows coins={complete.coins} onShown={onCoinsShown} />}
+      </article>
+
+      {/* 체험 모드: 체험한 단어 5개 / 로그인: 틀린 단어(건너뛴 문항 포함) */}
+      {mode === 'trial' ? (
+        <article className="panel">
+          <strong>체험한 단어</strong>
+          <p className="small">
+            {words.map((w) => (
+              <span key={w.term} className="tag">
+                {w.term}
+              </span>
+            ))}
+          </p>
+        </article>
+      ) : (
+        wrongTerms.length > 0 && (
+          <article className="panel">
+            <strong>틀린 단어</strong>
+            <p className="small">
+              {wrongTerms.map((t) => (
+                <span key={t} className="tag">
+                  {t}
+                </span>
+              ))}
+            </p>
+            <p className="small muted">내일 테스트에 다시 나와요</p>
+          </article>
+        )
+      )}
+
+      {done.error && (
+        <p className="notice warn small" role="alert">
+          {done.error}
+        </p>
+      )}
+
+      {complete?.unlocked_chapter && (
+        <article className="panel block block-mint">
+          <strong>{complete.unlocked_chapter}장이 열렸어요</strong>
+        </article>
+      )}
+
+      {mode === 'trial' ? (
+        <article className="panel">
+          <p className="small">로그인하면 기록이 저장되고 다음 레슨이 열려요</p>
+          <Link to="/account?auth=login" className="button primary">
+            로그인하고 저장
+          </Link>
+        </article>
+      ) : (
+        <div className="actions">
+          {complete?.course_completed && (
+            <Link to="/graduation" className="button primary">
+              수료 확인하기
+            </Link>
+          )}
+          {complete && complete.remaining_extra > 0 && !complete.course_completed && (
+            <Link to="/lesson/extra" className="button primary">
+              추가 학습 (오늘 {complete.remaining_extra}회 남음)
+            </Link>
+          )}
+          <Link to="/words" className="button">
+            단어장 보기
+          </Link>
+          <Link to="/learn" className="button">
+            학습으로
+          </Link>
+        </div>
+      )}
+    </>
+  )
+}
+
+/* ---------- 레슨 진행 ---------- */
+
+function LessonFlow({ mode, lessonKey }) {
+  const { setTrial } = useAuth()
+  const { previewGain, reload } = useWallet()
+  const [load, setLoad] = useState({ loading: true, lesson: null, error: null })
+  const [step, setStep] = useState(0) // 0~4: 단어 카드, 5~9: 문제, 10: 결과 (다시 보기는 카드까지만)
+  const [graded, setGraded] = useState([]) // 채점 응답 + 단어
+  const [done, setDone] = useState({ data: null, error: null }) // 레슨 완료 응답
+
+  const kind = lessonKey === 'extra' ? 'extra' : 'today'
+
+  function fetchLesson() {
+    setLoad({ loading: true, lesson: null, error: null })
+    const call =
+      mode === 'review'
+        ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
+        : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
+    call
+      .then((lesson) => setLoad({ loading: false, lesson, error: null }))
+      .catch((e) => setLoad({ loading: false, lesson: null, error: e.message }))
+  }
+
+  // 주소가 바뀌면 LessonPage가 key로 이 구성요소를 새로 만들므로 처음 한 번만 불러옴
+  useEffect(fetchLesson, [])
+
+  if (load.loading) return <Loading lines={5} />
+  if (load.error) return <ErrorState message={load.error} onRetry={fetchLesson} />
+
+  const lesson = load.lesson
+  const cards = lesson.words.length
+  const questions = lesson.questions ?? []
+  const inCards = step < cards
+  const qIndex = step - cards
+  const finished = mode !== 'review' && qIndex >= questions.length
+
+  async function submitAnswer(question, answer) {
+    const graded1 = lesson.devFallback
+      ? devGrade(question.question_id, answer)
+      : await withDevFallback(() => api.answerQuestion(lesson.lesson_id, question.question_id, answer), devGrade(question.question_id, answer))
+    setGraded((list) => [...list, { ...graded1, term: question.term }])
+    return graded1
+  }
+
+  async function finish() {
+    setStep((s) => s + 1)
+    if (mode === 'trial') {
+      setTrial(true) // 체험 기록 표시 (로그인 후 POP-02에서 저장 여부 확인)
+      return
+    }
+    const correct = graded.filter((g) => g.result === 'correct').length
+    if (lesson.devFallback) {
+      setDone({ data: devComplete(lesson, correct), error: null })
+      return
+    }
+    try {
+      setDone({ data: await api.completeLesson(lesson.lesson_id), error: null })
+      reload() // 서버가 지급한 코인을 헤더에 반영
+    } catch (e) {
+      setDone({ data: null, error: e.message })
+    }
+  }
+
+  // E01 진행 표시: 카드 1/5 → 문제 1/5
+  const progress = inCards
+    ? { label: `카드 ${step + 1}/${cards}`, value: step + 1, total: cards }
+    : { label: `문제 ${Math.min(qIndex + 1, questions.length)}/${questions.length}`, value: Math.min(qIndex + 1, questions.length), total: questions.length }
+
+  return (
+    <>
+      <p className="eyebrow">
+        <span className="tag">{kindLabel(mode, lesson)}</span>
+        {lesson.chapter_no}장 {lesson.chapter_title} · 레슨 {lesson.seq} {lesson.title}
+      </p>
+      {lesson.devFallback && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
+
+      {!finished && (
+        <div className="lesson-progress">
+          <span className="small">{progress.label}</span>
+          <ProgressBar value={progress.value} total={progress.total} label="레슨 진행" />
+        </div>
+      )}
+
+      {inCards && (
+        <>
+          <WordCard word={lesson.words[step]} />
+          <div className="row-between">
+            <button type="button" disabled={step === 0} onClick={() => setStep(step - 1)}>
+              이전
+            </button>
+            {step < cards - 1 && (
+              <button type="button" className="primary" onClick={() => setStep(step + 1)}>
+                다음 카드
+              </button>
+            )}
+            {step === cards - 1 && mode !== 'review' && (
+              <button type="button" className="primary" onClick={() => setStep(step + 1)}>
+                테스트 시작
+              </button>
+            )}
+            {step === cards - 1 && mode === 'review' && (
+              <Link to="/learn" className="button primary">
+                학습으로
+              </Link>
+            )}
+          </div>
+        </>
+      )}
+
+      {!inCards && !finished && (
+        <QuestionCard
+          // key: 문제가 바뀔 때마다 카드 상태(고른 보기, 채점 결과)를 새로 시작
+          key={questions[qIndex].question_id}
+          question={questions[qIndex]}
+          number={qIndex + 1}
+          total={questions.length}
+          showNumber={false}
+          skippable
+          onSubmit={(answer) => submitAnswer(questions[qIndex], answer)}
+          onNext={qIndex === questions.length - 1 ? finish : () => setStep(step + 1)}
+          nextLabel={qIndex === questions.length - 1 ? '결과 보기' : '다음 문제'}
+        />
+      )}
+
+      {finished && <LessonResult mode={mode} words={lesson.words} graded={graded} done={done} onCoinsShown={previewGain} />}
+    </>
   )
 }
 
 export default function LessonPage() {
-  const { isLoggedIn } = useAuth()
-  // 미리보기를 다시 볼 때마다 key를 바꿔 ResultPreview를 새로 그림 (애니메이션 처음부터)
-  const [previewKey, setPreviewKey] = useState(0)
+  const { lessonId } = useParams()
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const { isLoggedIn, trialRecord } = useAuth()
+  // 들어올 때 이미 체험했는지 (useState 초기값은 처음 한 번만 계산)
+  // - 체험 결과 화면에서 setTrial(true)로 기록이 생겨도 결과가 "체험은 1번만" 안내로 바뀌지 않게 함
+  const [trialUsedOnEntry] = useState(() => Boolean(trialRecord))
 
-  return (
-    <section className="page">
-      <h1 className="page-title">오늘의 레슨</h1>
-      <Empty title="레슨 화면을 준비 중이에요" hint="단어 카드 5장을 본 뒤 테스트 5문제를 풀어요" />
+  const review = searchParams.get('mode') === 'review'
+  let body
 
-      {isLoggedIn && (
-        <article className="panel devpanel">
-          <p className="muted small">개발 모드: 레슨 결과 미리보기 (예시 값, 서버 저장 없음)</p>
-          <button type="button" onClick={() => setPreviewKey((k) => k + 1)}>
-            {previewKey ? '다시 보기' : '결과 미리보기'}
-          </button>
-        </article>
-      )}
-      {isLoggedIn && previewKey > 0 && <ResultPreview key={previewKey} result={SAMPLE_LESSON_RESULT} />}
-    </section>
-  )
+  if (isLoggedIn) {
+    body = <LessonFlow key={location.pathname + location.search} mode={review ? 'review' : 'lesson'} lessonKey={lessonId} />
+  } else if (review || lessonId !== 'today') {
+    // 체험 모드는 1장 첫 레슨만. 추가 학습·다시 보기는 로그인 필요
+    body = (
+      <Locked
+        title="로그인하면 열려요"
+        condition="체험 모드에서는 1장 첫 레슨만 할 수 있어요"
+        action={
+          <Link to="/account?auth=login" className="button primary">
+            로그인 / 가입
+          </Link>
+        }
+      />
+    )
+  } else if (trialUsedOnEntry) {
+    body = (
+      <Locked
+        title="체험은 1번만 할 수 있어요"
+        condition="로그인하면 기록이 저장되고 다음 레슨이 열려요"
+        action={
+          <Link to="/account?auth=login" className="button primary">
+            로그인 / 가입
+          </Link>
+        }
+      />
+    )
+  } else {
+    body = <LessonFlow key={location.pathname} mode="trial" lessonKey="today" />
+  }
+
+  return <section className="page lesson-page">{body}</section>
 }

@@ -287,7 +287,7 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 답변 모델 | `.env`의 `LLM_CHAT_MODEL` (현재 `gpt-6-luna`). 비어 있거나 `OPENAI_API_KEY`가 없으면 `503 LLM_UNAVAILABLE`. 프롬프트 버전 `chat-v2` (`backend/app/chat/prompts.py`) |
-| 답변 말투 | 마스코트 냥이(여자 고양이) 말투. 답변 프롬프트 3개(근거 답변·매매 권유·일반 설명)에 공통 말투 지시(`PERSONA`)를 붙여 모든 문장을 존댓말 "~요"로 끝내게 함. 문장 끝 "냥"은 모델이 쓰지 않고 응답 직전에 코드로 붙임(`app/chat/persona.py`의 `apply_nyang`): 문장 2개마다(2번째, 4번째 ...)와 마지막 문장. 문장 끝 기준은 "요" 또는 "다" + (근거 번호) + (`.` `?` `!`·줄바꿈·글 끝)이며 "~습니다" 문장도 포함. "필요", "중요" 같은 "~요" 명사로 끝난 문장은 어미를 붙여 끝맺음(필요·중요 → 해요, 소요 → 돼요, 강요·수요·개요·요요·주요 → 예요). 모델이 붙인 "냥"은 지운 뒤 다시 붙임. 고정 문구(차단·근거 없음·거절·일반 설명 표시·앱 사용법)도 같은 함수를 거치며, 명세의 인용 문구는 "냥"을 붙이기 전 원문. 오류 메시지(한도 초과·잠금·일시 오류)는 적용하지 않음 |
+| 답변 말투 | 마스코트 냥이(여자 고양이) 말투인 냥체. 적용 범위는 챗봇의 모든 답변이며 근거 부재 거절(F-16)과 투자 권유 거절(F-18) 문구도 포함. 모든 설명 문장 끝에 "냥"을 붙임: 설명 "~다냥", 질문 "~냥?", 제안 "~자냥", 격려 "잘했다냥". 단어 속 글자는 바꾸지 않음(금융 용어를 정확히 보여야 하므로). 숫자, 금융 용어, 출처 표시, 인용문에는 적용하지 않음. 표와 목록 항목에는 붙이지 않고 설명 문장에만 붙임. 명령형 금지("사라냥", "팔아라냥"처럼 투자 권유로 읽히는 형태). 거절 문구는 어미만 바꾸고 뜻은 그대로 유지(예: "확인 가능한 근거가 없다냥"). 게임 캐릭터의 이름이나 대사는 쓰지 않음 |
 | 질문 임베딩 | `RAG_EMBED_MODEL`(기본 `text-embedding-3-small`). 적재와 같은 모델이어야 하며, 바꾸면 전체 재적재 |
 | LLM 호출 수 | 질문 1개에 분류 1회 + 임베딩 1회 + 답변 1회. 개념 질문의 근거 답변이 실패하면 일반 설명 1회 추가 (최대 3회) |
 | 대화 맥락 (F-19) | 세션 대화 중 최근 3개(질문·답변 문장)를 분류 단계에 함께 보냄. 세션 로그인(F-03) 전이라 개발 모드에서는 회원별 고정 개발용 세션 사용 |
@@ -758,6 +758,52 @@ Nov 30, 2026 · @안현우
 }
 ```
 
+레슨 시작 응답 예시 (`POST /api/learn/lessons/{id}/start`, 요청 본문 `{"kind": "today"}`)
+
+- 경로의 `{id}`에 레슨 번호 대신 `today`(오늘의 레슨) 또는 `next`(추가 학습)를 넣으면 서버가 진도상 다음 레슨을 고름 (제안)
+- `words`는 단어 카드 5장, `questions`는 테스트 5문제(정답·해설 제외). `retry = true`는 전날까지 틀린 문항 재출제("다시" 태그)
+- `materials`는 `learn_questions.materials` 그대로. 뜻 맞추기(`meaning`)는 `underline`(밑줄 위치), 빈칸(`blank`)은 문장 안 `(   )`
+- 체험 모드(비로그인)는 같은 형식으로 1장 첫 레슨만 응답하고 기록은 세션에 보관
+
+```json
+{
+  "lesson_id": 1,
+  "kind": "today",
+  "chapter_no": 1,
+  "chapter_title": "주식",
+  "seq": 1,
+  "title": "주식과 시장 지수",
+  "extra_used_today": 0,
+  "words": [
+    {"term": "상장", "english": "Listing", "explanation": "회사 주식을 거래소에서 사고팔 수 있게 등록하는 것",
+     "example": {"sentence": "...", "underline": {"start": 0, "end": 2, "text": "상장"}, "source_type": "news",
+                 "source_title": "...", "publisher": "...", "published_at": "2026-11-27", "source_url": "..."},
+     "related": ["공모", "청약"]}
+  ],
+  "questions": [
+    {"question_id": 5501, "term": "상장", "level": "하수", "qtype": "blank", "prompt": "...(   )...",
+     "materials": {"sentence": "...", "source_type": "disclosure", "source_title": "...", "publisher": "DART",
+                   "published_at": "2026-11-30", "source_url": "..."},
+     "choices": ["공시", "상장", "배당", "등기"], "retry": false}
+  ]
+}
+```
+
+답안 제출 응답 예시 (`POST /api/learn/answers`, 요청 본문 `{"lesson_id": 1, "question_id": 5501, "answer": "2"}`)
+
+- `answer`는 고른 보기 번호(1부터). \[건너뛰기\]는 `"answer": null`로 보내고 오답과 같게 채점
+- 정답(`answer`)과 해설은 이 응답에서 처음 내려줌
+
+```json
+{"question_id": 5501, "result": "correct", "answer": "2", "explanation": "...", "source_url": "..."}
+```
+
+- `result`: `correct` / `wrong` / `skipped`
+
+다시 보기 응답 예시 (`GET /api/learn/lessons/{id}`): 레슨 시작 응답에서 `questions`, `kind`, `extra_used_today`를 뺀 형식
+
+문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
+
 챗봇 응답 예시 (`POST /api/chat`)
 
 ```json
@@ -893,6 +939,31 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | backend·frontend | `app` 프로필. db healthcheck 통과 후 backend 시작, frontend만 80 포트 개방 |
 | pipeline | `batch` 프로필. db healthcheck 통과 후 실행, 볼륨 연결 없음 |
 | 남은 작업 | `backend/`, `frontend/`, `pipeline/`의 Dockerfile 작성, EC2 배포 시 db 포트 매핑 제거, 배포 시 `alembic upgrade head` 실행 단계 추가 |
+
+### 9-4. DB 작업 흐름 (로컬 시험 후 서버 반영)
+
+서버 DB(`10.10.0.160`)가 기준 DB이며, 서버 DB에 쓰는 작업은 로컬 DB(`docker compose up -d`로 실행한 db 컨테이너)에서 먼저 시험하고 결과 검토와 승인 후에만 서버 DB에 반영
+
+| 구분 | 내용 |
+| --- | --- |
+| 적용 대상 | 스키마 마이그레이션(`alembic upgrade`, `alembic downgrade`), 데이터 적재·수정·삭제, 수동 SQL, 파이프라인 적재 |
+| 예외 | 서버 DB 조회와 상태 확인 같은 읽기 전용 작업 (`check_db.py` 등) |
+| 승인 | 작업을 지시한 담당자가 로컬 시험 결과를 검토하고 명시적으로 승인. 승인은 작업마다 따로 받음 |
+
+진행 순서
+
+1. 로컬 DB와 서버 DB의 버전 비교: `alembic_version` 리비전, 주요 테이블 행 수
+2. 버전 차이가 있을 때만 로컬 DB를 서버 DB로 최신화
+   - 로컬 DB 백업: `pg_dump -Fc`로 `data/db_backup/`에 저장 (`data/`는 커밋 제외 경로)
+   - 서버 DB 내보내기: `pg_dump -Fc --no-owner --no-privileges` (서버 계정의 소유자·권한 정보 제외)
+   - 로컬 DB 교체: `drop database finance with (force)`, `create database finance` 후 `pg_restore`로 복원
+   - 복원 후 두 DB의 리비전과 테이블별 행 수가 같은지 확인
+3. 로컬 DB에서 작업 시험. 시험 전 접속 대상이 로컬 DB인지 확인 (`.env`의 `POSTGRES_*` 값)
+4. 시험 결과 보고: 변경된 테이블과 행 수, 마이그레이션 리비전, 오류 여부
+5. 승인 후 같은 작업을 서버 DB에 반영
+6. 반영 후 서버 DB의 결과를 확인해 보고
+
+- `pg_dump`, `pg_restore`는 서버와 같은 PostgreSQL 16 버전인 db 컨테이너 안에서 실행 (`docker exec finance_final_prj-db-1 pg_dump ...`)
 
 ## 10. 테스트 및 품질
 

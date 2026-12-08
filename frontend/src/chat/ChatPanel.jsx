@@ -1,0 +1,170 @@
+// CMP-01 챗봇 창 (screen_spec 15절)
+// - E02 머리글(마스코트, "냥이에게 질문하기", [닫기])과 안내, E03 검색 범위 안내
+// - E04 추천 질문: 대화가 비어 있을 때만
+// - E06 대화 영역: 질문 → 답변(ChatAnswer). 처음 열 때 GET /api/chat/history로 이전 대화 복원
+// - E08 입력창(500자), E09 오늘 남은 질문 N회 (답변 응답의 remaining_today. 첫 답변 전에는 알 수 없어 표시하지 않음)
+// - 오류: LLM 실패·기타 오류는 해당 질문에만 안내 + [다시 시도], 하루 한도(429 RATE_LIMITED)는 입력창 비활성
+// - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api.js'
+import { IconClose } from '../components/icons.jsx'
+import ChatAnswer from './ChatAnswer.jsx'
+import { getChatSample, sampleAnswer } from './sampleChat.js'
+
+const MAX_CHARS = 500
+const SUGGESTIONS = ['오늘 배운 내용 요약해 줘', '전환사채가 뭐야?', '관리종목은 어떻게 지정돼?']
+
+// 개발 서버에서 예시 답변으로 대체할 오류인지
+// - API가 없거나 백엔드가 꺼진 경우(notImplemented)
+// - LLM 키가 없는 로컬 백엔드의 503 LLM_UNAVAILABLE (계정 화면 개발 패널에서 끌 수 있음)
+function shouldUseSample(error) {
+  if (error.notImplemented) return true
+  return import.meta.env.DEV && error.code === 'LLM_UNAVAILABLE' && getChatSample()
+}
+
+let nextId = 1
+
+export default function ChatPanel({ open, onClose }) {
+  // 메시지 하나: { id, question, status: 'pending' | 'done' | 'failed', turn(답변), error }
+  const [messages, setMessages] = useState([])
+  const [loaded, setLoaded] = useState(false)
+  const [remaining, setRemaining] = useState(null)
+  const [text, setText] = useState('')
+  const inputRef = useRef(null)
+  const endRef = useRef(null)
+
+  // 처음 열 때 한 번만 이전 대화 복원. 실패하면 빈 대화로 시작
+  useEffect(() => {
+    if (!open || loaded) return
+    let alive = true
+    api
+      .chatHistory()
+      .then((turns) => {
+        if (alive) setMessages(turns.map((t) => ({ id: nextId++, question: t.question, status: 'done', turn: t })))
+      })
+      .catch(() => {})
+      .finally(() => alive && setLoaded(true))
+    return () => {
+      alive = false
+    }
+  }, [open, loaded])
+
+  // 열릴 때 입력창에 포커스
+  useEffect(() => {
+    if (open) inputRef.current?.focus()
+  }, [open])
+
+  // 새 메시지가 생기면 맨 아래로 스크롤
+  useEffect(() => {
+    if (open) endRef.current?.scrollIntoView({ block: 'end' })
+  }, [messages, open])
+
+  const update = (id, patch) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)))
+
+  async function ask(question, retryId) {
+    const id = retryId ?? nextId++
+    if (retryId) update(id, { status: 'pending', error: null })
+    else setMessages((list) => [...list, { id, question, status: 'pending' }])
+    try {
+      let turn
+      try {
+        turn = await api.chatAsk(question)
+      } catch (e) {
+        if (!shouldUseSample(e)) throw e
+        turn = sampleAnswer(question)
+      }
+      update(id, { status: 'done', turn })
+      setRemaining(turn.remaining_today)
+    } catch (e) {
+      if (e.code === 'RATE_LIMITED') {
+        // 한도 초과: 질문을 대화에서 빼고 입력창 비활성
+        setMessages((list) => list.filter((m) => m.id !== id))
+        setRemaining(0)
+        return
+      }
+      const error = e.code === 'LLM_UNAVAILABLE' ? '답변을 만들지 못했어요' : e.message
+      update(id, { status: 'failed', error })
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault()
+    const question = text.trim()
+    if (!question) return
+    setText('')
+    ask(question)
+  }
+
+  const busy = messages.some((m) => m.status === 'pending')
+  const exhausted = remaining === 0
+
+  return (
+    <section
+      className="chat-panel"
+      role="dialog"
+      aria-label="냥이에게 질문하기"
+      hidden={!open}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <header className="chat-head">
+        <img src="/icons/mascot_face.webp" alt="" width="32" height="32" />
+        <strong>냥이에게 질문하기</strong>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="챗봇 닫기">
+          <IconClose />
+        </button>
+      </header>
+      <p className="chat-guide small muted">
+        매매 권유 없이 학습 자료와 공식 문서를 근거로 답해요
+        <br />
+        학습 자료·공시·보도자료에서 찾아요
+      </p>
+
+      <div className="chat-body" aria-live="polite">
+        {loaded && messages.length === 0 && (
+          <div className="chips chat-suggestions">
+            {SUGGESTIONS.map((q) => (
+              <button key={q} type="button" disabled={exhausted} onClick={() => ask(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className="chat-turn">
+            <p className="chat-bubble chat-bubble-question">{m.question}</p>
+            {m.status === 'pending' && <p className="muted small">냥이가 자료를 찾고 있어요</p>}
+            {m.status === 'done' && <ChatAnswer turn={m.turn} onNavigate={onClose} />}
+            {m.status === 'failed' && (
+              <div className="notice warn small chat-failed" role="alert">
+                <span>{m.error}</span>
+                <button type="button" className="small-button" onClick={() => ask(m.question, m.id)}>
+                  다시 시도
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+
+      <form className="chat-input" onSubmit={submit}>
+        {exhausted && <p className="small muted">오늘 질문 횟수를 모두 사용했어요</p>}
+        {!exhausted && remaining !== null && <p className="small muted">오늘 남은 질문 {remaining}회</p>}
+        <div className="chat-input-row">
+          <input
+            ref={inputRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={MAX_CHARS}
+            placeholder="개인 정보는 입력하지 마세요"
+            aria-label="질문 입력"
+            disabled={exhausted}
+          />
+          <button type="submit" className="primary" disabled={exhausted || busy || !text.trim()}>
+            보내기
+          </button>
+        </div>
+      </form>
+    </section>
+  )
+}

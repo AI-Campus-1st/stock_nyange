@@ -80,6 +80,35 @@ export const api = {
   analystSectors: () => request('/api/analyst/sectors'),
   analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),
 
+  // 레슨·단어 테스트 (F-34, F-37). 응답 형식은 docs/tech_spec.md 8-3 예시
+  // - lessonKey: 레슨 번호, 또는 'today'(오늘의 레슨) / 'next'(추가 학습)
+  startLesson: (lessonKey, kind) =>
+    request(`/api/learn/lessons/${encodeURIComponent(lessonKey)}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    }),
+  lessonReview: (lessonId) => request(`/api/learn/lessons/${encodeURIComponent(lessonId)}`),
+  // answer: 고른 보기 번호('1'부터). [건너뛰기]는 null
+  answerQuestion: (lessonId, questionId, answer) =>
+    request('/api/learn/answers', {
+      method: 'POST',
+      body: JSON.stringify({ lesson_id: lessonId, question_id: questionId, answer }),
+    }),
+  completeLesson: (lessonId) =>
+    request(`/api/learn/lessons/${encodeURIComponent(lessonId)}/complete`, { method: 'POST' }),
+  // 문항 이의 신고 (CMP-03-E05). reason: wrong_answer / ambiguous_choices / data_mismatch / other
+  reportQuestion: (questionId, reason, comment) =>
+    request(`/api/questions/${encodeURIComponent(questionId)}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, comment }),
+    }),
+
+  // 수료 보상과 모의 계좌 (F-39, 수료 사용자만)
+  rewardOptions: () => request('/api/rewards/options'),
+  claimReward: (stockCode) =>
+    request('/api/rewards/claim', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
+  mockAccount: () => request('/api/me/mock-account'),
+
   // 계정 (tech_spec 8-3)
   signup: (nickname, password) =>
     request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
@@ -98,4 +127,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
     }),
+  // 챗봇 (CMP-01, F-13~F-19, F-25)
+  chatAsk: (question) => request('/api/chat', { method: 'POST', body: JSON.stringify({ question }) }),
+  chatHistory: () => request('/api/chat/history'),
 }
