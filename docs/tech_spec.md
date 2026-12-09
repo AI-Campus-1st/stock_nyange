@@ -831,6 +831,24 @@ Nov 30, 2026 · @안현우
 
 관심 종목 삭제 (`DELETE /api/me/watchlist/{code}`): 성공 `204`. 등록하지 않은 종목이어도 `204`
 
+관심 종목 업종 요약 응답 예시 (`GET /api/me/watchlist/sector-trends`): 프로필 탭 관심 종목(SCR-08-E07)
+
+- `items`: 관심 종목 목록(`GET /api/me/watchlist`)과 같은 항목·순서에 두 값을 붙임
+  - `sector_trend`: 업종 트렌드(`mart_sector_trend`, 6-5) 1·3·6개월. 대장주·시장 수익률은 %, 차이는 %p. 그 업종의 트렌드가 없으면 `null`
+  - `comparison`: 내 종목 vs 대장주 1·6개월. 업종 대장주 비교(`GET /api/stocks/{code}/peers`)의 `comparison`과 같은 계산. 최신 업종표에 없는 종목이면 `null`
+
+```json
+{
+  "base_date": "2026-12-02",
+  "items": [
+    {"code": "051900", "name": "LG생활건강", "market": "KOSPI", "sector": "필수소비재", "added_on": "2026-12-08", "data_status": "ok",
+     "sector_trend": {"1m": {"leader_return": 3.1, "market_return": -6.4, "excess_return": 9.5, "trend": "시장보다 강함"}, "3m": {}, "6m": {}},
+     "comparison": {"1m": {"stock_return": 8.4, "leader_return": 3.1, "leaders_used": 3, "diff": 5.3, "label": "stronger"}, "6m": {}}}
+  ],
+  "limit": 30
+}
+```
+
 업종 대장주 비교 응답 예시 (`GET /api/stocks/{code}/peers`)
 - 기준일(`base_date`): 종목→업종 대응표(`stock_sectors`)의 최신 기준일(업종 대장주 마트와 같은 날 적재). 순위·대장주도 이 대응표의 시가총액으로 계산(마트는 상위 3개만 저장해 대상 종목이 상위권이면 다음 순위를 채울 수 없음). 수익률은 기준일까지 20·120거래일 시가총액 변화율(%, 소수 첫째 자리)
 - `rank`: 업종 내 시가총액 순위. `leaders`는 자신을 뺀 상위 3종목, 업종 보통주가 4개 미만이면 있는 만큼(`few_peers: true`)

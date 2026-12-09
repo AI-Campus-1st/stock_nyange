@@ -1,10 +1,10 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger,
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, Numeric, SmallInteger,
                         String, Text, UniqueConstraint)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -230,6 +230,29 @@ class StockSector(Base):
     market: Mapped[str] = mapped_column(String(10), nullable=False)
     sector_name: Mapped[str] = mapped_column(Text, nullable=False)
     market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class MartSectorTrend(Base):
+    '''업종 트렌드 지표 (파이프라인 sector_trend 적재, 백엔드는 조회만). 수익률은 비율(0.128 = 12.8%)'''
+
+    __tablename__ = 'mart_sector_trend'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(10), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, primary_key=True)
+    sector_size: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    leader_return_1m: Mapped[float | None] = mapped_column(Float)
+    market_return_1m: Mapped[float | None] = mapped_column(Float)
+    excess_return_1m: Mapped[float | None] = mapped_column(Float)
+    leader_return_3m: Mapped[float | None] = mapped_column(Float)
+    market_return_3m: Mapped[float | None] = mapped_column(Float)
+    excess_return_3m: Mapped[float | None] = mapped_column(Float)
+    leader_return_6m: Mapped[float | None] = mapped_column(Float)
+    market_return_6m: Mapped[float | None] = mapped_column(Float)
+    excess_return_6m: Mapped[float | None] = mapped_column(Float)
+    trend_1m: Mapped[str | None] = mapped_column(String(10))
+    trend_3m: Mapped[str | None] = mapped_column(String(10))
+    trend_6m: Mapped[str | None] = mapped_column(String(10))
 
 
 class RawCorpCode(Base):
