@@ -4,6 +4,7 @@
 // - E06 대화 영역: 질문 → 답변(ChatAnswer). 처음 열 때 GET /api/chat/history로 이전 대화 복원
 // - E08 입력창(500자), E09 오늘 남은 질문 N회 (답변 응답의 remaining_today. 첫 답변 전에는 알 수 없어 표시하지 않음)
 // - 오류: LLM 실패·기타 오류는 해당 질문에만 안내 + [다시 시도], 하루 한도(429 RATE_LIMITED)는 입력창 비활성
+// - 근거 없음 답변이 마지막 답변이면 [일반 정보 찾아보기] 버튼 → 같은 질문을 웹 검색으로 다시 요청 (#257)
 // - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
@@ -25,7 +26,7 @@ function shouldUseSample(error) {
 let nextId = 1
 
 export default function ChatPanel({ open, onClose }) {
-  // 메시지 하나: { id, question, status: 'pending' | 'done' | 'failed', turn(답변), error }
+  // 메시지 하나: { id, question, web(웹 검색 요청 여부), status: 'pending' | 'done' | 'failed', turn(답변), error }
   const [messages, setMessages] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [remaining, setRemaining] = useState(null)
@@ -61,14 +62,14 @@ export default function ChatPanel({ open, onClose }) {
 
   const update = (id, patch) => setMessages((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)))
 
-  async function ask(question, retryId) {
+  async function ask(question, retryId, web = false) {
     const id = retryId ?? nextId++
     if (retryId) update(id, { status: 'pending', error: null })
-    else setMessages((list) => [...list, { id, question, status: 'pending' }])
+    else setMessages((list) => [...list, { id, question, web, status: 'pending' }])
     try {
       let turn
       try {
-        turn = await api.chatAsk(question)
+        turn = await api.chatAsk(question, web)
       } catch (e) {
         if (!shouldUseSample(e)) throw e
         turn = sampleAnswer(question)
@@ -97,6 +98,8 @@ export default function ChatPanel({ open, onClose }) {
 
   const busy = messages.some((m) => m.status === 'pending')
   const exhausted = remaining === 0
+  // 서버는 마지막 답변이 같은 질문의 근거 없음일 때만 웹 검색을 받으므로 마지막 메시지에만 버튼
+  const lastId = messages.at(-1)?.id
 
   return (
     <section
@@ -131,13 +134,21 @@ export default function ChatPanel({ open, onClose }) {
         )}
         {messages.map((m) => (
           <div key={m.id} className="chat-turn">
-            <p className="chat-bubble chat-bubble-question">{m.question}</p>
-            {m.status === 'pending' && <p className="muted small">냥이가 자료를 찾고 있어요</p>}
-            {m.status === 'done' && <ChatAnswer turn={m.turn} onNavigate={onClose} />}
+            <p className="chat-bubble chat-bubble-question">{m.web ? `일반 정보 찾아보기: ${m.question}` : m.question}</p>
+            {m.status === 'pending' && (
+              <p className="muted small">{m.web ? '냥이가 웹에서 찾고 있어요' : '냥이가 자료를 찾고 있어요'}</p>
+            )}
+            {m.status === 'done' && (
+              <ChatAnswer
+                turn={m.turn}
+                onNavigate={onClose}
+                onWebSearch={m.id === lastId && !busy && !exhausted ? () => ask(m.question, undefined, true) : null}
+              />
+            )}
             {m.status === 'failed' && (
               <div className="notice warn small chat-failed" role="alert">
                 <span>{m.error}</span>
-                <button type="button" className="small-button" onClick={() => ask(m.question, m.id)}>
+                <button type="button" className="small-button" onClick={() => ask(m.question, m.id, m.web)}>
                   다시 시도
                 </button>
               </div>

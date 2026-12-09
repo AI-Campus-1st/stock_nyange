@@ -1,4 +1,4 @@
-'''LLM 호출 (OpenAI): JSON 응답 생성과 임베딩
+'''LLM 호출 (OpenAI): JSON 응답 생성, 임베딩, 웹 검색 답변
 
 - 챗봇 서비스는 LLMClient 형식에만 의존하고, 테스트에서는 가짜 구현으로 교체 (get_llm 의존성)
 - 전송 데이터는 tech_spec 8-2 계약을 따름: 질문·대화 내용·근거 청크만 보내고 닉네임·user_id·세션 ID는 보내지 않음
@@ -20,6 +20,8 @@ class LLMClient(Protocol):
     def complete_json(self, system: str, messages: list[dict], max_tokens: int) -> dict: ...
 
     def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+    def web_answer(self, system: str, question: str, max_tokens: int) -> tuple[str, list[dict]]: ...
 
 
 class OpenAIClient:
@@ -63,6 +65,23 @@ class OpenAIClient:
         except OpenAIError as exc:
             raise LLMUnavailable(type(exc).__name__) from exc
         return [item.embedding for item in response.data]
+
+    def web_answer(self, system: str, question: str, max_tokens: int) -> tuple[str, list[dict]]:
+        '''Responses API + web_search 도구. 답변 글과 참고한 웹 페이지 목록([{title, url}]) 반환 (질문만 전송)'''
+        from openai import OpenAIError
+
+        try:
+            response = self._client.responses.create(
+                model=self._chat_model, instructions=system, input=question,
+                tools=[{'type': 'web_search'}], max_output_tokens=max_tokens,
+            )
+        except OpenAIError as exc:
+            raise LLMUnavailable(type(exc).__name__) from exc
+        pages = [{'title': getattr(a, 'title', '') or '', 'url': a.url}
+                 for item in response.output if item.type == 'message'
+                 for part in item.content for a in (getattr(part, 'annotations', None) or [])
+                 if a.type == 'url_citation']
+        return response.output_text or '', pages
 
 
 def get_llm() -> LLMClient:

@@ -43,6 +43,7 @@ def test_idempotent():
 
 
 def test_fixed_messages_end_with_nyang():
-    for message in [prompts.OFF_TOPIC_MESSAGE, prompts.NO_EVIDENCE_MESSAGE, prompts.ADVICE_REFUSAL, prompts.APP_HELP_MESSAGE]:
-        assert apply_nyang(message).rstrip('.').endswith('냥')
-    assert apply_nyang(prompts.NO_EVIDENCE_MESSAGE).startswith('확인 가능한 근거가 없다냥.')
+    for message in [prompts.OFF_TOPIC_MESSAGE, prompts.NO_EVIDENCE_MESSAGE, prompts.ADVICE_REFUSAL, prompts.APP_HELP_MESSAGE,
+                    prompts.WEB_NOTICE]:
+        assert apply_nyang(message).rstrip('.?').endswith('냥')
+    assert apply_nyang(prompts.NO_EVIDENCE_MESSAGE) == '이 앱에서는 정확한 정보를 찾아볼 수 없다냥. 대신 일반적인 정보를 찾아볼까냥?'
