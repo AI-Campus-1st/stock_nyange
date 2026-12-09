@@ -370,6 +370,7 @@ Nov 30, 2026 · @안현우
 | 모의 계좌 지급 | 외부 증권사·은행 연동 없이 DB의 가상 보유 기록과 수집한 종가로 계산. 지급 종목(`reward_stock_options`)은 업종별 시가총액 1위(6-1의 8-1단계). 수료 사용자가 1개 선택 → 가상 지급 금액 1,000,000원 ÷ 지급일 종가(지급일 이전 가장 최근 거래일, KRX 일별 시세)로 `shares`(소수 6자리, 아래 버림) 계산해 `user_mock_holdings` 저장. 평가금액(원 단위 반올림)·수익률(%, 소수 2자리)은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가. 수정주가가 아니어서 지급 후 액면분할·병합 종목은 수익률이 틀어지는 한계 |
 | 맞춤 문제 | 6-1의 10단계가 매주 수료 사용자 관심 종목에 대해 `purpose = 'custom'` 문항 후보 생성, 도전 탭 "내 종목" 묶음으로 출제(최근 공시 위험 유형, 대장주 대비 흐름). 검수 부담을 줄이기 위해 맞춤 문항은 템플릿 자동 검사만 통과하면 출제하고 표본 검수 (제안, 11-2) |
 | 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
+| 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급) |
 | 출제 금지 | 매매 판단을 묻는 문항, 미래 예측 문항 |
 
 ### 6-7. 실데이터 문항 생성 (F-36, 도전)
@@ -705,7 +706,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 잠긴 챕터면 `403 LESSON_LOCKED` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항(정답 제외). 잠긴 유형은 `403 LESSON_LOCKED` | 로그인 | F-44, F-36 |
 | POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거 | 로그인 | F-44, F-40 |
-| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신) | 세션 | F-34, F-38, F-39 |
+| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신). 비로그인이면 체험 완료 표시 | 세션 | F-34, F-38, F-39 |
 | POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
 | POST | `/api/rewards/claim` | 지급 종목 선택 → 모의 계좌 지급 (1회). 목록에 없는 종목 `404 STOCK_NOT_FOUND`, 중복 `409 REWARD_ALREADY_CLAIMED` | 로그인 (수료) | F-39 |
@@ -738,6 +739,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/auth/login` | 로그인 (`nickname`, `password`). 응답 `nickname`, `must_change_password`(임시 비밀번호 로그인이면 true). `401 LOGIN_FAILED`, `429 RATE_LIMITED`, `403 ACCOUNT_SUSPENDED`, `401 TEMP_PASSWORD_EXPIRED` | - | F-03 |
 | POST | `/api/auth/logout` | 로그아웃 (서버 세션과 쿠키 삭제). 로그인하지 않았어도 `204` | 세션 | F-03 |
 | PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`), 성공 `204`. 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422 INVALID_PASSWORD`, 현재 값과 같음 `422 SAME_PASSWORD`, 실패 누적 `429 RATE_LIMITED`. 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전(POP-08)에도 호출 가능 | 로그인 | F-03 |
+| GET | `/api/learn/trial` | 이 세션의 마친 체험 기록 (레슨, 맞힌 수·문제 수, 체험한 단어). 없거나 마치기 전이면 `null`. 로그인 직후 POP-02 요약에도 사용 | 불필요 | F-01, F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
 | DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제), 성공 `204`. 본문(선택) `reasons`(사유 코드 배열, 6-4 탈퇴 사유 설문의 코드만, 아니면 `422`), `comment`(500자 이하). 사유나 의견이 있을 때만 익명 설문 1행 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |

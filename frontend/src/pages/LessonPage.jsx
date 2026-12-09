@@ -5,7 +5,7 @@
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
 // - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
 //   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
-// - 체험 모드는 로그인 전이라 레슨 API를 쓸 수 없어 예시 레슨 사용 (서버 체험 세션 구현 전)
+// - 체험 모드도 같은 레슨 API(시작·답안·완료) 사용. 서버가 비로그인이면 1장 첫 레슨을 체험 세션에 기록 (app/trial.py)
 // - 테스트 문제가 없는 레슨(단어 문항이 아직 없는 단어만 있음)은 카드 다음에 바로 레슨 완료
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -213,7 +213,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
 /* ---------- 레슨 진행 ---------- */
 
 function LessonFlow({ mode, lessonKey }) {
-  const { setTrial } = useAuth()
+  const { reloadTrial } = useAuth()
   const { previewGain, reload } = useWallet()
   const { reload: reloadGraduated } = useGraduated()
   const [load, setLoad] = useState({ loading: true, lesson: null, error: null })
@@ -227,7 +227,7 @@ function LessonFlow({ mode, lessonKey }) {
     setLoad({ loading: true, lesson: null, error: null })
     const call =
       mode === 'trial'
-        ? Promise.resolve({ ...devLesson('today'), devFallback: true })
+        ? withDevFallback(() => api.startLesson('today', 'today'), devLesson('today'))
         : mode === 'review'
           ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
           : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
@@ -263,7 +263,8 @@ function LessonFlow({ mode, lessonKey }) {
   async function finish() {
     setStep((s) => s + 1)
     if (mode === 'trial') {
-      setTrial(true) // 체험 기록 표시 (로그인 후 POP-02에서 저장 여부 확인)
+      // 체험 완료 기록 (로그인 후 POP-02에서 저장 여부 확인). 결과 화면은 화면의 채점 결과로 표시
+      if (!lesson.devFallback) await api.completeLesson(lesson.lesson_id).then(reloadTrial).catch(() => {})
       return
     }
     const correct = graded.filter((g) => g.result === 'correct').length
@@ -353,7 +354,7 @@ export default function LessonPage() {
   const location = useLocation()
   const { isLoggedIn, trialRecord } = useAuth()
   // 들어올 때 이미 체험했는지 (useState 초기값은 처음 한 번만 계산)
-  // - 체험 결과 화면에서 setTrial(true)로 기록이 생겨도 결과가 "체험은 1번만" 안내로 바뀌지 않게 함
+  // - 체험 결과 화면에서 기록이 생겨도(reloadTrial) 결과가 "체험은 1번만" 안내로 바뀌지 않게 함
   const [trialUsedOnEntry] = useState(() => Boolean(trialRecord))
 
   const review = searchParams.get('mode') === 'review'

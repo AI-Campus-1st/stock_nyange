@@ -4,7 +4,7 @@
 // - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) POP-08을 임시 비밀번호 입력란과 함께 열기
-// - 개발 모드 패널: 학습 상태·체험 기록 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
+// - 개발 모드 패널: 학습 상태 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
@@ -23,7 +23,7 @@ import { STAGES } from '../learn/sampleData.js'
 import { useToast } from '../toast.jsx'
 
 export default function AccountPage() {
-  const { user, isLoggedIn, mustChangePassword, trialRecord, setTrial, logIn, passwordChanged, logOut } = useAuth()
+  const { user, isLoggedIn, mustChangePassword, trialRecord, clearTrial, logIn, passwordChanged, logOut } = useAuth()
   const { stage, setStage } = useLearnPreview()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -68,7 +68,7 @@ export default function AccountPage() {
   }
 
   function handleTrialDone() {
-    setTrial(false)
+    clearTrial()
     navigate('/learn')
   }
 
@@ -133,12 +133,6 @@ export default function AccountPage() {
 
       <article className="panel devpanel">
         <p className="muted small">개발 모드 (예시 데이터 전환)</p>
-        {!isLoggedIn && (
-          <label className="toggle">
-            <input type="checkbox" checked={Boolean(trialRecord)} onChange={(e) => setTrial(e.target.checked)} />
-            체험 기록 있음 (로그인 후 POP-02 확인용 예시)
-          </label>
-        )}
         {/* LLM 키가 없는 로컬 백엔드에서 챗봇 확인용. 끄면 실제 오류 화면([다시 시도]) 확인 */}
         <label className="toggle">
           <input
