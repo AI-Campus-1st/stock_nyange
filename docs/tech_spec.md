@@ -961,6 +961,44 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
+프로필 응답 예시 (`GET /api/me/profile`)
+
+- `level`, `xp`, 배지는 `user_learning`에 저장된 값 그대로 (경험치·배지 지급 전에는 Lv.1, 경험치 0, 배지 없음). 레벨 규칙이 없어 화면은 경험치 막대 대신 경험치 숫자 표시
+- `week`는 학습 홈과 같은 계산. `chapters[].status`: `done`(레슨 모두 완료) / `open` / `locked`, `correct` / `total`은 맞힌 단어 수 / 레슨 단어 수
+- 챕터별 레슨 목록과 레슨 상태는 `GET /api/learn/chapters`
+
+```json
+{
+  "graduated": false, "completed_on": null, "level": 1, "xp": 0,
+  "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
+  "recent_badge": null, "badges_earned": 0,
+  "chapters": [
+    {"chapter_no": 1, "title": "주식", "status": "open", "correct": 1, "total": 148, "lessons_done": 1, "lessons_total": 30},
+    {"chapter_no": 2, "title": "금융", "status": "locked", "correct": 0, "total": 114, "lessons_done": 0, "lessons_total": 23}
+  ]
+}
+```
+
+학습 기록 응답 예시 (`GET /api/me/learning?month=2026-12&offset=0&limit=10`)
+
+- `month`(YYYY-MM, 기본 이번 달), `offset`(기본 0), `limit`(1~50, 기본 10)
+- `calendar.done_dates`는 그 달의 오늘의 레슨 완료일, `weeks`는 그 달에 걸친 주(월~일)별 완료일 수와 목표 달성(5일 이상) 여부
+- `lessons`는 완료한 레슨 최근 순. `correct`는 그 레슨 문제 중 시작일에 정답으로 기록된 수, `total`은 출제한 문제 수, `retry_words`는 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수 (`user_word_answers` 기준). 더 오래된 기록이 있으면 `has_more = true`
+- `badges`는 `user_learning.badges` 그대로
+
+```json
+{
+  "calendar": {"month": "2026-12", "done_dates": ["2026-12-09"],
+               "weeks": [{"monday": "2026-11-30", "done_days": 0, "achieved": false},
+                         {"monday": "2026-12-07", "done_days": 1, "achieved": false}],
+               "streak_weeks": 0},
+  "lessons": [{"learned_on": "2026-12-09", "lesson_id": 1, "chapter_no": 1, "chapter_title": "주식", "seq": 1,
+               "title": "코스피·주식·지수·코스닥·상장", "kind": "today", "correct": 1, "total": 5, "retry_words": 0}],
+  "has_more": false,
+  "badges": []
+}
+```
+
 단어장 요약 응답 예시 (`GET /api/me/words/summary`): 배운 단어(`user_words` 행 수)와 상태별 단어 수
 
 ```json

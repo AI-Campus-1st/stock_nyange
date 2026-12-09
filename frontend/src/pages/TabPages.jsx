@@ -1,7 +1,7 @@
 // 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
-// - 학습 탭은 학습 홈 API(learn/learnHome.js). 도전·프로필 탭은 학습 API 연동 전이라 learn/sampleData.js 예시 데이터 사용
+// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록 API(learn/learnHome.js). 도전 탭은 학습 API 연동 전이라 learn/sampleData.js 예시 데이터 사용
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -10,7 +10,7 @@ import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
-import { useLearnHome } from '../learn/learnHome.js'
+import { useLearnHome, useProfileData } from '../learn/learnHome.js'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
@@ -268,7 +268,13 @@ const ALWAYS_HIGHLIGHT = ['store', 'account', 'watchlist']
 
 function ProfileBody() {
   const { user } = useAuth()
-  const { data } = useLearnPreview()
+  const { data, loading, error, reload } = useProfileData(true)
+  if (loading) return <Loading lines={4} />
+  if (error) return <ErrorState message={error} onRetry={reload} />
+  return <ProfileSections data={data} user={user} />
+}
+
+function ProfileSections({ data, user }) {
   const p = data.profile
   const graduated = data.graduated
   const watch = useWatchSummary(graduated)
@@ -295,8 +301,12 @@ function ProfileBody() {
             이번 주 {data.week.done}/{data.week.goal}일 · {data.week.streak}주 연속
           </span>
         </div>
-        <ProgressBar value={p.xpPct} total={100} label="다음 레벨까지 경험치" />
-        <p className="small muted">최근 배지 · {p.recentBadge}</p>
+        {p.xpPct == null ? (
+          <p className="small">경험치 {p.xp}</p>
+        ) : (
+          <ProgressBar value={p.xpPct} total={100} label="다음 레벨까지 경험치" />
+        )}
+        <p className="small muted">최근 배지 · {p.recentBadge ?? '아직 없어요'}</p>
       </article>
     ),
     chapters: (
@@ -345,7 +355,8 @@ function ProfileBody() {
         <div className="row-between">
           <strong>배지</strong>
           <span className="small">
-            받은 배지 {p.badges.earned} / {p.badges.total}
+            받은 배지 {p.badges.earned}
+            {p.badges.total != null && ` / ${p.badges.total}`}
           </span>
         </div>
       </article>
@@ -353,13 +364,16 @@ function ProfileBody() {
     log: (
       <article className="panel">
         <strong>레슨 기록</strong>
+        {p.lessonLog.length === 0 && <p className="small muted">아직 마친 레슨이 없어요</p>}
         <ul className="log">
           {p.lessonLog.map((l) => (
             <li key={l.date + l.lesson} className="row-between small">
               <span>
                 {l.date} · {l.lesson} · {l.kind}
               </span>
-              <span>{l.score} / 5</span>
+              <span>
+                {l.score} / {l.total ?? 5}
+              </span>
             </li>
           ))}
         </ul>

@@ -82,6 +82,9 @@ export const api = {
 
   // 학습 탭 (SCR-01): 오늘의 레슨, 추가 학습, 주간 목표, 챕터 진도
   learnToday: () => request('/api/learn/today'),
+  // 프로필 탭 (SCR-08, F-34·F-38). learning params: { month: 'YYYY-MM', offset, limit }
+  profile: () => request('/api/me/profile'),
+  learning: (params = {}) => request(`/api/me/learning?${new URLSearchParams(params)}`),
   // 레슨·단어 테스트 (F-34, F-37). 응답 형식은 docs/tech_spec.md 8-3 예시
   // - lessonKey: 레슨 번호, 또는 'today'(오늘의 레슨) / 'next'(추가 학습)
   startLesson: (lessonKey, kind) =>
