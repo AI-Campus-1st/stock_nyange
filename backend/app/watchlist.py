@@ -14,6 +14,7 @@
 - 데이터 부족(data_status = insufficient): 기준일까지 최근 121거래일 중 시세가 빠진 날이 있는 종목 (신규 상장 등)
   - 6개월(120거래일) 수익률을 계산할 수 없어 맞춤 문제·대장주 비교에서 제외
 - 추가 오류: 업종표에 없는 종목 404 STOCK_NOT_FOUND, 이미 등록 409 ALREADY_IN_WATCHLIST, 30종목 초과 409 WATCHLIST_FULL
+  - 같은 종목 추가가 동시에 두 번 오면(버튼 두 번 누름) 두 번째는 저장 때 기본 키 중복으로 막혀 409 ALREADY_IN_WATCHLIST
 - 삭제는 등록하지 않은 종목이어도 204 (결과가 같으므로)
 '''
 
@@ -22,6 +23,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -138,7 +140,11 @@ def add_watch(db: Session, user_id: int, code: str, today: date) -> WatchItem:
         raise AppError(409, 'WATCHLIST_FULL', '최대 30종목까지 등록할 수 있어요')
     entry = UserWatchlist(user_id=user_id, stock_code=code, added_on=today)
     db.add(entry)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # 동시에 들어온 같은 종목 추가 요청이 먼저 저장한 경우
+        raise AppError(409, 'ALREADY_IN_WATCHLIST', '이미 등록한 종목이에요')
     return watch_items(db, [entry])[0]
 
 
