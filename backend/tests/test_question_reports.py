@@ -13,7 +13,8 @@ URL = '/api/questions/{}/report'
 
 def add_question(db_session, question_id=1):
     with db_session() as db:
-        db.add(LearnQuestion(question_id=question_id))
+        db.add(LearnQuestion(question_id=question_id, purpose='word', chapter_no=1, qtype='meaning', prompt='지문',
+                             answer='1', explanation='해설'))
         db.commit()
 
 

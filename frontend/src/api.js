@@ -80,6 +80,8 @@ export const api = {
   analystSectors: () => request('/api/analyst/sectors'),
   analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),
 
+  // 학습 탭 (SCR-01): 오늘의 레슨, 추가 학습, 주간 목표, 챕터 진도
+  learnToday: () => request('/api/learn/today'),
   // 레슨·단어 테스트 (F-34, F-37). 응답 형식은 docs/tech_spec.md 8-3 예시
   // - lessonKey: 레슨 번호, 또는 'today'(오늘의 레슨) / 'next'(추가 학습)
   startLesson: (lessonKey, kind) =>

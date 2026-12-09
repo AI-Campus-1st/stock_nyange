@@ -350,13 +350,13 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 챕터 | `learn_chapters`: 1 주식(주식 기초, 시장 심리·공포지수) / 2 금융(금융 기초, 금융상품) / 3 공시. 1~3장 모두 수료 조건. 2장은 도전 자료 세트만 있고 실데이터 문항 유형 없음. 공포지수는 뜻과 읽는 법만 배우는 단어이며 지수 값은 계산하지 않음 |
-| 오늘의 레슨 | 하루 1개 (날짜 기준 Asia/Seoul 자정). 진도상 다음 레슨을 `session_kind = 'today'`로 시작 |
+| 오늘의 레슨 | 하루 1개 (날짜 기준 Asia/Seoul 자정). 진도상 다음 레슨을 `session_kind = 'today'`로 시작. 오늘 시작하고 마치지 않은 오늘의 레슨·추가 학습은 다시 요청하면 같은 문제로 이어서 응답(횟수 차감 없음). 오늘의 레슨을 이미 마쳤으면 `409 TODAY_LESSON_DONE` |
 | 추가 학습 | 오늘의 레슨 완료 후 하루 최대 4회, 1회 = 다음 레슨 1개 (`session_kind = 'extra'`). 오늘의 레슨 미완료면 `409 TODAY_LESSON_REQUIRED`, 오늘 `extra` 4건이면 `409 EXTRA_LIMIT_REACHED`. 판단은 `user_lesson_progress`의 `learned_on`·`session_kind`로 서버에서 수행 |
 | 챕터 열림 | 챕터의 레슨을 모두 완료하면 다음 챕터 첫 레슨과 그 챕터의 도전 자료 세트·실데이터 유형 열림. 잠긴 챕터는 `403 LESSON_LOCKED` |
-| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md` |
+| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md`. 자동 묶음은 `pipeline/process/lessons.py`: 분류별(1장 주식·시장, 2장 금융·경제, 3장 기업·공시) 빈도 큰 순(같으면 가나다순)으로 5개씩, 마지막 레슨은 5개보다 적을 수 있음. 제목은 단어를 `·`로 연결, 작성자 `template:frequency`, 검수 완료로 적재. 이미 레슨이 있는 챕터는 다시 묶지 않음 |
 | 레슨 구성 | `learn_lesson_words`의 단어 5개 카드(`glossary.explanation`, `glossary.card`). 시작 시 단어 5개를 `user_words`에 `status = 'untested'`로 추가하고 테스트 5문제를 정해 `user_lesson_progress.question_ids`에 고정 |
-| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택 |
-| 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음) |
+| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택. 같은 조건이면 배운 날, 레슨 순서, 카드 순서. 검수 완료 단어 문항이 없는 단어는 건너뛰어 테스트 전으로 남기므로 문제가 5개보다 적을 수 있음(0개면 카드만 보고 레슨 완료) |
+| 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음). 같은 단어는 하루 1번만 기록에 반영하고, 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답. 단어를 처음 맞히면 코인 지급(단어마다 1번) |
 | 틀린 문항 재출제 (F-37) | 틀리면 그 문항을 `retry_question_id`에 저장하고 다음 날부터 같은 문항 그대로 출제(`last_wrong_on < 오늘` 조건), 맞힐 때까지 계속 출제. 관리자가 출제 중지한 문항(`reviewed = FALSE`, 6-10)이면 같은 단어의 다른 검수 완료 문항으로 대신 출제. 응답에 이전 출제 여부(`retry = true`)를 담아 화면에 "다시" 표시. 이번 레슨 단어 중 칸이 모자라 나오지 못한 단어는 `untested`로 남아 다음 테스트에 출제 |
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음 |
@@ -654,9 +654,9 @@ Nov 30, 2026 · @안현우
 
 | 메서드 | 경로 | 기능 | 인증 | 요구사항 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 문항 수 / 그 장 학습 탭 전체 문항 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
+| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
-| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 문항 수 / 그 장 학습 탭 전체 문항 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
+| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
 | GET | `/api/me/account` | 계정 화면: 로그인 여부, 닉네임, 가입일 | 세션 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
@@ -764,6 +764,7 @@ Nov 30, 2026 · @안현우
 
 - 경로의 `{id}`에 레슨 번호 대신 `today`(오늘의 레슨) 또는 `next`(추가 학습)를 넣으면 서버가 진도상 다음 레슨을 고름 (제안)
 - `words`는 단어 카드 5장, `questions`는 테스트 5문제(정답·해설 제외). `retry = true`는 전날까지 틀린 문항 재출제("다시" 태그)
+- `extra_used_today`는 이 레슨 전에 오늘 시작한 추가 학습 수 (화면은 +1해서 "추가 학습 N/4"로 표시)
 - `materials`는 `learn_questions.materials` 그대로. 뜻 맞추기(`meaning`)는 `underline`(밑줄 위치), 빈칸(`blank`)은 문장 안 `(   )`
 - 체험 모드(비로그인)는 같은 형식으로 1장 첫 레슨만 응답하고 기록은 세션에 보관
 
@@ -802,7 +803,38 @@ Nov 30, 2026 · @안현우
 
 - `result`: `correct` / `wrong` / `skipped`
 
-다시 보기 응답 예시 (`GET /api/learn/lessons/{id}`): 레슨 시작 응답에서 `questions`, `kind`, `extra_used_today`를 뺀 형식
+다시 보기 응답 예시 (`GET /api/learn/lessons/{id}`): 레슨 시작 응답에서 `questions`, `kind`, `extra_used_today`를 뺀 형식. 완료한 레슨만, 아니면 `403 LESSON_LOCKED`
+
+학습 홈 응답 예시 (`GET /api/learn/today`)
+
+- `today_lesson`: 오늘 시작한 오늘의 레슨, 없으면 진도상 다음 레슨. 모든 레슨을 마쳤으면 `null`
+- `retry_count`: 다음 테스트에 다시 나올 단어 수. `next_extra`: 추가 학습으로 할 다음 레슨(남은 횟수가 0이면 `null`)
+- `week.days`: 월~일 7칸, 오늘의 레슨을 마친 날 `true`. `streak_weeks`는 저장된 값 (주간 목표 갱신은 미구현)
+- `chapter`: 진행 중인 챕터의 레슨 단어 수(`total`)와 그중 맞힌 단어 수(`correct`)
+
+```json
+{
+  "graduated": false,
+  "today_lesson": {"lesson_id": 1, "chapter_no": 1, "chapter_title": "주식", "seq": 1, "title": "코스피·주식·지수·코스닥·상장",
+                   "words": ["코스피", "주식", "지수", "코스닥", "상장"], "completed": true},
+  "retry_count": 0,
+  "extra_remaining": 4,
+  "next_extra": {"lesson_id": 2, "chapter_no": 1, "chapter_title": "주식", "seq": 2, "title": "시가·체결·매수·종가·조정"},
+  "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
+  "chapter": {"chapter_no": 1, "title": "주식", "correct": 5, "total": 148}
+}
+```
+
+챕터 목록 응답 예시 (`GET /api/learn/chapters`): 레슨 상태 `done` / `in_progress`(시작하고 마치지 않음) / `open` / `locked`
+
+```json
+[
+  {"chapter_no": 1, "title": "주식", "status": "open",
+   "lessons": [{"lesson_id": 1, "seq": 1, "title": "코스피·주식·지수·코스닥·상장", "status": "done"},
+               {"lesson_id": 2, "seq": 2, "title": "시가·체결·매수·종가·조정", "status": "open"}]},
+  {"chapter_no": 2, "title": "금융", "status": "locked", "lessons": []}
+]
+```
 
 문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`, 없는 문항이면 `404 QUESTION_NOT_FOUND`. 의견은 앞뒤 공백을 지우고 비어 있으면 저장하지 않음
 
@@ -1001,13 +1033,16 @@ Nov 30, 2026 · @안현우
 | `LESSON_LOCKED` | 403 | 아직 열리지 않은 레슨·챕터 |
 | `TODAY_LESSON_REQUIRED` | 409 | 오늘의 레슨 완료 전 추가 학습 요청 |
 | `EXTRA_LIMIT_REACHED` | 409 | 오늘 추가 학습 4회를 모두 사용 |
+| `TODAY_LESSON_DONE` | 409 | 오늘의 레슨을 이미 마친 뒤 다시 오늘의 레슨 시작 요청 |
+| `LESSON_ALREADY_COMPLETED` | 409 | 이미 마친 레슨을 번호로 시작 요청 (다시 보기로 조회) |
+| `ALL_LESSONS_DONE` | 409 | 진도상 다음 레슨이 없음 (모든 레슨 완료) |
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
-| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음 |
+| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님 |
 | `LESSON_NOT_STARTED` | 409 | 시작하지 않은 레슨의 완료 요청 |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
 | `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |

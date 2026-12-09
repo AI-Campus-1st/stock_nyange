@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -325,6 +325,35 @@ class LearnLesson(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LearnLessonWord(Base):
+    '''레슨의 단어 (1레슨 최대 5개, word_no = 카드 순서). 같은 분류 안에서 한 단어는 한 레슨에서만 배움'''
+
+    __tablename__ = 'learn_lesson_words'
+    __table_args__ = (UniqueConstraint('term', 'category'),)
+
+    lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'), primary_key=True)
+    word_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    term: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
+class UserWord(Base):
+    '''회원별 단어 학습 상태: untested(테스트 전) / retry(다시 나올 예정) / correct(맞힘)'''
+
+    __tablename__ = 'user_words'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    learned_on: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='untested', nullable=False)
+    correct_count: Mapped[int] = mapped_column(SmallInteger, default=0, nullable=False)
+    wrong_count: Mapped[int] = mapped_column(SmallInteger, default=0, nullable=False)
+    last_answered_on: Mapped[date | None] = mapped_column(Date)
+    last_wrong_on: Mapped[date | None] = mapped_column(Date)
+    retry_question_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_questions.question_id'))
+
+
 class UserLearning(Base):
     '''경험치·레벨·배지·수료일 (수료일만 레슨 완료 API가 기록)'''
 
@@ -403,11 +432,27 @@ class BugReport(Base):
 
 
 class LearnQuestion(Base):
-    '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 문항 신고 대상 확인용으로 문항 ID만 조회)'''
+    '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 레슨 출제·채점과 문항 신고에 쓰는 열만 매핑
+    - 단어 문항(purpose = 'word')은 term·term_category로 용어 사전(glossary)과 연결
+    - reviewed = FALSE면 출제하지 않음 (관리자 웹 출제 중지 포함)
+    '''
 
     __tablename__ = 'learn_questions'
 
-    question_id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    question_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False)  # word / challenge / custom
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    term: Mapped[str | None] = mapped_column(Text)
+    term_category: Mapped[str | None] = mapped_column(String(20))
+    level: Mapped[str | None] = mapped_column(String(4))
+    qtype: Mapped[str] = mapped_column(String(30), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    materials: Mapped[dict | None] = mapped_column(JsonData)
+    choices: Mapped[list | None] = mapped_column(JsonData)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)  # 정답 보기 번호('1'부터)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
 class QuestionReport(Base):
