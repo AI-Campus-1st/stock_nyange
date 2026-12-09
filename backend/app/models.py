@@ -444,6 +444,21 @@ class UserMockHolding(Base):
     shares: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
 
 
+class WithdrawalSurvey(Base):
+    '''탈퇴 사유 설문 (회원탈퇴 API가 저장, 관리자 웹이 집계). 회원 ID 없이 익명 저장'''
+
+    __tablename__ = 'withdrawal_surveys'
+
+    survey_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    reasons: Mapped[list] = mapped_column(JSON().with_variant(ARRAY(Text), 'postgresql'), default=list, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    member_days: Mapped[int] = mapped_column(Integer, nullable=False)  # 가입 후 경과 일수
+    lessons_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    course_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_chapter: Mapped[int | None] = mapped_column(SmallInteger)  # 마지막으로 완료한 레슨의 챕터
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class BugReport(Base):
     '''버그 제보 (회원 앱이 등록, 관리자 웹이 상태·메모 관리). 회원 행이 지워져도 제보는 남고 user_id만 NULL
     - assignee_id는 관리자 계정(admin_users, 관리자 웹 전용) 참조. 백엔드는 쓰지 않아 외래 키 없이 매핑

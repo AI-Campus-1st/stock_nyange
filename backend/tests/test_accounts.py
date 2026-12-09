@@ -1,15 +1,16 @@
-'''가입·로그인·로그아웃·계정 정보·비밀번호 변경과 세션 인증 테스트 (F-03)'''
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴와 세션 인증 테스트 (F-03)'''
 
 from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from app.auth import SESSION_COOKIE, now_utc, token_hash
 from app.db import get_db
 from app.main import app
-from app.models import LoginAttempt, ServerSession, User
+from app.models import (BugReport, LearnChapter, LearnLesson, LoginAttempt, ServerSession, User, UserLearning,
+                        UserLessonProgress, UserWallet, WithdrawalSurvey)
 from app.passwords import hash_password
 
 PASSWORD = 'nyang-pass-1'
@@ -257,3 +258,61 @@ def test_temp_password_must_change_first(web, db_session):
         user = db.scalar(select(User).where(User.nickname == '냥이1'))
         assert not user.must_change_password and user.temp_password_expires_at is None
     assert web.get('/api/me/account').json()['must_change_password'] is False
+
+
+@pytest.fixture
+def fk_on(db_session):
+    '''SQLite는 외래 키 규칙을 기본으로 끄므로 켬 (PostgreSQL처럼 CASCADE·SET NULL 동작)'''
+    with db_session() as db:
+        db.execute(text('PRAGMA foreign_keys = ON'))
+
+
+def withdraw(web, body=None):
+    return web.request('DELETE', '/api/me', json=body)
+
+
+def test_withdraw_deletes_account_and_keeps_reports(web, db_session, fk_on):
+    signup(web)
+    web.get('/api/me/wallet')  # 지갑 행 생성
+    web.post('/api/bug-reports', json={'category': 'error', 'content': '화면이 멈춰요'})
+    with db_session() as db:
+        user_id = db.scalar(select(User.user_id).where(User.nickname == '냥이1'))
+        db.add(LearnChapter(chapter_no=1, title='1장', required_for_completion=True))
+        db.add(LearnLesson(lesson_id=1, chapter_no=1, seq=1, title='레슨', drafted_by='test', reviewed=True))
+        db.add(UserLessonProgress(user_id=user_id, lesson_id=1, session_kind='today', learned_on=now_utc().date(),
+                                  question_ids=[], completed_at=now_utc()))
+        db.add(UserLearning(user_id=user_id, completed_on=now_utc().date()))
+        db.commit()
+
+    r = withdraw(web, {'reasons': ['too_hard', 'no_time', 'too_hard'], 'comment': '  어려워요  '})
+    assert r.status_code == 204 and SESSION_COOKIE not in web.cookies  # 쿠키도 삭제 → 체험 모드
+    assert web.get('/api/me/account').json()['logged_in'] is False
+    with db_session() as db:
+        assert db.get(User, user_id) is None
+        for model in (ServerSession, UserWallet, UserLessonProgress, UserLearning):
+            assert db.scalar(select(func.count()).select_from(model).where(model.user_id == user_id)) == 0
+        report = db.scalar(select(BugReport))
+        assert report is not None and report.user_id is None  # 버그 제보는 남고 작성자만 NULL
+        survey = db.scalar(select(WithdrawalSurvey))
+        assert survey.reasons == ['too_hard', 'no_time'] and survey.comment == '어려워요'
+        assert (survey.member_days, survey.lessons_completed, survey.course_completed, survey.last_chapter) == (0, 1, True, 1)
+    assert login(web).status_code == 401  # 같은 닉네임으로 다시 로그인 불가
+    assert signup(web).status_code == 200  # 같은 닉네임으로 다시 가입 가능
+
+
+def test_withdraw_survey_is_optional(web, db_session, fk_on):
+    signup(web)
+    assert withdraw(web).status_code == 204  # 본문 없이
+    signup(web, '냥이2')
+    assert withdraw(web, {'reasons': [], 'comment': '   '}).status_code == 204  # 빈 설문
+    with db_session() as db:
+        assert db.scalar(select(func.count()).select_from(WithdrawalSurvey)) == 0
+        assert db.scalar(select(func.count()).select_from(User)) == 0
+
+
+def test_withdraw_rules(web):
+    assert withdraw(web).status_code == 401  # 로그인 필요
+    signup(web)
+    assert withdraw(web, {'reasons': ['내용이 어려워요']}).status_code == 422  # 코드만 허용
+    assert withdraw(web, {'comment': '가' * 501}).status_code == 422
+    assert web.get('/api/me/account').json()['logged_in'] is True  # 거절되면 계정 유지
