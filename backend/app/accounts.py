@@ -1,4 +1,4 @@
-'''가입·로그인·로그아웃·계정 정보·비밀번호 변경 (F-03, docs/tech_spec.md 6-4)
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴 (F-03, docs/tech_spec.md 6-4)
 
 - POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → Argon2id 해시 저장 → 바로 로그인
 - POST /api/auth/login: 시도 제한 확인 → 비밀번호 확인 → 정지·임시 비밀번호 만료 확인 → 새 세션
@@ -10,6 +10,10 @@
   - 새 비밀번호는 가입 규칙과 같고 현재 비밀번호와 같으면 422. 현재 비밀번호가 틀리면 400 WRONG_PASSWORD
   - 현재 비밀번호 실패도 로그인 시도 제한과 같이 셈 (같은 login_attempts, 같은 기준)
   - 성공하면 임시 비밀번호 표시를 지우고, 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 (다른 기기 로그아웃)
+- DELETE /api/me: 회원탈퇴 (POP-03). users 행을 지우면 회원 테이블 행은 외래 키 ON DELETE CASCADE로 함께 삭제
+  - 버그 제보·문항 신고는 남고 user_id만 NULL (ON DELETE SET NULL)
+  - 떠나는 이유(reasons)나 의견(comment)을 보냈을 때만 withdrawal_surveys에 회원 ID 없이 1행 저장
+  - 설문 저장과 회원 삭제는 한 트랜잭션. 성공하면 세션 쿠키도 지워 체험 모드로 돌아감
 
 로그인 시도 제한 (login_attempts)
 - 최근 15분 로그인 실패가 닉네임 기준 5회 또는 IP 기준 20회 이상이면 429 (가장 오래된 실패가 15분을 넘기면 다시 시도 가능)
@@ -20,6 +24,7 @@
 '''
 
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
@@ -28,11 +33,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.activity import KST, record_activity
-from app.auth import (aware, clear_session_cookie, current_session, get_optional_user_id, get_pending_user_id, now_utc,
+from app.auth import (aware, clear_session_cookie, current_session, get_current_user_id, get_optional_user_id,
+                      get_pending_user_id, now_utc,
                       start_session)
 from app.db import get_db
 from app.errors import AppError
-from app.models import LoginAttempt, ServerSession, User
+from app.models import (LearnLesson, LoginAttempt, ServerSession, User, UserLearning, UserLessonProgress,
+                        WithdrawalSurvey)
 from app.passwords import (burn_verify_time, check_nickname, check_password, hash_password, needs_rehash,
                            verify_password)
 
@@ -59,6 +66,14 @@ class Account(BaseModel):
     nickname: str | None
     joined_on: date | None  # 가입일 (한국 시간 기준)
     must_change_password: bool  # 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하면 true (POP-08)
+
+
+WithdrawReason = Literal['too_hard', 'too_easy', 'no_time', 'not_useful', 'bugs', 'other_service', 'privacy', 'other']
+
+
+class Withdrawal(BaseModel):
+    reasons: list[WithdrawReason] = Field(default_factory=list, max_length=8)
+    comment: str | None = Field(default=None, max_length=500)
 
 
 class PasswordChange(BaseModel):
@@ -181,3 +196,39 @@ def change_password(body: PasswordChange, request: Request, user_id: int = Depen
     db.execute(others)
     db.commit()
     return Response(status_code=204)
+
+
+def survey_of(db: Session, user: User, body: Withdrawal) -> WithdrawalSurvey | None:
+    '''설문을 보냈으면 삭제 직전의 이용 일수·완료 레슨 수·수료 여부·마지막 챕터를 담은 익명 설문 행'''
+    reasons = list(dict.fromkeys(body.reasons))  # 중복 제거, 보낸 순서 유지
+    comment = (body.comment or '').strip() or None
+    if not reasons and comment is None:
+        return None
+    done = (UserLessonProgress.user_id == user.user_id, UserLessonProgress.completed_at.is_not(None))
+    lessons = db.scalar(select(func.count()).select_from(UserLessonProgress).where(*done))
+    last = db.scalar(select(LearnLesson.chapter_no)
+                     .join(UserLessonProgress, UserLessonProgress.lesson_id == LearnLesson.lesson_id)
+                     .where(*done).order_by(UserLessonProgress.completed_at.desc()).limit(1))
+    learning = db.get(UserLearning, user.user_id)
+    joined = aware(user.created_at).astimezone(KST).date()
+    return WithdrawalSurvey(reasons=reasons, comment=comment,
+                            member_days=max((now_utc().astimezone(KST).date() - joined).days, 0),
+                            lessons_completed=lessons,
+                            course_completed=learning is not None and learning.completed_on is not None,
+                            last_chapter=last)
+
+
+@router.delete('/me', status_code=204)
+def withdraw(body: Withdrawal | None = None, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    survey = survey_of(db, user, body or Withdrawal())
+    if survey is not None:
+        db.add(survey)
+    db.flush()
+    db.expunge_all()  # 세션에 남은 회원 객체가 삭제 뒤 다시 저장되지 않도록 비움
+    # ORM delete 대신 SQL DELETE: 회원 테이블 행은 DB의 외래 키 규칙(CASCADE·SET NULL)이 지움
+    db.execute(delete(User).where(User.user_id == user_id))
+    db.commit()
+    out = Response(status_code=204)
+    clear_session_cookie(out)
+    return out

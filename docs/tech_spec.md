@@ -331,7 +331,7 @@ Nov 30, 2026 · @안현우
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터. 별도 API 없이 현재 사용자 확인 의존성에서 기록 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
-| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_word_answers`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
+| 회원탈퇴 | `users` 행을 삭제하면 `user_id`를 참조하는 회원 테이블 행(학습 기록·단어장·도전 기록·보상·모의 계좌·관심 종목·코인·꾸미기 아이템·세션·활동일, 심화 커뮤니티의 글·댓글·좋아요·신고·제한)이 외래 키 `ON DELETE CASCADE`로 같은 트랜잭션에서 함께 삭제, 삭제 후 조회 0건 (T-23). 버그 제보·문항 신고는 남고 `user_id`만 NULL(`ON DELETE SET NULL`). 설문 저장과 회원 삭제는 한 트랜잭션. 성공하면 세션 쿠키를 지워 체험 모드로 돌아감. 새 회원 테이블은 `users` 외래 키에 `ON DELETE CASCADE`를 달아야 탈퇴 때 함께 삭제됨 |
 
 ### 6-5. 업종 대장주 비교 (F-33)
 
@@ -738,7 +738,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/auth/logout` | 로그아웃 (서버 세션과 쿠키 삭제). 로그인하지 않았어도 `204` | 세션 | F-03 |
 | PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`), 성공 `204`. 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422 INVALID_PASSWORD`, 현재 값과 같음 `422 SAME_PASSWORD`, 실패 누적 `429 RATE_LIMITED`. 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전(POP-08)에도 호출 가능 | 로그인 | F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
-| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
+| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제), 성공 `204`. 본문(선택) `reasons`(사유 코드 배열, 6-4 탈퇴 사유 설문의 코드만, 아니면 `422`), `comment`(500자 이하). 사유나 의견이 있을 때만 익명 설문 1행 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |

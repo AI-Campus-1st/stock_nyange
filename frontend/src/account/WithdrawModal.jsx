@@ -6,15 +6,16 @@ import { useState } from 'react'
 import { api, withDevFallback } from '../api.js'
 import Modal from '../components/Modal.jsx'
 
+// [서버에 보내는 사유 코드, 화면 문구]. 코드는 관리자 웹 집계(admin_core/analytics.py)와 같음
 const REASONS = [
-  '내용이 어려워요',
-  '내용이 너무 쉬워요',
-  '시간이 없어요',
-  '투자에 도움이 안 돼요',
-  '오류·불편이 많아요',
-  '다른 서비스를 써요',
-  '개인정보가 걱정돼요',
-  '기타',
+  ['too_hard', '내용이 어려워요'],
+  ['too_easy', '내용이 너무 쉬워요'],
+  ['no_time', '시간이 없어요'],
+  ['not_useful', '투자에 도움이 안 돼요'],
+  ['bugs', '오류·불편이 많아요'],
+  ['other_service', '다른 서비스를 써요'],
+  ['privacy', '개인정보가 걱정돼요'],
+  ['other', '기타'],
 ]
 const COMMENT_MAX = 500
 
@@ -41,7 +42,7 @@ export default function WithdrawModal({ onClose, onDone }) {
     setError(null)
     try {
       // 화면 순서대로 보내기 위해 REASONS 기준으로 골라냄
-      const picked = REASONS.filter((r) => reasons.has(r))
+      const picked = REASONS.map(([code]) => code).filter((code) => reasons.has(code))
       await withDevFallback(() => api.withdraw(picked, comment.trim() || null), {})
       onDone()
     } catch (e) {
@@ -60,10 +61,10 @@ export default function WithdrawModal({ onClose, onDone }) {
       <fieldset className="survey">
         <legend className="small">떠나는 이유를 알려 주시면 서비스 개선에 쓸게요 (선택, 익명)</legend>
         <div className="check-list">
-          {REASONS.map((r) => (
-            <label key={r} className="toggle">
-              <input type="checkbox" checked={reasons.has(r)} onChange={() => toggleReason(r)} />
-              {r}
+          {REASONS.map(([code, label]) => (
+            <label key={code} className="toggle">
+              <input type="checkbox" checked={reasons.has(code)} onChange={() => toggleReason(code)} />
+              {label}
             </label>
           ))}
         </div>
