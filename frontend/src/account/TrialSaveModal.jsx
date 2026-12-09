@@ -1,9 +1,9 @@
 // POP-02 체험 기록 저장 확인
 // - 로그인·가입 성공 직후, 체험 모드에서 푼 레슨 기록이 있을 때 열림
 // - [저장하기]: POST /api/me/import-session (계정에 같은 레슨 기록이 있으면 서버가 계정 기록을 유지)
-// - [저장하지 않기]: 이관하지 않고 닫음. 어느 쪽이든 끝나면 onDone 호출
+// - [저장하지 않기]: 서버 세션의 체험 기록을 지우고 닫음 (DELETE /api/learn/trial). 어느 쪽이든 끝나면 onDone(저장 여부) 호출
 import { useState } from 'react'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 
 export default function TrialSaveModal({ record, onDone }) {
@@ -14,12 +14,19 @@ export default function TrialSaveModal({ record, onDone }) {
     setBusy(true)
     setError(null)
     try {
-      await withDevFallback(() => api.importSession(), {})
+      await api.importSession()
       onDone(true)
     } catch (e) {
       setError(e.message)
       setBusy(false)
     }
+  }
+
+  async function skip() {
+    setBusy(true)
+    // 지우기가 실패해도 닫음 (로그인 세션의 체험 기록은 다음 로그인 때 옮겨지지 않아 POP-02가 다시 뜨지 않음)
+    await api.discardTrial().catch(() => {})
+    onDone(false)
   }
 
   return (
@@ -48,7 +55,7 @@ export default function TrialSaveModal({ record, onDone }) {
         </p>
       )}
       <div className="modal-actions">
-        <button type="button" onClick={() => onDone(false)} disabled={busy}>
+        <button type="button" onClick={skip} disabled={busy}>
           저장하지 않기
         </button>
         <button type="button" className="primary" onClick={save} disabled={busy}>
