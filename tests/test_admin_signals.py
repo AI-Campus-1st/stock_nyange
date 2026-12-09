@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'admin'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from admin_core import signals  # noqa: E402
 
@@ -137,3 +138,65 @@ def test_shingle_similarity():
     b = signals.shingles('이 종목  지금이 기회 입니다')
     assert signals.jaccard(a, b) == 1.0
     assert signals.jaccard(a, signals.shingles('배당 기준일 공부')) < 0.1
+
+
+# ---------------------------------------------------------------------------
+# 같은 문구 복사 신호
+# ---------------------------------------------------------------------------
+
+PROMO = '900770 곧 대형 계약 발표 예정이라는 이야기가 돌고 있습니다 지금 담아 두면 다음 주 두 배 갑니다'
+
+
+def copy_posts(users, gap_hours, text=PROMO, stock='900770', start_days=5):
+    '''users가 차례로 gap_hours 간격으로 같은 문구(끝만 조금 다르게)를 올린 글 목록'''
+    tweaks = ['', ' 진짜입니다', ' 꼭 보세요', '!!', ' 확실함']
+    start = NOW - timedelta(days=start_days)
+    return [{'post_id': 100 + i, 'user_id': uid, 'stock_code': stock, 'title': '소식', 'body': text + tweaks[i % len(tweaks)],
+             'created_at': start + timedelta(hours=gap_hours * i)} for i, uid in enumerate(users)]
+
+
+def test_copy_ring_grouped_even_when_slow():
+    '''하루 넘는 간격(30시간)으로 이어 올려도 72시간 기준 안이면 같은 묶음'''
+    posts = copy_posts([31, 32, 33, 34], gap_hours=30)
+    clusters = signals.copy_clusters(posts, NOW)
+    assert len(clusters) == 1 and clusters[0]['users'] == [31, 32, 33, 34] and clusters[0]['target_stock'] == '900770'
+    groups = signals.find_coordinated_groups(posts, [], NOW)
+    assert groups[0]['members'] == [31, 32, 33, 34]
+    assert any('같은 문구' in r for e in groups[0]['edges'].values() for r in e['reasons'])
+
+
+def test_copy_needs_min_accounts_and_window():
+    assert signals.copy_clusters(copy_posts([31, 32], gap_hours=1), NOW) == []          # 계정 2개
+    assert signals.copy_clusters(copy_posts([31, 32, 33], gap_hours=80), NOW) == []     # 간격이 기준보다 김
+
+
+def test_short_common_phrases_are_not_copies():
+    posts = copy_posts([31, 32, 33, 34], gap_hours=1, text='오늘 장 좋네요')
+    assert signals.copy_clusters(posts, NOW) == []
+
+
+def test_untagged_news_sharing_is_not_copy():
+    '''종목을 지정하지 않고 같은 기사 문단을 퍼 온 글은 주가 조작 대상이 없어 복사로 보지 않음'''
+    news = '한국은행 금융통화위원회는 이번 회의에서 기준금리를 현 수준으로 유지하기로 결정했다고 발표했다'
+    posts = copy_posts([41, 42, 43, 44], gap_hours=3, text=news, stock=None)
+    assert signals.copy_clusters(posts, NOW) == []
+
+
+def test_friends_mutual_likes_alone_not_grouped():
+    '''서로 글에 빨리 좋아요를 2회씩 누른 친구 사이는 다른 관계가 없으면 묶지 않음'''
+    posts, likes = [], []
+    for i, (author, liker) in enumerate([(51, 52), (51, 52), (52, 51), (52, 51)]):
+        when = NOW - timedelta(days=i + 1)
+        posts.append({'post_id': 200 + i, 'user_id': author, 'stock_code': STOCKS[i], 'title': f'메모 {i}',
+                      'body': f'공부한 내용 {i}', 'created_at': when})
+        likes.append({'post_id': 200 + i, 'user_id': liker, 'created_at': when + timedelta(minutes=3)})
+    assert signals.find_coordinated_groups(posts, likes, NOW) == []
+
+
+def test_simulated_community_detects_all_suspects_with_few_false_alarms():
+    '''가상 커뮤니티(정상 약 175명, 세력 약 26명) 3개에서 세력은 모두 검토 목록에 오르고, 정상 오판은 커뮤니티 하나당 5명 이하'''
+    import community_sim
+    for seed in (1, 2, 3):
+        result = community_sim.evaluate(community_sim.make_world(seed))
+        assert result['missed'] == 0, result
+        assert result['false_alarm'] <= 5, result
