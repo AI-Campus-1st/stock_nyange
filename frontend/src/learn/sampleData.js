@@ -52,7 +52,23 @@ export function sampleData(stage) {
         { date: '12-04', lesson: '1장 레슨 3', kind: '오늘의 레슨', score: 5 },
         { date: '12-03', lesson: '1장 레슨 2', kind: '추가 학습', score: 3 },
       ].slice(done ? 0 : 1),
-      account: { stock: '삼성전자', shares: 0.12, returnPct: 4.2, baseDate: '2026-12-04' },
+      account: {
+        stock: '삼성전자',
+        grantedOn: '2026-11-27',
+        grantAmount: 1000000,
+        shares: 0.12,
+        returnPct: 4.2,
+        value: 1042000,
+        baseDate: '2026-12-04',
+        prices: [
+          { date: '2026-11-27', close: 8333333 },
+          { date: '2026-11-28', close: 8400000 },
+          { date: '2026-12-01', close: 8550000 },
+          { date: '2026-12-02', close: 8480000 },
+          { date: '2026-12-03', close: 8610000 },
+          { date: '2026-12-04', close: 8683333 },
+        ],
+      },
       // 관심 종목 (F-02): 이번 주 맞춤 문제 수만. 종목 목록은 watchlist/devWatchlist.js (SCR-06과 공유)
       // - 처음 4종목은 개발 DB에 애널리스트 의견(POP-10)이 수집된 종목 기준 (삼성전자는 의견이 없는 상태 확인용)
       watchlist: {

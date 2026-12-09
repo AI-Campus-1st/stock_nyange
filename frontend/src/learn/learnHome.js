@@ -3,7 +3,8 @@
 // - 프로필 탭: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
 // - 응답을 화면이 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌
 // - API가 없으면(개발 서버) 예시 데이터 사용. 이때만 계정 화면의 학습 상태 미리보기가 적용됨
-// - 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌)는 아직 예시 데이터
+// - 프로필 탭 모의 계좌는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
+// - 학습 탭 수료 후 카드와 이번 주 맞춤 문제 수는 아직 예시 데이터
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { useLearnPreview } from './learnPreview.jsx'
@@ -48,10 +49,46 @@ export function toHomeData(d, sample) {
   }
 }
 
-// 프로필 응답 + 학습 기록 응답 → 프로필 탭 데이터
+// 학습 기록 응답의 레슨 1건 → 레슨 기록 한 줄 (첫 쪽과 [더 보기]에서 같이 사용)
+export const toLessonLog = (l) => ({
+  date: l.learned_on.slice(5),
+  lesson: `${l.chapter_no}장 레슨 ${l.seq}`,
+  kind: KIND_LABEL[l.kind],
+  score: l.correct,
+  total: l.total,
+  retry: l.retry_words,
+})
+
+// 모의 계좌 응답 → 프로필 카드 데이터
+// - null: 아직 지급 종목을 고르지 않음, { error }: 모의 계좌만 불러오지 못함
+const toAccount = (a) =>
+  a && !a.error
+    ? {
+        stock: a.stock_name ?? a.stock_code,
+        grantedOn: a.granted_on,
+        grantAmount: a.grant_amount,
+        shares: a.shares,
+        returnPct: a.return_rate,
+        value: a.value,
+        baseDate: a.base_date,
+        prices: a.prices,
+      }
+    : a
+
+// 수료 사용자는 모의 계좌도 불러옴
+// - REWARD_NOT_CLAIMED(아직 종목을 안 받음)는 null, 그 밖의 오류는 모의 계좌 카드에만 표시하고 프로필은 그대로 보여 줌
+async function loadProfile() {
+  const [p, rec] = await Promise.all([api.profile(), api.learning()])
+  const account = p.graduated
+    ? await api.mockAccount().catch((e) => (e.code === 'REWARD_NOT_CLAIMED' ? null : { error: e.message }))
+    : null
+  return [p, rec, account]
+}
+
+// 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 탭 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
 // - 배지: 받은 수 / 전체 수와 전체 목록(받은 날, 받지 못한 배지는 조건)
-export function toProfileData([p, rec], sample) {
+export function toProfileData([p, rec, account], sample) {
   return {
     graduated: p.graduated,
     week: toWeek(p.week),
@@ -70,14 +107,9 @@ export function toProfileData([p, rec], sample) {
         total: c.total,
         lessonsDone: c.lessons_done,
       })),
-      lessonLog: rec.lessons.map((l) => ({
-        date: l.learned_on.slice(5),
-        lesson: `${l.chapter_no}장 레슨 ${l.seq}`,
-        kind: KIND_LABEL[l.kind],
-        score: l.correct,
-        total: l.total,
-      })),
-      account: sample.profile.account,
+      lessonLog: rec.lessons.map(toLessonLog),
+      lessonLogMore: rec.has_more,
+      account: toAccount(account),
       watchlist: sample.profile.watchlist,
     },
   }
@@ -124,5 +156,5 @@ export function useLearnHome(enabled) {
 }
 
 export function useProfileData(enabled) {
-  return useSampleBacked(enabled, () => Promise.all([api.profile(), api.learning()]), toProfileData)
+  return useSampleBacked(enabled, loadProfile, toProfileData)
 }
