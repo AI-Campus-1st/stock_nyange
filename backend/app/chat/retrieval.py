@@ -19,6 +19,7 @@ SEARCH_LIMIT = 20         # 벡터 검색 후보 수
 TOP_K = 6                 # 답변 생성에 넘기는 근거 수
 COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료 가중치
 OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문제 가중치 (학습 자료보다 DB 원문 우선)
+DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
 HNSW_EF_SEARCH = 200      # 벡터 검색 후보 탐색 폭 (pgvector 기본 40은 놓치는 문서가 많음)
 MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
@@ -45,7 +46,8 @@ class Retriever(Protocol):
 
     def completed_chapters(self, user_id: int) -> set[int]: ...
 
-    def search(self, query_vector: list[float], corp_code: str | None, limit: int) -> list[Chunk]: ...
+    def search(self, query_vector: list[float], corp_code: str | None, limit: int,
+               dates: frozenset[date] = frozenset()) -> list[Chunk]: ...
 
     def find_term(self, candidates: list[str]) -> list[dict]: ...
 
@@ -82,6 +84,21 @@ def is_official(c: Chunk) -> bool:
     return c.source_type in OFFICIAL_TYPES or c.official
 
 
+DATE_PATTERN = re.compile(r'(20\d{2})\s*(?:년\s*|[-./]\s*)(\d{1,2})\s*(?:월\s*|[-./]\s*)(\d{1,2})\s*일?')
+
+
+def question_dates(text_: str) -> frozenset[date]:
+    '''질문에 적힌 연·월·일 날짜 (2024년 4월 3일, 2024-04-03, 2024.4.3). 없는 날짜는 버림
+    shortcut: 연·월만 적은 질문(2024년 4월)은 날짜로 보지 않음, 월 단위 질문이 많으면 기간 검색 추가'''
+    found = set()
+    for y, m, d in DATE_PATTERN.findall(text_):
+        try:
+            found.add(date(int(y), int(m), int(d)))
+        except ValueError:
+            pass
+    return frozenset(found)
+
+
 def merge_results(results: list[list[Chunk]]) -> list[Chunk]:
     '''여러 검색 결과를 합침. 같은 청크는 높은 유사도 하나만'''
     best: dict[int, Chunk] = {}
@@ -110,14 +127,17 @@ def with_heads(chunks: list[Chunk], heads: list[Chunk]) -> list[Chunk]:
 
 
 def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K,
-           fact: bool = False) -> list[Chunk]:
+           fact: bool = False, dates: frozenset[date] = frozenset()) -> list[Chunk]:
     '''유사도 기준 미만 제거(F-16) 후 가중치를 더해 상위 top_k개 선택
     - 완료한 챕터의 학습 자료: +COMPLETED_CHAPTER_BOOST
-    - 사실 질문이면 공시·보도자료·심화 문제(우리 DB 원문): +OFFICIAL_BOOST'''
+    - 사실 질문이면 공시·보도자료·심화 문제(우리 DB 원문): +OFFICIAL_BOOST
+    - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST'''
     def adjusted(c: Chunk) -> float:
         boost = COMPLETED_CHAPTER_BOOST if c.source_type == 'lesson' and c.chapter_no in completed else 0.0
         if fact and is_official(c):
             boost += OFFICIAL_BOOST
+        if c.published_at in dates:
+            boost += DATE_BOOST
         return c.score + boost
 
     kept = [c for c in chunks if c.score >= min_score]
@@ -185,9 +205,13 @@ class PgVectorRetriever:
         ), {'u': user_id}).scalars()
         return set(rows)
 
-    def search(self, query_vector: list[float], corp_code: str | None, limit: int = SEARCH_LIMIT) -> list[Chunk]:
-        '''코사인 유사도 상위 문서. 종목이 정해지면 그 회사 문서와 학습 자료만 검색'''
+    def search(self, query_vector: list[float], corp_code: str | None, limit: int = SEARCH_LIMIT,
+               dates: frozenset[date] = frozenset()) -> list[Chunk]:
+        '''코사인 유사도 상위 문서. 종목이 정해지면 그 회사 문서와 학습 자료만 검색
+        - dates를 주면 그 회사의 해당 날짜 문서만 (질문에 날짜가 있을 때 추가 검색용)'''
         where = "WHERE corp_code = :corp OR source_type = 'lesson'" if corp_code else ''
+        if corp_code and dates:
+            where = 'WHERE corp_code = :corp AND published_at = ANY(:dates)'
         vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
         # HNSW 기본 후보 수(40)로는 유사도 0.55 문서를 놓치고 0.47 문서를 돌려줌. 현재 트랜잭션에만 적용
         self.db.execute(text(f'SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}'))
@@ -197,7 +221,7 @@ class PgVectorRetriever:
                        metadata->>'purpose' IS NOT DISTINCT FROM 'challenge' AS official
                 FROM public_docs {where}
                 ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
-        ), {'q': vector, 'corp': corp_code, 'limit': limit}).mappings()
+        ), {'q': vector, 'corp': corp_code, 'limit': limit, 'dates': sorted(dates)}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
     def head_chunks(self, source_keys: list[str]) -> list[Chunk]:

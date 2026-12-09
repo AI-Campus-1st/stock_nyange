@@ -3,6 +3,7 @@
 - 가짜 LLM은 시스템 프롬프트 종류(분류 / 답변 / 매매 권유 / 일반 설명)별로 정해 둔 응답을 돌려주고 받은 메시지를 기록
 '''
 
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
@@ -11,7 +12,7 @@ from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, web_source_cards
-from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from tests.conftest import user_id_of
 
@@ -61,8 +62,8 @@ class FakeRetriever:
     def completed_chapters(self, user_id):
         return set()
 
-    def search(self, vector, corp_code, limit):
-        self.searched.append(corp_code)
+    def search(self, vector, corp_code, limit, dates=frozenset()):
+        self.searched.append((corp_code, dates) if dates else corp_code)
         return self.chunks
 
     def find_term(self, candidates):
@@ -396,3 +397,28 @@ def test_fact_answer_context_includes_disclosure_head(client, use):
     answer_messages = next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)
     assert body['answer_type'] == 'answer' and '매도금액 19억 원 결정 요약' in str(answer_messages)
     assert len(body['sources']) == 1  # 같은 공시라 출처 카드는 하나
+
+
+def test_question_dates_reads_full_dates_only():
+    assert question_dates('2024년 4월 3일 공시와 2025.1.8 정정') == {date(2024, 4, 3), date(2025, 1, 8)}
+    assert question_dates('2024-04-03') == {date(2024, 4, 3)}
+    assert question_dates('2024년 4월 유상증자, 2024년 2월 30일') == frozenset()
+
+
+def test_rerank_puts_same_date_disclosure_first():
+    '''같은 회사의 비슷한 공시 중 질문에 적힌 날짜의 공시가 유사도가 조금 낮아도 앞'''
+    newer = chunk(1, 'disclosure', score=0.69)
+    asked = replace(chunk(2, 'disclosure', score=0.62), published_at=date(2024, 4, 3))
+    assert [c.doc_id for c in rerank([newer, asked], set(), 0.3, fact=True, dates=frozenset({date(2024, 4, 3)}))] == [2, 1]
+    assert [c.doc_id for c in rerank([newer, asked], set(), 0.3, fact=True)] == [1, 2]
+
+
+def test_dated_question_adds_date_search_for_company(client, use):
+    _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
+                       FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    ask(client, '가나전자 2024년 4월 3일 유상증자 발행가액 알려줘')
+    assert ('00000001', frozenset({date(2024, 4, 3)})) in retriever.searched
+    _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
+                       FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    ask(client, '가나전자 유상증자 발행가액 알려줘')
+    assert all(not isinstance(s, tuple) for s in retriever.searched)  # 날짜 없으면 추가 검색 없음
