@@ -24,7 +24,7 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
+from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
                                 merge_results, question_dates, rerank, source_cards, valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
@@ -102,7 +102,8 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     dates = question_dates(question) if corp_code else frozenset()
     found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors]
                           + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if dates])
-    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact', dates=dates)
+    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact', dates=dates,
+                    max_disclosures=None if corp_code else MAX_DISCLOSURES_NO_CORP)
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind == 'fact':
         # 공시·제도·심화 문제 질문은 DB 자료로만 답함. 용어 사전 뜻풀이는 근거에서 뺌

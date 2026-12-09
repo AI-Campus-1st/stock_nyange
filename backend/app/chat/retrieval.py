@@ -19,6 +19,7 @@ SEARCH_LIMIT = 20         # 벡터 검색 후보 수
 TOP_K = 6                 # 답변 생성에 넘기는 근거 수
 COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료 가중치
 OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문제 가중치 (학습 자료보다 DB 원문 우선)
+MAX_DISCLOSURES_NO_CORP = 2  # 회사를 못 찾은 질문의 근거 중 공시 최대 수 (공시 청크가 많아 제도 보도자료를 밀어내는 것 방지)
 DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
 HNSW_EF_SEARCH = 200      # 벡터 검색 후보 탐색 폭 (pgvector 기본 40은 놓치는 문서가 많음)
 MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
@@ -127,11 +128,12 @@ def with_heads(chunks: list[Chunk], heads: list[Chunk]) -> list[Chunk]:
 
 
 def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K,
-           fact: bool = False, dates: frozenset[date] = frozenset()) -> list[Chunk]:
+           fact: bool = False, dates: frozenset[date] = frozenset(), max_disclosures: int | None = None) -> list[Chunk]:
     '''유사도 기준 미만 제거(F-16) 후 가중치를 더해 상위 top_k개 선택
     - 완료한 챕터의 학습 자료: +COMPLETED_CHAPTER_BOOST
     - 사실 질문이면 공시·보도자료·심화 문제(우리 DB 원문): +OFFICIAL_BOOST
-    - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST'''
+    - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST
+    - max_disclosures를 주면 공시는 그 수까지만 넣고 나머지 자리는 다음 순위 문서로 채움'''
     def adjusted(c: Chunk) -> float:
         boost = COMPLETED_CHAPTER_BOOST if c.source_type == 'lesson' and c.chapter_no in completed else 0.0
         if fact and is_official(c):
@@ -140,8 +142,17 @@ def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: in
             boost += DATE_BOOST
         return c.score + boost
 
-    kept = [c for c in chunks if c.score >= min_score]
-    return sorted(kept, key=adjusted, reverse=True)[:top_k]
+    ranked = sorted((c for c in chunks if c.score >= min_score), key=adjusted, reverse=True)
+    if max_disclosures is not None:
+        capped, disclosures = [], 0
+        for c in ranked:
+            if c.source_type == 'disclosure':
+                disclosures += 1
+                if disclosures > max_disclosures:
+                    continue
+            capped.append(c)
+        ranked = capped
+    return ranked[:top_k]
 
 
 def context_block(chunks: list[Chunk]) -> str:

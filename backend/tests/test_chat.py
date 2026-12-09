@@ -422,3 +422,11 @@ def test_dated_question_adds_date_search_for_company(client, use):
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     ask(client, '가나전자 유상증자 발행가액 알려줘')
     assert all(not isinstance(s, tuple) for s in retriever.searched)  # 날짜 없으면 추가 검색 없음
+
+
+def test_rerank_caps_disclosures_when_no_company():
+    '''회사를 못 찾은 질문은 공시를 max_disclosures개까지만 넣고 다음 순위 보도자료로 채움'''
+    chunks = [chunk(1, 'disclosure', score=0.60), chunk(2, 'disclosure', score=0.59), chunk(3, 'disclosure', score=0.58),
+              chunk(4, 'press', score=0.55)]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True, max_disclosures=2)] == [1, 2, 4]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True)] == [1, 2, 3, 4]
