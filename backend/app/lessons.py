@@ -21,6 +21,7 @@
 - 보기 번호('1'부터)로 채점, null은 건너뛰기(오답과 같게 기록)
 - 맞히면 correct, 틀리거나 건너뛰면 retry(틀린 문항을 다음 날부터 다시 출제)
 - 같은 단어는 하루 1번만 기록에 반영. 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답
+- 반영한 답안은 답안 기록(user_word_answers)에 풀이일·문항·결과로 남김 (단어장 테스트 기록)
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
 
 다시 보기 (GET /api/learn/lessons/{id}): 완료한 레슨의 단어 카드만. 기록을 바꾸지 않음
@@ -45,7 +46,7 @@ from app.db import get_db
 from app.errors import AppError
 from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
-                        UserLessonProgress, UserWord)
+                        UserLessonProgress, UserWord, UserWordAnswer)
 from app.store.service import award_coins
 
 LESSON_QUESTIONS = 5
@@ -361,9 +362,15 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
         else:
             word.status, word.retry_question_id, word.last_wrong_on = 'retry', q.question_id, today
             word.wrong_count = (word.wrong_count or 0) + 1
-        db.commit()
-        if result == 'correct':
-            award_coins(db, user_id, 'word_correct', f'word:{q.term_category}:{q.term}')
+        db.add(UserWordAnswer(user_id=user_id, term=q.term, category=q.term_category, solved_on=today,
+                              question_id=q.question_id, result=result))
+        try:
+            db.commit()
+        except IntegrityError:  # 같은 단어 답안이 동시에 들어와 먼저 기록된 경우. 채점 결과만 응답
+            db.rollback()
+        else:
+            if result == 'correct':
+                award_coins(db, user_id, 'word_correct', f'word:{q.term_category}:{q.term}')
     return AnswerOut(question_id=q.question_id, result=result, answer=q.answer, explanation=q.explanation,
                      source_url=q.source_url)
 

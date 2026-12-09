@@ -4,7 +4,8 @@
 // - E03 단어 목록: 단어, 쉬운 풀이 한 줄, 상태 배지, 배운 날, 챕터·레슨, 맞힌·틀린 횟수(틀린 횟수에 건너뛴 횟수 포함)
 // - E04 단어 상세: 목록에서 단어를 누르면 WordDetailModal
 // - 배운 단어가 없으면 "오늘의 레슨을 시작하면 단어가 쌓여요" + [오늘의 레슨 시작]
-// - 단어장 API 구현 전에는 개발 모드 예시 단어(devWords.js)로 대체
+// - 단어장 API가 없는 개발 환경에서는 예시 단어(devWords.js)로 대체
+// - 레슨에서 빠진 단어(chapter_no가 null)는 챕터·레슨 표시 생략
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
@@ -46,8 +47,8 @@ function WordRow({ word, onOpen }) {
           </p>
           <p className="word-row-explanation small">{word.explanation}</p>
           <p className="small muted">
-            {word.learned_on} · {word.chapter_no}장 레슨 {word.lesson_seq} · 맞힘 {word.correct_count} · 틀림{' '}
-            {word.wrong_count}
+            {word.learned_on} · {word.chapter_no ? `${word.chapter_no}장 레슨 ${word.lesson_seq} · ` : ''}맞힘{' '}
+            {word.correct_count} · 틀림 {word.wrong_count}
           </p>
         </div>
         <span className="chevron" aria-hidden="true">

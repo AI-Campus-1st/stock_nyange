@@ -4,7 +4,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, Numeric, SmallInteger,
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, Numeric, SmallInteger,
                         String, Text, UniqueConstraint)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -353,6 +353,24 @@ class UserWord(Base):
     last_wrong_on: Mapped[date | None] = mapped_column(Date)
     retry_question_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_questions.question_id'))
 
+
+
+class UserWordAnswer(Base):
+    '''단어 테스트 답안 기록 (단어장 테스트 기록). 기록에 반영된 답안만, 단어마다 하루 1행'''
+
+    __tablename__ = 'user_word_answers'
+    __table_args__ = (
+        ForeignKeyConstraint(['user_id', 'term', 'category'],
+                             ['user_words.user_id', 'user_words.term', 'user_words.category'], ondelete='CASCADE'),
+        CheckConstraint("result IN ('correct', 'wrong', 'skipped')", name='ck_user_word_answers_result'),
+    )
+
+    user_id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    solved_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    question_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='SET NULL'))
+    result: Mapped[str] = mapped_column(String(10), nullable=False)
 
 class UserLearning(Base):
     '''경험치·레벨·배지·수료일 (수료일만 레슨 완료 API가 기록)'''

@@ -329,7 +329,7 @@ Nov 30, 2026 · @안현우
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터. 별도 API 없이 현재 사용자 확인 의존성에서 기록 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
-| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
+| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_word_answers`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
 
 ### 6-5. 업종 대장주 비교 (F-33)
 
@@ -356,10 +356,10 @@ Nov 30, 2026 · @안현우
 | 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md`. 자동 묶음은 `pipeline/process/lessons.py`: 분류별(1장 주식·시장, 2장 금융·경제, 3장 기업·공시) 빈도 큰 순(같으면 가나다순)으로 5개씩, 마지막 레슨은 5개보다 적을 수 있음. 제목은 단어를 `·`로 연결, 작성자 `template:frequency`, 검수 완료로 적재. 이미 레슨이 있는 챕터는 다시 묶지 않음 |
 | 레슨 구성 | `learn_lesson_words`의 단어 5개 카드(`glossary.explanation`, `glossary.card`). 시작 시 단어 5개를 `user_words`에 `status = 'untested'`로 추가하고 테스트 5문제를 정해 `user_lesson_progress.question_ids`에 고정 |
 | 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택. 같은 조건이면 배운 날, 레슨 순서, 카드 순서. 검수 완료 단어 문항이 없는 단어는 건너뛰어 테스트 전으로 남기므로 문제가 5개보다 적을 수 있음(0개면 카드만 보고 레슨 완료) |
-| 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음). 같은 단어는 하루 1번만 기록에 반영하고, 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답. 단어를 처음 맞히면 코인 지급(단어마다 1번) |
+| 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음). 같은 단어는 하루 1번만 기록에 반영하고, 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답. 반영한 답안은 `user_word_answers`에 풀이일·문항·결과로 기록. 단어를 처음 맞히면 코인 지급(단어마다 1번) |
 | 틀린 문항 재출제 (F-37) | 틀리면 그 문항을 `retry_question_id`에 저장하고 다음 날부터 같은 문항 그대로 출제(`last_wrong_on < 오늘` 조건), 맞힐 때까지 계속 출제. 관리자가 출제 중지한 문항(`reviewed = FALSE`, 6-10)이면 같은 단어의 다른 검수 완료 문항으로 대신 출제. 응답에 이전 출제 여부(`retry = true`)를 담아 화면에 "다시" 표시. 이번 레슨 단어 중 칸이 모자라 나오지 못한 단어는 `untested`로 남아 다음 테스트에 출제 |
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
-| 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음 |
+| 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음. 단어 상세의 테스트 기록은 `user_word_answers`(채점 때 기록에 반영한 답안, 단어마다 하루 1행) |
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
 | 보상 | 경험치(문제당 지급), 레벨, 주 5회 학습 목표, 배지(챕터 완료, 4주 연속 달성 등) → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
@@ -592,6 +592,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 사용자 | `user_learning` | `user_id`, 경험치, 레벨, 연속 달성 주, 마지막 달성 주, 배지, 수료일 | `user_id` |
 | 사용자 | `user_lesson_progress` | `user_id`, 레슨 ID, 구분(today / extra), 시작일, 출제 문항(최대 5), 완료 시각 | (`user_id`, 레슨 ID) |
 | 사용자 | `user_words` | `user_id`, 단어, 분류, 배운 날, 상태(untested / retry / correct), 맞힌·틀린 횟수, 마지막 풀이일, 마지막 틀린 날, 다시 낼 문항(틀린 문항) | (`user_id`, 단어, 분류) |
+| 사용자 | `user_word_answers` | `user_id`, 단어, 분류, 풀이일, 출제 문항, 결과(correct / wrong / skipped) | (`user_id`, 단어, 분류, 풀이일) |
 | 사용자 | `user_challenge_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
 | 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
 | 사용자 | `user_wallets` | `user_id`, 학습 코인, 충전 코인, 갱신 시각 | `user_id` |
@@ -987,6 +988,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 - 같은 단어가 여러 분류에 있을 수 있어 `category`로 구분 (`glossary` 기본 키가 (용어, 분류))
 - 목록 항목에 단어 카드(`english`, `example`, `related`)와 테스트 기록(`history`)을 더한 형식. `history[].result`: `correct` / `wrong` / `skipped`
+- `history`는 `user_word_answers`의 풀이일 순서. 같은 날 다시 낸 답안은 기록에 반영하지 않아 하루 1개
+- 단어장에 없는 단어(또는 다른 분류)면 `404 WORD_NOT_FOUND`
 
 ```json
 {
@@ -1077,6 +1080,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
 | `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님 |
+| `WORD_NOT_FOUND` | 404 | 단어장에 없는 단어(배우지 않은 단어 또는 다른 분류)의 상세 조회 |
 | `LESSON_NOT_STARTED` | 409 | 시작하지 않은 레슨의 완료 요청 |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
 | `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |
