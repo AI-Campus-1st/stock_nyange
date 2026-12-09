@@ -2,7 +2,7 @@
 // - 단어 카드 다시 보기(풀이·예시·관련 단어), 테스트 기록(풀이일, 정답 / 오답 / 건너뜀)
 // - 다시 나올 예정(retry)이면 "다음 테스트에 나와요"
 // - 단어 카드 다시 보기는 추가 학습 횟수와 단어 상태에 반영하지 않음 (조회만)
-// - 단어장 API 구현 전에는 예시 단어(sampleWords.js) + 레슨 예시 단어의 예시 문장으로 대체
+// - 단어장 API가 없는 개발 환경에서는 예시 단어(sampleWords.js) + 레슨 예시 단어의 예시 문장으로 대체
 import { useEffect, useState } from 'react'
 import { api, withDevFallback } from '../api.js'
 import Modal from '../components/Modal.jsx'

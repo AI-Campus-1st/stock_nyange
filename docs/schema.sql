@@ -629,6 +629,19 @@ CREATE TABLE user_words (
 );
 CREATE INDEX idx_user_words_queue ON user_words (user_id, status, last_wrong_on);
 
+-- 단어 테스트 답안 기록 (F-43 단어장 테스트 기록): 기록에 반영된 답안만
+-- - 같은 단어는 하루 1번만 user_words에 반영하므로 단어마다 하루 1행
+CREATE TABLE user_word_answers (
+    user_id         BIGINT       NOT NULL,
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    solved_on       DATE         NOT NULL,            -- 풀이일 (한국 시간)
+    question_id     BIGINT       REFERENCES learn_questions (question_id) ON DELETE SET NULL, -- 출제 문항
+    result          VARCHAR(10)  NOT NULL CHECK (result IN ('correct', 'wrong', 'skipped')), -- 정답 / 오답 / 건너뜀
+    PRIMARY KEY (user_id, term, category, solved_on),
+    FOREIGN KEY (user_id, term, category) REFERENCES user_words (user_id, term, category) ON DELETE CASCADE
+);
+
 -- 도전 풀이 기록 (F-44, F-40): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
 CREATE TABLE user_challenge_attempts (
     attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
