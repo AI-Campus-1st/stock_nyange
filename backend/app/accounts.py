@@ -1,11 +1,15 @@
-'''가입·로그인·로그아웃·계정 정보 (F-03, docs/tech_spec.md 6-4)
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경 (F-03, docs/tech_spec.md 6-4)
 
 - POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → Argon2id 해시 저장 → 바로 로그인
 - POST /api/auth/login: 시도 제한 확인 → 비밀번호 확인 → 정지·임시 비밀번호 만료 확인 → 새 세션
   - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 POP-08 새 비밀번호 설정을 띄움)
-  - shortcut: 임시 비밀번호 로그인 후 다른 API를 막는 403 PASSWORD_CHANGE_REQUIRED는 비밀번호 변경 API와 함께 2단계에서 구현
+  - 새 비밀번호를 정하기 전에는 다른 API가 403 PASSWORD_CHANGE_REQUIRED (app/auth.py)
 - POST /api/auth/logout: 세션 삭제, 쿠키 삭제 (로그인하지 않았어도 204)
-- GET /api/me/account: 로그인 여부, 닉네임, 가입일 (비로그인도 호출 가능)
+- GET /api/me/account: 로그인 여부, 닉네임, 가입일, 새 비밀번호 설정 필요 여부 (비로그인도 호출 가능)
+- PUT /api/me/password: 현재 비밀번호 확인 → 새 비밀번호 저장 (계정 화면 POP-11, 임시 비밀번호 로그인 후 POP-08)
+  - 새 비밀번호는 가입 규칙과 같고 현재 비밀번호와 같으면 422. 현재 비밀번호가 틀리면 400 WRONG_PASSWORD
+  - 현재 비밀번호 실패도 로그인 시도 제한과 같이 셈 (같은 login_attempts, 같은 기준)
+  - 성공하면 임시 비밀번호 표시를 지우고, 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 (다른 기기 로그아웃)
 
 로그인 시도 제한 (login_attempts)
 - 최근 15분 로그인 실패가 닉네임 기준 5회 또는 IP 기준 20회 이상이면 429 (가장 오래된 실패가 15분을 넘기면 다시 시도 가능)
@@ -24,10 +28,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.activity import KST, record_activity
-from app.auth import aware, clear_session_cookie, current_session, get_optional_user_id, now_utc, start_session
+from app.auth import (aware, clear_session_cookie, current_session, get_optional_user_id, get_pending_user_id, now_utc,
+                      start_session)
 from app.db import get_db
 from app.errors import AppError
-from app.models import LoginAttempt, User
+from app.models import LoginAttempt, ServerSession, User
 from app.passwords import (burn_verify_time, check_nickname, check_password, hash_password, needs_rehash,
                            verify_password)
 
@@ -53,6 +58,12 @@ class Account(BaseModel):
     logged_in: bool
     nickname: str | None
     joined_on: date | None  # 가입일 (한국 시간 기준)
+    must_change_password: bool  # 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하면 true (POP-08)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(max_length=200)
+    new_password: str = Field(max_length=200)
 
 
 def client_ip(request: Request) -> str:
@@ -61,6 +72,11 @@ def client_ip(request: Request) -> str:
 
 def nickname_key(nickname: str) -> str:
     return nickname.lower()[:30]
+
+
+def record_failure(db: Session, key: str, ip: str) -> None:
+    db.add(LoginAttempt(nickname_key=key, ip=ip, attempted_at=now_utc()))
+    db.commit()
 
 
 def check_attempts(db: Session, key: str, ip: str) -> None:
@@ -104,8 +120,7 @@ def login(body: Credentials, request: Request, response: Response, db: Session =
     if user is None:
         burn_verify_time(body.password)
     if user is None or not verify_password(user.password_hash, body.password):
-        db.add(LoginAttempt(nickname_key=key, ip=ip, attempted_at=now_utc()))
-        db.commit()
+        record_failure(db, key, ip)
         raise AppError(401, 'LOGIN_FAILED', '닉네임 또는 비밀번호가 맞지 않아요')
     # 아래 두 경우는 비밀번호가 맞았을 때만 알려 줌
     if user.status == 'suspended':
@@ -137,5 +152,32 @@ def logout(request: Request, db: Session = Depends(get_db)):
 def account(user_id: int | None = Depends(get_optional_user_id), db: Session = Depends(get_db)):
     user = db.get(User, user_id) if user_id is not None else None
     if user is None:
-        return Account(logged_in=False, nickname=None, joined_on=None)
-    return Account(logged_in=True, nickname=user.nickname, joined_on=aware(user.created_at).astimezone(KST).date())
+        return Account(logged_in=False, nickname=None, joined_on=None, must_change_password=False)
+    return Account(logged_in=True, nickname=user.nickname, joined_on=aware(user.created_at).astimezone(KST).date(),
+                   must_change_password=user.must_change_password)
+
+
+@router.put('/me/password', status_code=204)
+def change_password(body: PasswordChange, request: Request, user_id: int = Depends(get_pending_user_id),
+                    db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    key, ip = nickname_key(user.nickname), client_ip(request)
+    check_attempts(db, key, ip)
+    check_password(body.new_password)
+    if not verify_password(user.password_hash, body.current_password):
+        record_failure(db, key, ip)
+        raise AppError(400, 'WRONG_PASSWORD', '현재 비밀번호가 맞지 않아요')
+    if body.new_password == body.current_password:
+        raise AppError(422, 'SAME_PASSWORD', '현재 비밀번호와 다른 비밀번호로 정해 주세요')
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    user.temp_password_expires_at = None
+    db.execute(delete(LoginAttempt).where(LoginAttempt.nickname_key == key))
+    # 현재 세션만 남기고 같은 회원의 다른 세션 삭제 (개발용 헤더 요청이면 현재 세션이 없어 모두 삭제)
+    keep = current_session(request, db)
+    others = delete(ServerSession).where(ServerSession.user_id == user_id)
+    if keep is not None:
+        others = others.where(ServerSession.session_id != keep.session_id)
+    db.execute(others)
+    db.commit()
+    return Response(status_code=204)
