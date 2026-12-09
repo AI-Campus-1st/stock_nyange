@@ -6,14 +6,17 @@
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
 5. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
-   - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 "확인 가능한 근거가 없다냥" (F-15, F-16)
+   - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 근거 없음 안내 (F-15, F-16)
+     - 화면의 [일반 정보 찾아보기] 버튼 → web_search 요청 → 웹 검색 답변 (#257). 직전 답변이 같은 질문의 근거 없음일 때만 허용
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
 6. 냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
 '''
 
+import re
 from dataclasses import dataclass, field
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.orm import Session
 
@@ -34,13 +37,14 @@ ANSWER_TOKENS = 1200
 @dataclass
 class ChatResult:
     answer: str
-    answer_type: str      # answer / general / no_evidence / advice / off_topic / app_help
+    answer_type: str      # answer / general / no_evidence / web / advice / off_topic / app_help
     sources: list[dict] = field(default_factory=list)
     remaining_today: int = 0
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
 
 
-def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Retriever) -> ChatResult:
+def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
+        web_search: bool = False) -> ChatResult:
     question = question.strip()
     if not question:
         raise AppError(422, 'EMPTY_QUESTION', '질문을 입력해 주세요')
@@ -51,6 +55,10 @@ def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Ret
     if state.quiz_locked(session_row):
         db.commit()
         raise AppError(409, 'QUIZ_IN_PROGRESS', '문제를 푸는 동안에는 챗봇을 쓸 수 없어요. 다 풀고 나서 물어봐 주세요')
+    if web_search and not _web_offered(session_row, question):
+        # 범위 밖 질문·임의 요청으로 웹 검색 비용이 나가지 않게, 직전 근거 없음 답변이 있을 때만 허용
+        db.commit()
+        raise AppError(409, 'WEB_SEARCH_NOT_OFFERED', '이 질문은 일반 정보 찾아보기를 쓸 수 없어요')
     remaining = state.take_daily_quota(db, user_id, settings.llm_daily_limit)
     if remaining is None:
         db.commit()
@@ -59,7 +67,10 @@ def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Ret
 
     context = state.context_messages(session_row)
     try:
-        result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
+        if web_search:
+            result = _web_answer(question, llm)
+        else:
+            result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
     result.answer = apply_nyang(result.answer)
@@ -116,6 +127,54 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     if not answer.strip():
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
     return ChatResult(f'{prompts.GENERAL_NOTICE}\n{answer.strip()}', 'general')
+
+
+def _web_offered(row, question: str) -> bool:
+    turns = state.history(row)
+    return bool(turns) and turns[-1]['answer_type'] == 'no_evidence' and turns[-1]['question'] == question
+
+
+_MD_SOURCE = re.compile(r'\s*\(\[[^\]]*\]\([^)]*\)\)')  # ([사이트](주소)) 출처 표기
+_MD_LINK = re.compile(r'\[([^\]]*)\]\([^)]*\)')          # [글](주소) → 글
+_MD_BOLD = re.compile(r'\*\*(.+?)\*\*')
+_BARE_URL = re.compile(r'\s*\(?https?://[^\s)]+\)?')
+
+
+def clean_web_text(text: str) -> str:
+    '''웹 검색 답변 본문의 출처 링크·주소·굵은 글씨 표시를 지움 (출처는 출처 카드로 표시)'''
+    for pattern, repl in ((_MD_SOURCE, ''), (_MD_LINK, r'\1'), (_MD_BOLD, r'\1'), (_BARE_URL, '')):
+        text = pattern.sub(repl, text)
+    return text.strip()
+
+
+def _strip_tracking(url: str) -> str:
+    '''주소의 utm_* 추적 값 제거 (예: ?utm_source=openai)'''
+    parts = urlsplit(url)
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.startswith('utm_')])
+    return urlunsplit(parts._replace(query=query))
+
+
+def web_source_cards(pages: list[dict]) -> list[dict]:
+    '''웹 검색 출처 카드. 같은 주소는 한 번, 날짜가 없어 published_at은 빈 문자열'''
+    cards, seen = [], set()
+    for page in pages:
+        url = _strip_tracking(page['url'])
+        if url in seen:
+            continue
+        seen.add(url)
+        site = urlsplit(url).netloc
+        cards.append({'n': len(cards) + 1, 'source_type': 'web', 'label': SOURCE_LABELS['web'],
+                      'title': page.get('title') or site, 'publisher': site, 'published_at': '', 'url': url})
+    return cards
+
+
+def _web_answer(question: str, llm: LLMClient) -> ChatResult:
+    '''근거 없음 뒤 웹 검색 답변: 안내 문구 + 정리한 본문 + 웹 출처 카드'''
+    text, pages = llm.web_answer(prompts.WEB_SYSTEM, question, ANSWER_TOKENS)
+    text = clean_web_text(text)
+    if not text:
+        raise LLMUnavailable('빈 웹 검색 답변')
+    return ChatResult(f'{prompts.WEB_NOTICE}\n{text}', 'web', web_source_cards(pages))
 
 
 def _glossary_result(rows: list[dict]) -> ChatResult:
