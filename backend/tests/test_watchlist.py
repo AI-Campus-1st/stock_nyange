@@ -106,3 +106,16 @@ def test_watchlist_requires_graduation(client, market):
     assert client.post('/api/me/watchlist', json={'stock_code': '005930'}).status_code == 403
     assert client.delete('/api/me/watchlist/005930').status_code == 403
     assert client.get('/api/stocks/search', params={'q': '삼성'}).status_code == 200  # 검색은 로그인 불필요
+
+
+def test_concurrent_duplicate_add_is_409(graduated, market, monkeypatch):
+    '''같은 종목 추가가 동시에 두 번 온 경우: 두 번째 요청은 중복 검사를 통과한 뒤 저장에서 막힘'''
+    from sqlalchemy.orm import Session
+    assert graduated.post('/api/me/watchlist', json={'stock_code': '005930'}).status_code == 201
+    real_get = Session.get
+    # 첫 요청이 저장하기 전에 검사한 것처럼 중복 검사만 "없음"으로 보이게 함
+    monkeypatch.setattr(Session, 'get', lambda self, model, key, **kw: None if model is UserWatchlist else real_get(self, model, key, **kw))
+    res = graduated.post('/api/me/watchlist', json={'stock_code': '005930'})
+    assert res.status_code == 409 and res.json()['error']['code'] == 'ALREADY_IN_WATCHLIST'
+    monkeypatch.undo()
+    assert len(graduated.get('/api/me/watchlist').json()['items']) == 1
