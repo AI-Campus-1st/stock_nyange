@@ -1,5 +1,7 @@
-// 학습 탭(SCR-01) 데이터: 학습 홈 API(GET /api/learn/today)
-// - 응답을 학습 탭 카드가 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌
+// 학습 탭(SCR-01)과 프로필 탭(SCR-08) 데이터
+// - 학습 탭: 학습 홈 API(GET /api/learn/today)
+// - 프로필 탭: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
+// - 응답을 화면이 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌
 // - API가 없으면(개발 서버) 예시 데이터 사용. 이때만 계정 화면의 학습 상태 미리보기가 적용됨
 // - 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌)는 아직 예시 데이터
 import { useEffect, useState } from 'react'
@@ -9,18 +11,21 @@ import { useLearnPreview } from './learnPreview.jsx'
 const WEEK_DAYS = ['월', '화', '수', '목', '금', '토', '일']
 
 const chapterName = (c) => `${c.chapter_no}장 ${c.chapter_title ?? c.title}`
+const KIND_LABEL = { today: '오늘의 레슨', extra: '추가 학습' }
+
+const toWeek = (w) => ({
+  done: w.done_days,
+  goal: w.goal,
+  streak: w.streak_weeks,
+  days: WEEK_DAYS.map((label, i) => ({ label, done: w.days[i] })),
+})
 
 export function toHomeData(d, sample) {
   const t = d.today_lesson
   const x = d.next_extra
   return {
     graduated: d.graduated,
-    week: {
-      done: d.week.done_days,
-      goal: d.week.goal,
-      streak: d.week.streak_weeks,
-      days: WEEK_DAYS.map((label, i) => ({ label, done: d.week.days[i] })),
-    },
+    week: toWeek(d.week),
     // 모든 레슨을 마쳤으면 null
     todayLesson: t && {
       chapter: chapterName(t),
@@ -43,9 +48,46 @@ export function toHomeData(d, sample) {
   }
 }
 
-// enabled: 로그인 사용자일 때만 불러옴 (체험 모드는 예시 데이터)
+// 프로필 응답 + 학습 기록 응답 → 프로필 탭 데이터
+// - 레벨 규칙이 아직 없어 경험치 막대 비율(xpPct)은 null (화면은 경험치 숫자만 표시)
+// - 배지 종류 목록이 아직 없어 전체 배지 수(badges.total)는 null
+export function toProfileData([p, rec], sample) {
+  return {
+    graduated: p.graduated,
+    week: toWeek(p.week),
+    afterGraduation: sample.afterGraduation,
+    profile: {
+      level: p.level,
+      xp: p.xp,
+      xpPct: null,
+      recentBadge: p.recent_badge?.code ?? null,
+      badges: { earned: p.badges_earned, total: null },
+      chapters: p.chapters.map((c) => ({
+        no: c.chapter_no,
+        name: c.title,
+        status: c.status === 'open' ? 'current' : c.status,
+        correct: c.correct,
+        total: c.total,
+        lessonsDone: c.lessons_done,
+      })),
+      lessonLog: rec.lessons.map((l) => ({
+        date: l.learned_on.slice(5),
+        lesson: `${l.chapter_no}장 레슨 ${l.seq}`,
+        kind: KIND_LABEL[l.kind],
+        score: l.correct,
+        total: l.total,
+      })),
+      account: sample.profile.account,
+      watchlist: sample.profile.watchlist,
+    },
+  }
+}
+
+// API 응답을 불러와 화면 데이터로 바꾸는 공통 훅
+// - enabled: 로그인 사용자일 때만 불러옴 (체험 모드는 예시 데이터)
+// - API가 없으면(notImplemented) 예시 데이터, 그 밖의 오류는 error
 // - 반환: { data, loading, error, reload }
-export function useLearnHome(enabled) {
+function useSampleBacked(enabled, load, toData) {
   const { data: sample } = useLearnPreview()
   const [state, setState] = useState({ data: null, dev: false, error: null })
   const [tick, setTick] = useState(0)
@@ -54,8 +96,7 @@ export function useLearnHome(enabled) {
     if (!enabled) return
     let alive = true
     setState({ data: null, dev: false, error: null })
-    api
-      .learnToday()
+    load()
       .then((d) => alive && setState({ data: d, dev: false, error: null }))
       .catch(
         (e) =>
@@ -69,16 +110,19 @@ export function useLearnHome(enabled) {
     return () => {
       alive = false
     }
-  }, [enabled, tick])
+  }, [enabled, tick]) // load·toData는 화면마다 고정이라 의존성에서 제외
 
   const reload = () => setTick((n) => n + 1)
   if (!enabled || state.dev) return { data: sample, loading: false, error: null, reload }
   if (state.error) return { data: null, loading: false, error: state.error, reload }
   if (!state.data) return { data: null, loading: true, error: null, reload }
-  return {
-    data: toHomeData(state.data, sample),
-    loading: false,
-    error: null,
-    reload,
-  }
+  return { data: toData(state.data, sample), loading: false, error: null, reload }
+}
+
+export function useLearnHome(enabled) {
+  return useSampleBacked(enabled, api.learnToday, toHomeData)
+}
+
+export function useProfileData(enabled) {
+  return useSampleBacked(enabled, () => Promise.all([api.profile(), api.learning()]), toProfileData)
 }
