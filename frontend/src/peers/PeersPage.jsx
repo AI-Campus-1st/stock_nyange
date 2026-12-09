@@ -236,7 +236,7 @@ function PeersBody({ code }) {
     return (
       <article className="panel panel-soft">
         <strong>업종 정보 없음</strong>
-        <p className="small">거래소 업종분류에 없는 종목이라 대장주와 비교할 수 없어요</p>
+        <p className="small">거래소 업종 분류(KRICS)에 없는 종목이라 대장주와 비교할 수 없어요</p>
         <Link to="/watchlist" className="button small-button">
           관심 종목 관리
         </Link>
