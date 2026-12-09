@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -394,6 +394,41 @@ class BugReport(Base):
     category: Mapped[str] = mapped_column(String(10), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     app_version: Mapped[str | None] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(12), default='new', nullable=False)
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    admin_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LearnQuestion(Base):
+    '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 문항 신고 대상 확인용으로 문항 ID만 조회)'''
+
+    __tablename__ = 'learn_questions'
+
+    question_id: Mapped[int] = mapped_column(BigId, primary_key=True)
+
+
+class QuestionReport(Base):
+    '''문항 이의 신고 (문항 카드 "문제가 이상해요", 관리자 웹이 상태·메모 관리). 같은 회원은 같은 문항을 1번만 신고
+    - assignee_id는 관리자 계정(admin_users, 관리자 웹 전용) 참조. 백엔드는 쓰지 않아 외래 키 없이 매핑
+    '''
+
+    __tablename__ = 'question_reports'
+    __table_args__ = (
+        UniqueConstraint('question_id', 'user_id', name='uq_question_reports_question_user'),
+        CheckConstraint("reason IN ('wrong_answer', 'ambiguous_choices', 'data_mismatch', 'other')",
+                        name='ck_question_reports_reason'),
+        CheckConstraint("status IN ('new', 'in_progress', 'resolved', 'wontfix')", name='ck_question_reports_status'),
+    )
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             nullable=False)
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='SET NULL'))
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(12), default='new', nullable=False)
     assignee_id: Mapped[int | None] = mapped_column(BigInteger)
     admin_note: Mapped[str | None] = mapped_column(Text)

@@ -33,7 +33,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
 | `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
-| `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보 API는 `backend/app/bug_reports.py`, 활동일 기록·탈퇴 설문·문항 신고 API는 미구현. 테스트는 `tests/test_admin_*.py` |
+| `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록·탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
 
@@ -804,7 +804,7 @@ Nov 30, 2026 · @안현우
 
 다시 보기 응답 예시 (`GET /api/learn/lessons/{id}`): 레슨 시작 응답에서 `questions`, `kind`, `extra_used_today`를 뺀 형식
 
-문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`
+문항 이의 신고 (`POST /api/questions/{id}/report`, 요청 본문 `{"reason": "wrong_answer", "comment": "..."}`): 성공 `201`, 같은 사용자가 같은 문항을 이미 신고했으면 `409 ALREADY_REPORTED`, 없는 문항이면 `404 QUESTION_NOT_FOUND`. 의견은 앞뒤 공백을 지우고 비어 있으면 저장하지 않음
 
 종목 검색 응답 예시 (`GET /api/stocks/search?q=삼성`)
 
@@ -1007,6 +1007,7 @@ Nov 30, 2026 · @안현우
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
+| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음 |
 | `LESSON_NOT_STARTED` | 409 | 시작하지 않은 레슨의 완료 요청 |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
 | `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |

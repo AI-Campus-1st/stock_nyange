@@ -1,7 +1,9 @@
 // CMP-03-E05 문항 이의 신고 ("문제가 이상해요")
 // - 사유 하나 선택 + 선택 의견(200자 이하) → [신고하기] → POST /api/questions/{id}/report
 // - 접수 후 토스트 "신고를 접수했어요". 이미 신고한 문항(409 ALREADY_REPORTED)은 "이미 신고한 문제예요"
-// - 신고 API 구현 전(개발 서버에 API 없음)에는 접수한 것으로 처리 (withDevFallback)
+// - 개발 서버에서는 접수한 것으로 처리
+//   - 신고 API가 없을 때 (withDevFallback)
+//   - 예시 문항(sampleData 등, DB에 없는 문항 ID)이라 404 QUESTION_NOT_FOUND가 올 때
 import { useState } from 'react'
 import { api, withDevFallback } from '../api.js'
 import Modal from '../components/Modal.jsx'
@@ -32,7 +34,10 @@ export default function ReportModal({ questionId, onClose }) {
       showToast('신고를 접수했어요')
       onClose()
     } catch (err) {
-      if (err.code === 'ALREADY_REPORTED') {
+      if (import.meta.env.DEV && err.code === 'QUESTION_NOT_FOUND') {
+        showToast('신고를 접수했어요 (개발 모드: 예시 문항이라 저장하지 않음)')
+        onClose()
+      } else if (err.code === 'ALREADY_REPORTED') {
         showToast('이미 신고한 문제예요')
         onClose()
       } else {
