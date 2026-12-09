@@ -38,7 +38,7 @@ def test_profile_after_two_days(user, db_session):
         p = profile(db, user, NEXT)
     # 경험치: 정답 (3 + 4) × 10 = 70 (finish는 완료 API를 거치지 않아 레슨 완료 경험치 없음)
     assert (p.level, p.xp, p.level_xp, p.level_xp_total) == (1, 70, 70, 100)
-    assert (p.badges_earned, p.recent_badge.code) == (2, 'chapter_1')
+    assert (p.badges_earned, p.badges_total, p.recent_badge.code, p.recent_badge.name) == (2, 7, 'chapter_1', '1장 완료')
     assert (p.week.done_days, p.week.days[2:4]) == (2, [True, True])  # 수·목
     ch1, ch2 = p.chapters
     assert (ch1.status, ch1.correct, ch1.lessons_done) == ('done', 7, 2)  # 종가는 문항이 없어 맞힐 수 없음
@@ -57,7 +57,8 @@ def test_learning_calendar_and_logs(user, db_session):
         second, first = rec.lessons  # 최근 순
         assert (second.seq, second.kind, second.correct, second.total, second.retry_words) == (2, 'today', 4, 4, 2)
         assert (first.seq, first.correct, first.total, first.retry_words) == (1, 3, 5, 0)
-        assert not rec.has_more and rec.badges == []
+        assert not rec.has_more
+        assert len(rec.badges) == 7 and all(b.earned_on is None for b in rec.badges)  # 전체 목록, 아직 못 받음
 
         page = learning(db, user, NEXT, offset=0, limit=1)
         assert [x.seq for x in page.lessons] == [2] and page.has_more

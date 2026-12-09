@@ -29,7 +29,7 @@
 학습 홈 (GET /api/learn/today), 챕터 목록 (GET /api/learn/chapters)
 
 - 날짜는 한국 시간 기준. 로그인 사용자만 (체험 모드는 화면의 예시 레슨 사용)
-- 배지는 미구현. 경험치·레벨·연속 달성 주는 app.xp
+- 경험치·레벨·연속 달성 주는 app.xp, 배지는 app.badges (레슨 완료 때 지급)
 '''
 
 import random

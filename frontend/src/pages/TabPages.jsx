@@ -359,6 +359,17 @@ function ProfileSections({ data, user }) {
             {p.badges.total != null && ` / ${p.badges.total}`}
           </span>
         </div>
+        {/* SCR-08-E05: 받은 배지는 받은 날, 받지 못한 배지는 조건 (예시 데이터에는 목록 없음) */}
+        {p.badges.list && (
+          <ul className="badge-grid">
+            {p.badges.list.map((b) => (
+              <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
+                <strong className="small">{b.name}</strong>
+                <span className="small muted">{b.earned_on ?? b.condition}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </article>
     ),
     log: (

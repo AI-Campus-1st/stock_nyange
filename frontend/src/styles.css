@@ -359,6 +359,10 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .week-days li { display: grid; justify-items: center; gap: 4px; }
 .day-dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--hairline); }
 .week-days .is-done .day-dot { background: var(--primary); border-color: var(--primary); }
+/* SCR-08-E05 배지 목록: 받은 배지는 민트 배경, 받지 못한 배지는 테두리만 */
+.badge-grid { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-xs); }
+.badge-grid li { display: grid; gap: 2px; padding: var(--space-xs); border: 1px solid var(--hairline); border-radius: var(--radius-md); }
+.badge-grid .is-earned { background: var(--block-mint); border-color: var(--block-mint); }
 
 /* SCR-02-E04 개발용 결과 미리보기: 받은 코인 줄이 차례로 나타남 */
 .result-card { text-align: center; }

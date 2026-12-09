@@ -1,7 +1,7 @@
 '''프로필 탭: 학습 현황·챕터 지도(GET /api/me/profile), 학습 달력·레슨 기록·배지(GET /api/me/learning) (F-34, F-38)
 
 프로필
-- 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지(지급 기능 미구현이라 아직 없음)
+- 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지 수 / 전체 배지 수, 최근 배지(app.badges)
 - 이번 주 목표와 연속 달성 주는 학습 홈(GET /api/learn/today)과 같은 계산
 - 챕터 지도: 챕터 상태(done / open / locked), 맞힌 단어 수 / 레슨 단어 수, 완료 레슨 수 / 레슨 수
   - 레슨 목록과 레슨별 상태는 챕터 목록(GET /api/learn/chapters)에서 조회
@@ -11,7 +11,7 @@
 - 레슨 기록: 완료한 레슨을 최근 순으로 offset부터 limit개. 맞힌 수와 다시 나온 단어 수는 답안 기록(user_word_answers)으로 계산
   - 맞힌 수: 그 레슨 문제 중 시작일에 정답으로 기록된 문제 수
   - 다시 나온 단어 수: 그 레슨 문제의 단어 중 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수
-- 배지: user_learning.badges 그대로
+- 배지: 전체 배지 목록(app.badges.BADGES)과 받은 날·조건
 '''
 
 from datetime import date, timedelta
@@ -27,14 +27,10 @@ from app.db import get_db
 from app.learn import today_kst
 from app.lessons import Progress, Week, chapter_progress, chapters, week_of
 from app.models import LearnQuestion, UserLearning, UserWordAnswer
+from app.badges import BADGES, Badge, BadgeStatus, catalog_of, earned_of
 from app.xp import WEEK_GOAL, XP_PER_LEVEL, current_streak
 
 router = APIRouter(prefix='/api')
-
-
-class Badge(BaseModel):
-    code: str
-    earned_on: date | None = None
 
 
 class ProfileChapter(BaseModel):
@@ -57,6 +53,7 @@ class Profile(BaseModel):
     week: Week
     recent_badge: Badge | None
     badges_earned: int
+    badges_total: int
     chapters: list[ProfileChapter]
 
 
@@ -90,21 +87,17 @@ class Learning(BaseModel):
     calendar: Calendar
     lessons: list[LessonLog]
     has_more: bool  # 더 오래된 레슨 기록이 있으면 true ([더 보기])
-    badges: list[Badge]
+    badges: list[BadgeStatus]  # 전체 배지 7개와 받은 날(받지 못했으면 null), 조건
 
 
 def learning_row(db: Session, user_id: int) -> UserLearning | None:
     return db.get(UserLearning, user_id)
 
 
-def badges_of(row: UserLearning | None) -> list[Badge]:
-    return [Badge(**b) for b in (row.badges if row else [])]
-
-
 def profile(db: Session, user_id: int, today: date) -> Profile:
     progress = Progress(db, user_id)
     row = learning_row(db, user_id)
-    badges = badges_of(row)
+    badges = earned_of(row)
     out = []
     for c in chapters(db, user_id):
         p = chapter_progress(db, user_id, progress, c.chapter_no)
@@ -116,7 +109,7 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
                    xp=row.xp if row else 0, level_xp=(row.xp if row else 0) % XP_PER_LEVEL,
                    level_xp_total=XP_PER_LEVEL, week=week_of(db, user_id, progress, today),
                    recent_badge=max(badges, key=lambda b: b.earned_on or date.min) if badges else None,
-                   badges_earned=len(badges), chapters=out)
+                   badges_earned=len(badges), badges_total=len(BADGES), chapters=out)
 
 
 def calendar(progress: Progress, month: date, streak_weeks: int) -> Calendar:
@@ -164,7 +157,7 @@ def learning(db: Session, user_id: int, today: date, month: date | None = None, 
     row = learning_row(db, user_id)
     logs, has_more = lesson_logs(db, user_id, progress, offset, limit)
     return Learning(calendar=calendar(progress, month or today.replace(day=1), current_streak(row, today)),
-                    lessons=logs, has_more=has_more, badges=badges_of(row))
+                    lessons=logs, has_more=has_more, badges=catalog_of(row))
 
 
 @router.get('/me/profile', response_model=Profile)

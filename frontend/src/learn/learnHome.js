@@ -50,7 +50,7 @@ export function toHomeData(d, sample) {
 
 // 프로필 응답 + 학습 기록 응답 → 프로필 탭 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
-// - 배지 종류 목록이 아직 없어 전체 배지 수(badges.total)는 null
+// - 배지: 받은 수 / 전체 수와 전체 목록(받은 날, 받지 못한 배지는 조건)
 export function toProfileData([p, rec], sample) {
   return {
     graduated: p.graduated,
@@ -60,8 +60,8 @@ export function toProfileData([p, rec], sample) {
       level: p.level,
       xp: p.xp,
       xpPct: Math.round((p.level_xp / p.level_xp_total) * 100),
-      recentBadge: p.recent_badge?.code ?? null,
-      badges: { earned: p.badges_earned, total: null },
+      recentBadge: p.recent_badge?.name ?? null,
+      badges: { earned: p.badges_earned, total: p.badges_total, list: rec.badges },
       chapters: p.chapters.map((c) => ({
         no: c.chapter_no,
         name: c.title,
