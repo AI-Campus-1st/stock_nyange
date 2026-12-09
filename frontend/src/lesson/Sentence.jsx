@@ -2,17 +2,22 @@
 // - underline({start, end})이 있으면 그 부분에 밑줄 (뜻 맞추기 문항, 단어 카드 예시)
 // - 문장 안 "(   )"는 빈칸으로 표시 (빈칸 채우기 문항)
 // - 출처: 매체·제목·날짜("YYYY-MM-DD 기준"), 링크가 있으면 원문 보기
+// - tips: 밑줄·빈칸이 아닌 글자 부분의 사전 용어에 툴팁 (문항). exclude는 툴팁을 붙이지 않을 단어
+//   - 밑줄 부분은 문항이 묻는 단어라 툴팁을 붙이지 않음
+import GlossaryText from '../components/GlossaryText.jsx'
 
 const BLANK = '(   )'
 
-function Body({ sentence, underline }) {
+function Body({ sentence, underline, tips, exclude }) {
+  // 글자 부분: tips면 툴팁을 붙여 표시, 아니면 그대로
+  const plain = (text) => (tips ? <GlossaryText text={text} exclude={exclude} /> : text)
   if (underline && underline.start >= 0 && underline.end > underline.start) {
     // slice(시작, 끝): 문자열의 일부를 잘라 냄. 밑줄 앞 / 밑줄 부분 / 밑줄 뒤로 나눔
     return (
       <>
-        {sentence.slice(0, underline.start)}
+        {plain(sentence.slice(0, underline.start))}
         <u className="term-underline">{sentence.slice(underline.start, underline.end)}</u>
-        {sentence.slice(underline.end)}
+        {plain(sentence.slice(underline.end))}
       </>
     )
   }
@@ -21,7 +26,7 @@ function Body({ sentence, underline }) {
     // split으로 빈칸 기준 조각을 나누고, 조각 사이마다 빈칸 표시를 끼워 넣음
     return parts.map((part, i) => (
       <span key={i}>
-        {part}
+        {plain(part)}
         {i < parts.length - 1 && (
           <span className="blank" aria-label="빈칸">
             &nbsp;
@@ -30,7 +35,7 @@ function Body({ sentence, underline }) {
       </span>
     ))
   }
-  return sentence
+  return plain(sentence)
 }
 
 export function SourceLine({ source }) {
@@ -52,11 +57,11 @@ export function SourceLine({ source }) {
   )
 }
 
-export default function Sentence({ sentence, underline, source }) {
+export default function Sentence({ sentence, underline, source, tips = false, exclude }) {
   return (
     <figure className="sentence">
       <blockquote>
-        <Body sentence={sentence} underline={underline} />
+        <Body sentence={sentence} underline={underline} tips={tips} exclude={exclude} />
       </blockquote>
       {source && (
         <figcaption>
