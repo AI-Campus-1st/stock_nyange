@@ -94,12 +94,21 @@ def _choice_text(choice) -> str:
 
 
 def question_doc(row: dict, today: date) -> RagDoc:
-    '''검수 완료 문항 (지문·보기·정답·해설). 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재'''
-    label = row.get('term') or row['qtype']
+    '''검수 완료 문항 (문제·보기·정답·해설·지문). 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재
+    - 정답이 보기 번호면 보기 글을 함께 씀 ("정답: 1번 (…)")
+    - 심화 문제는 세트 지문(passage, set_title)을 맨 뒤에 붙임. 청크가 나뉘어도 첫 청크에 문제·정답·해설이 남게 함'''
+    # 한 세트에 문항이 여러 개라 세트 안 순번을 붙여 출처 카드 제목을 구분
+    set_label = f'{row["set_title"]} {row["set_seq"]}번' if row.get('set_title') and row.get('set_seq') else row.get('set_title')
+    label = row.get('term') or set_label or row['qtype']
+    choices = [_choice_text(c) for c in row.get('choices') or []]
     lines = [f'[학습 문항] {row["chapter_no"]}장 · {label}', f'문제: {row["prompt"]}']
-    for i, choice in enumerate(row.get('choices') or [], start=1):
-        lines.append(f'보기 {i}: {_choice_text(choice)}')
-    lines += [f'정답: {row["answer"]}', f'해설: {row["explanation"]}']
+    lines += [f'보기 {i}: {c}' for i, c in enumerate(choices, start=1)]
+    answer = str(row['answer']).strip()
+    if answer.isdigit() and 1 <= int(answer) <= len(choices):
+        answer = f'{answer}번 ({choices[int(answer) - 1]})'
+    lines += [f'정답: {answer}', f'해설: {row["explanation"]}']
+    if row.get('passage'):
+        lines.append(f'지문: {row["passage"]}')
     reviewed = row.get('reviewed_at')
     return RagDoc(kind='question', source_type='lesson', source_key=f'question:{row["question_id"]}',
                   title=f'학습 문항: {label}', url=f'/questions/{row["question_id"]}',
