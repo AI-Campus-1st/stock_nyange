@@ -88,8 +88,10 @@ export function devRemove(code) {
 }
 
 // GET /api/stocks/search 응답 모양: 종목명 부분 일치 또는 코드 앞자리 일치, 최대 10개
+// 종목명은 영문 대소문자 구분 없이 부분 일치 (서버 검색 API와 같은 규칙)
 export function devSearch(q) {
-  const items = SAMPLE_STOCKS.filter((s) => s.name.includes(q) || s.code.startsWith(q))
+  const lower = q.toLowerCase()
+  const items = SAMPLE_STOCKS.filter((s) => s.name.toLowerCase().includes(lower) || s.code.startsWith(q))
     .slice(0, SEARCH_LIMIT)
     .map(({ code, name, market }) => ({ code, name, market }))
   return { items }
