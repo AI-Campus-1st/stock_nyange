@@ -35,12 +35,16 @@ VIEWER_URL = 'https://kind.krx.co.kr/common/disclsviewer.do'
 NO_REASON_PATTERN = r'^(\[[^\]]*\]\s*)?관리종목지정(사유추가)?\s*$'
 
 
-def search(session, keyword, from_date, to_date, page_index):
-    """검색 결과 한 쪽의 HTML 반환. 빈 값 파라미터도 모두 보내야 정상 응답"""
+def search(session, keyword, from_date, to_date, page_index, stock_code=''):
+    """검색 결과 한 쪽의 HTML 반환. 빈 값 파라미터도 모두 보내야 정상 응답
+
+    - stock_code: 종목 한정 검색. KIND 형식인 'A' + 6자리 종목코드로 보냄 (6자리만 보내면 0건)
+    """
     data = {
         'method': 'searchDetailsSub', 'currentPageSize': '100', 'pageIndex': str(page_index),
         'orderMode': '1', 'orderStat': 'D', 'forward': 'details_sub', 'searchMode': '',
-        'searchCodeType': '', 'chose': 'S', 'todayFlag': 'N', 'repIsuSrtCd': '', 'kosdaqSegment': '',
+        'searchCodeType': '', 'chose': 'S', 'todayFlag': 'N',
+        'repIsuSrtCd': f'A{stock_code}' if stock_code else '', 'kosdaqSegment': '',
         'selDate': '', 'fromDate': from_date, 'toDate': to_date, 'reportNm': keyword,
         'searchCorpName': '', 'marketType': '',
     }
