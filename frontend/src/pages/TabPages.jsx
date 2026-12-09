@@ -8,10 +8,10 @@ import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
-import { Empty, Locked } from '../components/StatusView.jsx'
+import { Empty, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
-import { useDevWatchlist } from '../watchlist/devWatchlist.js'
+import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
 
 /* ---------- SCR-01 학습 탭 ---------- */
@@ -263,7 +263,8 @@ function ProfileBody() {
   const { data } = useLearnPreview()
   const p = data.profile
   const graduated = data.graduated
-  const watchStocks = useDevWatchlist()
+  const watch = useWatchSummary(graduated)
+  const watchStocks = watch.items
   // POP-10을 열 관심 종목. null이면 닫힘
   const [openStock, setOpenStock] = useState(null)
 
@@ -374,14 +375,15 @@ function ProfileBody() {
       </article>
     ),
     // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [관리]는 SCR-06, [대장주 비교]는 SCR-07(데이터 부족 종목은 비활성)
-    // - 목록은 관심 종목 API 연동 전까지 개발 모드 저장소(watchlist/devWatchlist.js). SCR-06에서 등록·삭제하면 같이 바뀜
+    // - 목록은 관심 종목 업종 요약 API(watchlist/watchSummary.js). 종목마다 최근 1개월 업종 대비 흐름 한 줄
+    //   - API가 없으면(개발 서버) 개발 모드 저장소 목록만 표시 (SCR-06에서 등록·삭제하면 같이 바뀜)
     // - 행 전체 버튼과 [대장주 비교] 버튼을 나란히 둠 (버튼 안에 버튼을 넣을 수 없음)
     watchlist: graduated ? (
       <article className="panel">
         <div className="row-between">
           <strong>관심 종목</strong>
           <span className="small">
-            {watchStocks.length} / 30종목{' '}
+            {!watch.loading && `${watchStocks.length} / 30종목 `}
             <Link to="/watchlist" className="small">
               관리
             </Link>
@@ -393,6 +395,8 @@ function ProfileBody() {
             풀기
           </Link>
         </p>
+        {watch.loading && <Loading lines={2} />}
+        {watch.error && <p className="small muted">관심 종목을 불러오지 못했어요 · {watch.error}</p>}
         <ul className="watch-list">
           {watchStocks.map((s) => (
             <li key={s.code} className="watch-item">
@@ -401,6 +405,7 @@ function ProfileBody() {
                 <span className="small muted">
                   {s.code} · {s.sector}
                 </span>
+                {trendLine(s) && <span className="small">{trendLine(s)}</span>}
               </button>
               {s.data_status === 'insufficient' ? (
                 <button type="button" className="small-button" disabled title="데이터가 쌓이면 비교할 수 있어요">

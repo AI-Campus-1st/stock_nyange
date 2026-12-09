@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.models import RawCorpCode, RawFinancial, RawPrice, StockSector, UserLearning
+from app.models import MartSectorTrend, RawCorpCode, RawFinancial, RawPrice, StockSector, UserLearning, UserWatchlist
 from app.peers import change, label_of, weighted_change
 from tests.conftest import user_id_of
 
@@ -117,3 +117,39 @@ def test_not_found(graduated, chem):
 def test_requires_graduation(client, chem):
     res = client.get('/api/stocks/051900/peers')
     assert res.status_code == 403 and res.json()['error']['code'] == 'COURSE_NOT_COMPLETED'
+
+
+def test_sector_trends_for_watchlist(graduated, chem, db_session):
+    user_id = user_id_of(graduated, db_session)
+    with db_session() as db:
+        db.add(MartSectorTrend(base_date=BASE, market='KOSPI', sector_name='화학', sector_size=5,
+                               leader_return_1m=0.128, market_return_1m=0.034, excess_return_1m=0.094, trend_1m='시장보다 강함',
+                               trend_3m='시장과 비슷', trend_6m='데이터 부족'))
+        db.add(StockSector(base_date=BASE - timedelta(days=7), stock_code='999990', stock_name='옛종목', market='KOSPI',
+                           sector_name='화학', market_cap=1))  # 최신 업종표에서 빠진 종목
+        for code in ('051900', '005930', '999990'):
+            db.add(UserWatchlist(user_id=user_id, stock_code=code, added_on=BASE))
+        db.commit()
+    body = graduated.get('/api/me/watchlist/sector-trends').json()
+    assert body['base_date'] == '2026-12-02' and body['limit'] == 30
+    items = {i['code']: i for i in body['items']}
+    assert list(items) == ['005930', '051900', '999990']  # 관심 종목 목록과 같은 순서(등록일, 코드)
+
+    chem_item = items['051900']
+    assert chem_item['sector_trend']['1m'] == {'leader_return': 12.8, 'market_return': 3.4, 'excess_return': 9.4,
+                                               'trend': '시장보다 강함'}  # 비율 → %
+    assert chem_item['sector_trend']['6m']['leader_return'] is None
+    # 대장주 비교 API와 같은 계산
+    assert chem_item['comparison'] == graduated.get('/api/stocks/051900/peers').json()['comparison']
+
+    assert items['005930']['sector_trend'] is None  # 업종 트렌드 없는 업종
+    assert items['005930']['comparison']['1m']['leaders_used'] == 0  # 같은 업종 다른 종목 없음
+    assert items['999990']['comparison'] is None and items['999990']['data_status'] == 'insufficient'
+
+
+def test_sector_trends_empty(graduated):
+    assert graduated.get('/api/me/watchlist/sector-trends').json()['items'] == []
+
+
+def test_sector_trends_requires_graduation(client):
+    assert client.get('/api/me/watchlist/sector-trends').status_code == 403
