@@ -361,7 +361,7 @@ Nov 30, 2026 · @안현우
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음. 단어 상세의 테스트 기록은 `user_word_answers`(채점 때 기록에 반영한 답안, 단어마다 하루 1행) |
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
-| 보상 | 경험치(문제당 지급), 레벨, 주 5회 학습 목표, 배지(챕터 완료, 4주 연속 달성 등) → `user_learning` |
+| 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지(챕터 완료, 4주 연속 달성 등)는 미구현 → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
 | 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
@@ -702,7 +702,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 잠긴 챕터면 `403 LESSON_LOCKED` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항(정답 제외). 잠긴 유형은 `403 LESSON_LOCKED` | 로그인 | F-44, F-36 |
 | POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거 | 로그인 | F-44, F-40 |
-| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부 | 세션 | F-34, F-39 |
+| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신) | 세션 | F-34, F-38, F-39 |
 | POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
 | POST | `/api/rewards/claim` | 지급 종목 선택 → 모의 계좌 지급 (1회). 목록에 없는 종목 `404 STOCK_NOT_FOUND`, 중복 `409 REWARD_ALREADY_CLAIMED` | 로그인 (수료) | F-39 |
@@ -777,21 +777,21 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 레슨 완료 응답 예시 (`POST /api/learn/lessons/{id}/complete`)
 
+- `xp_gained`는 이 레슨에서 얻은 경험치: 레슨 완료 20 + 그 레슨 문제 중 기록에 반영된 정답 수 × 10. 이미 완료한 레슨을 다시 요청해도 같은 값을 응답하지만 경험치는 다시 주지 않음
+- `xp`는 누적 경험치, `level`은 `xp // 100 + 1`, `level_xp`는 현재 레벨 안에서 쌓인 경험치(`xp % 100`)
+
 ```json
 {
   "lesson_id": 24,
-  "kind": "extra",
-  "correct_count": 4,
-  "xp_gained": 40,
-  "week_done_days": 3,
-  "streak_weeks": 2,
-  "extra_remaining_today": 2,
-  "unlocked_chapter": 3,
-  "completed_course": false,
-  "retry_words": [
-    {"term": "전환사채", "question_id": 5501, "your_answer": "...", "answer": "...", "next_test": "내일"}
-  ],
-  "untested_carryover": 2
+  "remaining_extra": 2,
+  "chapter_completed": false,
+  "unlocked_chapter": null,
+  "course_completed": false,
+  "completed_on": null,
+  "xp_gained": 60,
+  "xp": 230,
+  "level": 3,
+  "level_xp": 30
 }
 ```
 
@@ -963,13 +963,13 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 프로필 응답 예시 (`GET /api/me/profile`)
 
-- `level`, `xp`, 배지는 `user_learning`에 저장된 값 그대로 (경험치·배지 지급 전에는 Lv.1, 경험치 0, 배지 없음). 레벨 규칙이 없어 화면은 경험치 막대 대신 경험치 숫자 표시
+- `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). 배지는 지급 기능 전이라 없음
 - `week`는 학습 홈과 같은 계산. `chapters[].status`: `done`(레슨 모두 완료) / `open` / `locked`, `correct` / `total`은 맞힌 단어 수 / 레슨 단어 수
 - 챕터별 레슨 목록과 레슨 상태는 `GET /api/learn/chapters`
 
 ```json
 {
-  "graduated": false, "completed_on": null, "level": 1, "xp": 0,
+  "graduated": false, "completed_on": null, "level": 1, "xp": 70, "level_xp": 70, "level_xp_total": 100,
   "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
   "recent_badge": null, "badges_earned": 0,
   "chapters": [

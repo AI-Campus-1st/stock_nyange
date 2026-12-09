@@ -32,11 +32,13 @@ def test_profile_before_learning(user, db_session):
 def test_profile_after_two_days(user, db_session):
     with db_session() as db:
         two_days(db, user)
-        db.add(UserLearning(user_id=user, xp=30, level=2, badges=[
-            {'code': 'first_lesson', 'earned_on': '2026-12-09'}, {'code': 'chapter_1', 'earned_on': '2026-12-10'}]))
+        db.get(UserLearning, user).badges = [
+            {'code': 'first_lesson', 'earned_on': '2026-12-09'}, {'code': 'chapter_1', 'earned_on': '2026-12-10'}]
         db.commit()
         p = profile(db, user, NEXT)
-    assert (p.level, p.xp, p.badges_earned, p.recent_badge.code) == (2, 30, 2, 'chapter_1')
+    # 경험치: 정답 (3 + 4) × 10 = 70 (finish는 완료 API를 거치지 않아 레슨 완료 경험치 없음)
+    assert (p.level, p.xp, p.level_xp, p.level_xp_total) == (1, 70, 70, 100)
+    assert (p.badges_earned, p.recent_badge.code) == (2, 'chapter_1')
     assert (p.week.done_days, p.week.days[2:4]) == (2, [True, True])  # 수·목
     ch1, ch2 = p.chapters
     assert (ch1.status, ch1.correct, ch1.lessons_done) == ('done', 7, 2)  # 종가는 문항이 없어 맞힐 수 없음
