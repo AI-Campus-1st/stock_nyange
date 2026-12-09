@@ -11,7 +11,7 @@ from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, web_source_cards
-from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations
+from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from tests.conftest import user_id_of
 
@@ -51,8 +51,8 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None, terms=None, glossary=None):
-        self.chunks, self.corp, self.searched = chunks, corp, []
+    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None):
+        self.chunks, self.corp, self.searched, self.heads = chunks, corp, [], heads or []
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
     def find_corp(self, stock):
@@ -70,6 +70,9 @@ class FakeRetriever:
 
     def glossary_chunks(self, text):
         return self.glossary
+
+    def head_chunks(self, source_keys):
+        return [h for h in self.heads if h.source_key in source_keys]
 
 
 def term_row(term, category, explanation, english='Exchange Rate', subcategory=None):
@@ -373,3 +376,23 @@ def test_find_corp_falls_back_to_latest_disclosure(db_session):
     assert retriever.find_corp('없는회사') is None
     db.execute(text("INSERT INTO corp_master VALUES ('99999999', 'SK', '034730', '2009-11-11', NULL)"))
     assert retriever.find_corp('SK') == '99999999'  # corp_master가 있으면 먼저 사용
+
+
+def test_with_heads_puts_disclosure_head_first_once():
+    head = chunk(10, 'disclosure', score=0.0, key='disclosure:A')
+    body1, body2 = chunk(11, 'disclosure', score=0.7, key='disclosure:A'), chunk(12, 'disclosure', score=0.6, key='disclosure:A')
+    lesson = chunk(1, 'lesson', score=0.65)
+    out = with_heads([body1, lesson, body2], [head])
+    assert [c.doc_id for c in out] == [10, 11, 1, 12] and out[0].score == 0.7  # 같은 공시 머리 청크는 한 번만
+    assert with_heads([head, body1], [head]) == [head, body1]  # 머리 청크가 이미 뽑혔으면 그대로
+
+
+def test_fact_answer_context_includes_disclosure_head(client, use):
+    head = Chunk(doc_id=20, source_type='disclosure', source_key='disclosure:B', content='매도금액 19억 원 결정 요약',
+                 title='문서 20', url='', published_at=date(2026, 11, 30), publisher=None, chapter_no=None, score=0.0)
+    llm, _ = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
+                 FakeRetriever([chunk(21, 'disclosure', key='disclosure:B')], corp='00000001', heads=[head]))
+    body = ask(client, '가나전자 사채 매도 내용 알려줘').json()
+    answer_messages = next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)
+    assert body['answer_type'] == 'answer' and '매도금액 19억 원 결정 요약' in str(answer_messages)
+    assert len(body['sources']) == 1  # 같은 공시라 출처 카드는 하나

@@ -6,7 +6,7 @@
 '''
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Protocol
 
@@ -51,6 +51,8 @@ class Retriever(Protocol):
 
     def glossary_chunks(self, text: str) -> list[Chunk]: ...
 
+    def head_chunks(self, source_keys: list[str]) -> list[Chunk]: ...
+
 
 def pick_glossary(chunks: list[Chunk], max_terms: int = MAX_GLOSSARY_TERMS) -> list[Chunk]:
     '''질문에 든 사전 단어의 문서 중 긴 단어 우선 max_terms개. 더 긴 단어에 포함된 단어는 제외 (상장예비심사가 있으면 상장 제외)'''
@@ -88,6 +90,23 @@ def merge_results(results: list[list[Chunk]]) -> list[Chunk]:
             if c.doc_id not in best or c.score > best[c.doc_id].score:
                 best[c.doc_id] = c
     return list(best.values())
+
+
+def with_heads(chunks: list[Chunk], heads: list[Chunk]) -> list[Chunk]:
+    '''공시 청크 앞에 같은 공시의 머리 청크(결정 요약 표)를 넣음. 이미 있으면 넣지 않음
+
+    - 비슷한 공시가 많으면 반복되는 부속 조항 청크가 유사도에서 앞서 머리 청크가 근거에 못 들어가는 경우 대비
+    - 머리 청크의 유사도는 함께 뽑힌 청크의 값으로 둠
+    '''
+    by_key = {h.source_key: h for h in heads}
+    added, out = {c.doc_id for c in chunks}, []
+    for c in chunks:
+        head = by_key.get(c.source_key) if c.source_type == 'disclosure' else None
+        if head and head.doc_id not in added:
+            out.append(replace(head, score=c.score))
+            added.add(head.doc_id)
+        out.append(c)
+    return out
 
 
 def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K,
@@ -180,6 +199,16 @@ class PgVectorRetriever:
                 ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
         ), {'q': vector, 'corp': corp_code, 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def head_chunks(self, source_keys: list[str]) -> list[Chunk]:
+        '''공시들의 머리 청크(chunk_index 0). 유사도는 with_heads가 채움'''
+        if not source_keys:
+            return []
+        rows = self.db.execute(text(
+            '''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no
+               FROM public_docs WHERE source_type = 'disclosure' AND chunk_index = 0 AND source_key = ANY(:k)'''
+        ), {'k': list(set(source_keys))}).mappings()
+        return [Chunk(**r, score=0.0) for r in rows]
 
     def find_term(self, candidates: list[str]) -> list[dict]:
         '''후보 중 사전 단어 또는 영어 이름(대소문자 무시)과 공백 무시하고 같은 단어의 분류별 행.

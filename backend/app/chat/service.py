@@ -3,7 +3,7 @@
 1. 문제 풀이 중이면 409 QUIZ_IN_PROGRESS, 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
-4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
+4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
 5. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
    - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 근거 없음 안내 (F-15, F-16)
@@ -25,7 +25,7 @@ from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.retrieval import (SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
-                                merge_results, rerank, source_cards, valid_citations)
+                                merge_results, rerank, source_cards, valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
 
@@ -100,6 +100,7 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
     found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors])
     chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact')
+    chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind == 'fact':
         # 공시·제도·심화 문제 질문은 DB 자료로만 답함. 용어 사전 뜻풀이는 근거에서 뺌
         chunks = [c for c in chunks if not c.source_key.startswith('glossary:')]
