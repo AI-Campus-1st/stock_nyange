@@ -13,6 +13,8 @@
     - 좋아요 품앗이 묶음: 같은 종목 글을 몇 분 간격으로 올리고 서로 바로 좋아요
     - 문구 복사 묶음: 같은 홍보 문구를 조금씩 바꿔 여러 계정이 올림. 올리는 속도가 다른 세 종류
       (빠름: 30분 안 간격 / 느림: 12~20시간 간격 / 아주 느림: 30~40시간 간격 / 조심: 평소 글을 섞고 6~10시간 간격)
+    - 뉴스 위장 묶음: 수집된 기사 문단 뒤에 같은 홍보 문구를 붙여 여러 계정이 올림 (뉴스 대조로 빠지지 않아야 함)
+  - 수집 뉴스: 함정과 뉴스 위장 묶음이 퍼 오는 기사 2개가 모두 raw_news에 있다고 가정 (World.news)
 - 실행 (저장소 루트): python tests/community_sim.py
   - 기준값 조합마다 여러 번(시드별) 가상 커뮤니티를 만들어 놓친 세력 계정 수, 잘못 의심한 정상 계정 수를 평균으로 출력
 - 이 파일은 pytest가 수집하지 않음 (test_로 시작하지 않음). tests/test_admin_signals.py가 make_world를 불러 씀
@@ -38,8 +40,9 @@ NEWS = [('반도체 수출 3개월 연속 증가', '산업통상자원부는 지
 PROMO = ['{s} 곧 대형 계약 발표 예정이라는 이야기가 돌고 있습니다 지금 담아 두면 다음 주 두 배 갑니다 놓치지 마세요',
          '{s} 내부 소식 들었습니다 다음 달 신사업 공개되면 상한가 확실합니다 아직 모르는 사람이 많을 때 들어가세요']
 TWEAKS = ['', ' 진짜입니다', ' 꼭 보세요', '!!', ' 확실함', ' 지금']
+NEWS_PROMO = '{s} 이 소식 나오면 바로 상한가 갑니다 아직 안 오른 지금 들어가세요'
 
-SUSPECT_KINDS = ('spam', 'like_ring', 'copy_fast', 'copy_slow', 'copy_careful', 'copy_very_slow')
+SUSPECT_KINDS = ('spam', 'like_ring', 'copy_fast', 'copy_slow', 'copy_careful', 'copy_very_slow', 'copy_news')
 TRAP_KINDS = ('hobbyist', 'news', 'friend', 'new_learner')
 
 
@@ -48,6 +51,7 @@ class World:
         self.rng = random.Random(seed)
         self.users, self.posts, self.comments, self.likes, self.moderations, self.reports = [], [], [], [], [], []
         self.lessons, self.kind = {}, {}
+        self.news = [{'title': title, 'body_head': lead[:200]} for title, lead in NEWS]
         self._uid, self._pid = 0, 0
 
     def user(self, kind, age_days, lessons):
@@ -176,15 +180,26 @@ def make_world(seed=1, normals=150):
                     for _ in range(3):
                         title, body = w.free_text()
                         w.post(uid, rng.choice(STOCKS), w.recent(), title, body)
+
+    # 세력 4: 뉴스 위장 묶음 (3~4명). 기사 문단 + 같은 홍보 문구, 2~8시간 간격
+    members = [w.user('copy_news', rng.randint(3, 20), rng.randint(0, 2)) for _ in range(rng.randint(3, 4))]
+    stock = rng.choice(STOCKS)
+    title, lead = NEWS[0]
+    when = NOW - timedelta(days=rng.uniform(3, 20))
+    for uid in members:
+        when += timedelta(hours=rng.uniform(2, 8))
+        w.post(uid, stock, when, title, f'{lead} {NEWS_PROMO.format(s=stock)}{rng.choice(TWEAKS)}')
     return w
 
 
-def evaluate(w):
+def evaluate(w, with_news=True):
     '''관리자 검토 목록 기준 성적
 
     - 검토 대상: 의심 점수 "주의" 이상이거나 협조 의심 묶음에 포함된 계정 (관리자 웹의 두 탭에 모두 표시됨)
+    - with_news=False: 뉴스가 수집되지 않은 경우(대조할 뉴스 없음)
     '''
-    results, groups = signals.score_all(w.users, w.posts, w.comments, w.moderations, w.reports, w.likes, w.lessons, {}, NOW)
+    results, groups = signals.score_all(w.users, w.posts, w.comments, w.moderations, w.reports, w.likes, w.lessons, {}, NOW,
+                                        news=w.news if with_news else ())
     flagged = {r['user_id'] for r in results if r['level'] != '낮음'}
     grouped = {m for g in groups for m in g['members']}
     out = {'missed': 0, 'false_alarm': 0, 'suspects': 0}

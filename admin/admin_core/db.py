@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from . import security
+from .signals import NEWS_LOOKBACK_DAYS
 
 try:
     from dotenv import load_dotenv
@@ -265,8 +266,11 @@ def load_community(conn, days=30):
                                ORDER BY stock_code, trade_date''', (codes, (since - timedelta(days=120)).date())).fetchall()
         for r in rows:
             prices.setdefault(r['stock_code'], []).append((r['trade_date'], float(r['close'])))
+    # 같은 문구 복사 판단에서 기사만 퍼 온 글을 가려내기 위한 수집 뉴스 (제목, 본문 첫 200자)
+    news = conn.execute('SELECT title, body_head FROM raw_news WHERE news_date >= %s',
+                        ((since - timedelta(days=NEWS_LOOKBACK_DAYS)).date(),)).fetchall()
     return {'users': users, 'posts': posts, 'comments': comments, 'moderations': moderations, 'reports': reports,
-            'likes': likes, 'lessons': lessons, 'prices': prices}
+            'likes': likes, 'lessons': lessons, 'prices': prices, 'news': news}
 
 
 def user_activity(conn, user_id, days=30):

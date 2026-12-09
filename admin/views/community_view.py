@@ -19,7 +19,7 @@ def compute(days):
     with db.connect() as conn:
         data = db.load_community(conn, days)
     results, groups = signals.score_all(data['users'], data['posts'], data['comments'], data['moderations'], data['reports'],
-                                        data['likes'], data['lessons'], data['prices'], db.now_utc(), days)
+                                        data['likes'], data['lessons'], data['prices'], db.now_utc(), days, data['news'])
     names = {u['user_id']: u['nickname'] for u in data['users']}
     return results, groups, names, data['prices']
 
@@ -133,7 +133,8 @@ def user_detail(r, prices, days):
 def group_tab(groups, names, by_user):
     st.caption(f'글 등록 후 {signals.FAST_LIKE_MINUTES}분 안에 서로 좋아요를 주고받거나, '
                f'같은 종목 글을 {signals.CO_POST_MINUTES}분 안에 함께 올리거나, '
-               f'{signals.COPY_WINDOW_HOURS}시간 안에 계정 {signals.COPY_MIN_ACCOUNTS}개 이상이 같은 문구 글을 올린 계정 쌍을 이어 붙인 묶음')
+               f'{signals.COPY_WINDOW_HOURS}시간 안에 계정 {signals.COPY_MIN_ACCOUNTS}개 이상이 같은 문구 글을 올린 계정 쌍을 이어 붙인 묶음. '
+               '같은 문구는 수집한 뉴스와 겹치는 부분을 빼고 비교')
     if not groups:
         st.write('협조 의심 묶음이 없어요')
         return
@@ -143,8 +144,13 @@ def group_tab(groups, names, by_user):
             st.markdown(f'**묶음 {g["group_id"]}** · {len(g["members"])}개 계정: {members}')
             if g['top_stocks']:
                 st.caption('주로 쓴 종목: ' + ', '.join(f'{code} {n}개' for code, n in g['top_stocks']))
+            if g.get('news_titles'):
+                st.warning('뉴스 기사 포함: 같은 문구 글 상당수가 아래 기사를 퍼 왔어요. 기사 부분은 빼고 비교했으므로, '
+                           '겹친 문구가 기사 뒷부분(수집 범위 밖)인지 기사에 덧붙인 홍보 문구인지 글 본문을 확인해 주세요')
+                st.text('퍼 온 기사: ' + ' / '.join(g['news_titles']))
             st.dataframe(pd.DataFrame([{'계정 A': names.get(a, a), '계정 B': names.get(b, b), '빠른 좋아요': e['fast_likes'],
-                                        '동시 작성': e['co_posts'], '같은 문구': e.get('copies', 0), '근거': ' / '.join(e['reasons'])}
+                                        '동시 작성': e['co_posts'], '같은 문구': e.get('copies', 0),
+                                        '뉴스 겹침': e.get('news_like', 0), '근거': ' / '.join(e['reasons'])}
                                        for (a, b), e in g['edges'].items()]), hide_index=True, width='stretch')
 
 

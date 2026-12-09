@@ -182,6 +182,62 @@ def test_untagged_news_sharing_is_not_copy():
     assert signals.copy_clusters(posts, NOW) == []
 
 
+NEWS_TITLE = '반도체 수출 3개월 연속 증가'
+NEWS_LEAD = '산업통상자원부는 지난달 반도체 수출액이 전년 같은 달보다 크게 늘어 3개월 연속 증가했다고 밝혔다'
+NEWS = [{'title': NEWS_TITLE, 'body_head': NEWS_LEAD}]
+
+
+def test_tagged_news_only_posts_are_not_copies_when_news_collected():
+    '''종목을 지정해도 수집한 기사 문단만 퍼 온 글은 기사 부분을 빼면 남는 글이 없어 복사로 보지 않음'''
+    posts = copy_posts([61, 62, 63, 64], gap_hours=3, text=f'{NEWS_TITLE} {NEWS_LEAD}')
+    assert len(signals.copy_clusters(posts, NOW)) == 1           # 뉴스 대조 없이는 묶임
+    assert signals.copy_clusters(posts, NOW, news=NEWS) == []
+
+
+def test_news_with_same_promo_is_still_copy_and_marked():
+    '''기사 문단 뒤에 같은 홍보 문구를 붙인 묶음은 홍보 문구가 남아 계속 묶이고 "뉴스 기사 포함"으로 표시'''
+    promo = '900770 이 소식 나오면 바로 상한가 갑니다 아직 안 오른 지금 들어가세요'
+    posts = copy_posts([71, 72, 73], gap_hours=5, text=f'{NEWS_LEAD} {promo}')
+    clusters = signals.copy_clusters(posts, NOW, news=NEWS)
+    assert len(clusters) == 1 and clusters[0]['users'] == [71, 72, 73]
+    assert clusters[0]['news_titles'] == [NEWS_TITLE]
+    groups = signals.find_coordinated_groups(posts, [], NOW, news=NEWS)
+    assert groups[0]['news_titles'] == [NEWS_TITLE]
+    assert all(e['news_like'] == 1 for e in groups[0]['edges'].values())
+
+
+def test_news_with_different_opinions_is_not_copy():
+    '''같은 기사에 각자 다른 의견을 붙인 글은 기사 부분을 빼면 서로 달라 묶이지 않음'''
+    opinions = ['수출 회복이면 장비 업체 실적도 같이 볼 만하네요', '환율 영향도 있어서 숫자만으로 판단하긴 이른 것 같아요',
+                '재고가 줄었는지 다음 분기 보고서를 확인해 봐야겠어요']
+    posts = [{'post_id': 300 + i, 'user_id': 81 + i, 'stock_code': '900770', 'title': NEWS_TITLE,
+              'body': f'{NEWS_LEAD} {op}', 'created_at': NOW - timedelta(days=3, hours=-i)} for i, op in enumerate(opinions)]
+    assert signals.copy_clusters(posts, NOW, news=NEWS) == []
+
+
+def test_long_article_beyond_collected_head_is_marked():
+    '''수집 범위(본문 첫 200자)보다 길게 기사를 퍼 오면 뒷부분이 같은 문구로 남아 묶이지만 "뉴스 기사 포함"으로 표시'''
+    tail = ' 품목별로는 메모리 반도체가 가장 큰 폭으로 늘었고 시스템 반도체도 증가세를 이어 갔으며 지역별로는 중국과 미국 수출이 함께 늘었다'
+    head = (NEWS_LEAD + ' 정부는 하반기에도 수출 증가세가 이어질 것으로 내다봤다') * 3
+    news = [{'title': NEWS_TITLE, 'body_head': head[:200]}]
+    posts = copy_posts([95, 96, 97], gap_hours=4, text=f'{NEWS_TITLE} {head[:200]}{tail}')
+    clusters = signals.copy_clusters(posts, NOW, news=news)
+    assert len(clusters) == 1 and clusters[0]['news_titles'] == [NEWS_TITLE]
+
+
+def test_common_words_in_news_do_not_erase_promo():
+    '''홍보 문구의 조각들이 여러 기사에 흩어져 있어도 기사 하나가 글의 일정 비율 이상을 덮을 때만 빼므로 홍보 문구는 그대로 비교됨
+
+    - 모든 기사의 조각을 합쳐서 빼는 방식이면 이 경우 홍보 문구가 전부 지워져 묶음을 놓침
+    '''
+    compact = ''.join(f'소식 {PROMO}'.split())
+    many_news = [{'title': f'시장 기사 {i}', 'body_head': f'{compact[i:i + 8]} 관련 업계 동향'} for i in range(0, len(compact), 6)]
+    all_news = set().union(*(signals.shingles(f'{n["title"]} {n["body_head"]}') for n in many_news))
+    assert signals.shingles(compact) <= all_news                     # 합치면 홍보 문구 조각을 모두 덮음
+    posts = copy_posts([91, 92, 93], gap_hours=2)
+    assert len(signals.copy_clusters(posts, NOW, news=many_news)) == 1
+
+
 def test_friends_mutual_likes_alone_not_grouped():
     '''서로 글에 빨리 좋아요를 2회씩 누른 친구 사이는 다른 관계가 없으면 묶지 않음'''
     posts, likes = [], []
@@ -194,9 +250,14 @@ def test_friends_mutual_likes_alone_not_grouped():
 
 
 def test_simulated_community_detects_all_suspects_with_few_false_alarms():
-    '''가상 커뮤니티(정상 약 175명, 세력 약 26명) 3개에서 세력은 모두 검토 목록에 오르고, 정상 오판은 커뮤니티 하나당 5명 이하'''
+    '''가상 커뮤니티(정상 약 175명, 세력 약 30명) 3개에서 세력은 모두 검토 목록에 오르고,
+    정상 오판은 뉴스 대조 시 커뮤니티 하나당 1명 이하, 뉴스가 없으면 5명 이하'''
     import community_sim
     for seed in (1, 2, 3):
-        result = community_sim.evaluate(community_sim.make_world(seed))
+        world = community_sim.make_world(seed)
+        result = community_sim.evaluate(world)
         assert result['missed'] == 0, result
-        assert result['false_alarm'] <= 5, result
+        assert result['false_alarm'] <= 1, result                  # 기사만 퍼 온 정상 계정은 뉴스 대조로 빠짐
+        without_news = community_sim.evaluate(world, with_news=False)
+        assert without_news['missed'] == 0, without_news
+        assert without_news['false_alarm'] <= 5, without_news     # 뉴스가 수집되지 않으면 이전 수준
