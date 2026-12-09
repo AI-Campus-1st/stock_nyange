@@ -60,7 +60,7 @@ export async function devPeers(code) {
   const { SAMPLE_PEER_BASE_DATE, SAMPLE_PEER_DATES, SAMPLE_PEER_GROUPS, SAMPLE_PEER_STOCKS } = await import('./samplePeers.js')
   if (!/^\d{6}$/.test(code)) throw appError('STOCK_NOT_FOUND', '일치하는 종목이 없어요')
   const group = SAMPLE_PEER_GROUPS[code]
-  // 업종분류 현황에 없는 종목 (예시 데이터에 없는 6자리 코드도 같은 상태로 봄)
+  // KRICS 업종 분류에 없는 종목 (예시 데이터에 없는 6자리 코드도 같은 상태로 봄)
   if (!group) throw appError('SECTOR_NOT_FOUND', '업종 정보가 없는 종목이에요')
 
   const stock = { code, ...SAMPLE_PEER_STOCKS[code] }

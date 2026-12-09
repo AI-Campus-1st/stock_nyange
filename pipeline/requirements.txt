@@ -6,6 +6,7 @@ numpy==2.5.5
 requests==2.34.2
 python-dotenv==1.2.4
 openpyxl==3.1.5  # 빅카인즈 엑셀 읽기
+xlrd==2.0.2  # KRICS 업종 .xls 읽기 (sector_trend.py)
 psycopg[binary]==3.3.9
 openai==3.62.2  # RAG 자료 임베딩 (pipeline/llm/rag_index.py)
 pypdf==7.2.0  # 보도자료 첨부 PDF 텍스트 추출 (fss_press.py, press_text.py)

@@ -1,12 +1,14 @@
 '''업종 대장주와 업종 트렌드 지표 (F-33)
 
-- 업종 분류: 한국거래소 정보데이터시스템의 "업종분류 현황" 파일 (KOSPI·KOSDAQ 각각)
-  - 담당자가 사이트에 로그인해 직접 내려받아 `data/raw/krx/sector/`에 둠 (자동 수집 금지, `docs/data_spec.md` 이용 조건)
-    - pykrx `get_market_sector_classifications`도 같은 사이트 로그인이 필요해 사용하지 않음
-  - 파일 이름: `kospi_<기준일>.csv`, `kosdaq_<기준일>.csv` (기준일은 파일 안 종가의 거래일. 사이트 파일 이름의 날짜는 내려받은 날)
-  - 필요한 열: 종목코드, 종목명, 시장구분, 업종명, 시가총액 (열 이름이 조금 달라도 아래 COLUMN_ALIASES로 맞춤)
+- 업종 분류: 한국거래소 KRICS(KRX Industry Classification Standard) 중분류 24개
+  - KRICS 단계: 대분류 9, 중분류 24, 소분류 60, 세분류 129. 업종명(`sector_name`)은 중분류명 (예: 반도체 및 디스플레이)
+  - 담당자가 정보데이터시스템에서 중분류별 .xls를 직접 내려받아 `data/raw/krx/krics/`에 둠 (자동 수집 금지, `docs/data_spec.md` 이용 조건)
+  - 파일 이름: `대분류-중분류(코드).xls` (예: `정보기술-반도체 및 디스플레이(50-30).xls`). 중분류명은 파일 이름에서 가져옴
+  - 필요한 열: 종목코드, 종목명, 상장시가총액 (열 이름이 조금 달라도 아래 COLUMN_ALIASES로 맞춤). 읽기에 `xlrd` 필요
+  - 시장 구분: 파일에 없어 KRX 일별 시세의 마지막 거래일 `MKT_NM` 사용. 시세에 없는 종목은 제외
+  - KRICS 파일에 없는 종목(스팩, 해외 기업 등)은 업종이 없는 종목으로 처리
   - 업종 구성은 이 파일 기준으로 고정. 새 파일을 받기 전까지 대장주 선정도 이 파일의 시가총액 기준
-- 업종 단위: (시장, 업종명). 유가증권시장과 코스닥은 업종 체계가 달라 따로 묶음
+- 업종 단위: (시장, 중분류명). KRICS는 두 시장 공통 분류지만 대장주·트렌드는 유가증권시장과 코스닥을 따로 묶음
 - 대장주: 업종별 시가총액 상위 3개 보통주 (종목코드 끝자리가 0이 아니면 우선주로 보고 제외)
 - 트렌드 지표: 대장주 3개 시가총액 합의 1·3·6개월(20·60·120거래일) 변화율과, 같은 시장 전체 시가총액 변화율의 차이
   - 시가총액 합으로 계산하므로 시가총액이 큰 대장주의 비중이 큼 (시가총액 가중)
@@ -24,13 +26,14 @@
   - `data/processed/watchlist_sector_trend.csv`: `--stocks`를 준 경우 관심 종목별 업종 트렌드와 내 종목 비교
 - DB 적재(`--load-db`, `run_all.py` daily의 `sector_trend` 단계): `stock_sectors`, `mart_sector_leaders`, `mart_sector_trend`
   - 기준일(시세 마지막 거래일) 행을 지우고 다시 넣음 → 같은 날 다시 실행해도 중복 없음, 지난 기준일 행은 이력으로 남음
-  - `mart_sector_leaders.market_cap`은 기준일 시세의 시가총액 (시세에 없으면 업종분류 파일 값)
+  - `mart_sector_leaders.market_cap`은 기준일 시세의 시가총액 (시세에 없으면 KRICS 파일 값)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/sector_trend.py`
   - 기준일 지정: `--base-date 20261127` (없으면 시세 파일의 마지막 거래일)
   - DB 적재: `--load-db`
   - 관심 종목 시험: `--stocks 005930,000660` (서비스에서는 user_watchlist의 종목코드를 넘김)
 '''
 import argparse
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -38,7 +41,7 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-SECTOR_DIR = ROOT / 'data' / 'raw' / 'krx' / 'sector'
+KRICS_DIR = ROOT / 'data' / 'raw' / 'krx' / 'krics'
 PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 OUT_DIR = ROOT / 'data' / 'processed'
 
@@ -46,13 +49,16 @@ LEADER_COUNT = 3
 WINDOWS = {'1m': 20, '3m': 60, '6m': 120}  # 거래일 수
 TREND_THRESHOLD = 0.03  # 시장 대비 초과 수익률이 ±3%p 이상이면 강세·약세로 표시 (분포 확인 후 조정)
 
-# 업종분류 현황 파일의 열 이름 후보 -> 내부 이름
+MARKETS = ('KOSPI', 'KOSDAQ')  # 업종 대장주·트렌드 대상 시장 (KONEX 제외)
+
+# KRICS 파일 이름 "대분류-중분류(코드)". 대분류에 '-'가 없어 첫 '-'로 나눔
+KRICS_NAME = re.compile(r'^(?P<major>[^-]+)-(?P<sector>.+)\((?P<code>\d{2}-\d{2})\)$')
+
+# KRICS 파일의 열 이름 후보 -> 내부 이름
 COLUMN_ALIASES = {
     'stock_code': ['종목코드', '단축코드'],
     'name': ['종목명', '한글 종목약명', '종목약명'],
-    'market': ['시장구분', '시장'],
-    'sector': ['업종명', '업종'],
-    'market_cap': ['시가총액', '상장시가총액'],
+    'market_cap': ['상장시가총액(원)', '상장시가총액', '시가총액'],
 }
 
 
@@ -74,41 +80,65 @@ def is_common_stock(code):
     return len(code) == 6 and code.endswith('0')
 
 
-def _read_csv_any_encoding(path):
-    '''거래소 내려받기 파일은 보통 CP949라 UTF-8 실패 시 CP949로 다시 읽음'''
-    for encoding in ('utf-8-sig', 'cp949'):
-        try:
-            return pd.read_csv(path, dtype=str, encoding=encoding)
-        except UnicodeDecodeError:
-            continue
-    raise ValueError(f'파일 인코딩을 읽을 수 없음: {path}')
+def parse_krics_name(file_name):
+    '''파일 이름 "대분류-중분류(코드).xls" -> (대분류, 중분류, 코드). 예: "정보기술-반도체 및 디스플레이(50-30)"'''
+    match = KRICS_NAME.match(Path(file_name).stem)
+    if not match:
+        raise ValueError(f'KRICS 파일 이름 형식이 아님 ("대분류-중분류(코드).xls"): {file_name}')
+    return match.group('major').strip(), match.group('sector').strip(), match.group('code')
 
 
-def _pick_column(frame, key, path):
+def _pick_column(frame, key, file_name):
     for candidate in COLUMN_ALIASES[key]:
         if candidate in frame.columns:
             return frame[candidate]
-    raise ValueError(f'{path.name}: "{COLUMN_ALIASES[key][0]}" 열이 없음 (현재 열: {list(frame.columns)})')
+    raise ValueError(f'{file_name}: "{COLUMN_ALIASES[key][0]}" 열이 없음 (현재 열: {list(frame.columns)})')
 
 
-def load_krx_sectors(paths):
-    '''업종분류 현황 파일들을 읽어 [stock_code, name, market, sector, market_cap]로 정리'''
+def read_krics_file(path):
+    '''KRICS 중분류 .xls 한 개를 문자열 표로 읽음 (첫 행이 열 이름)'''
+    import xlrd  # .xls 읽을 때만 필요 (계산·테스트는 xlrd 없이 실행)
+    sheet = xlrd.open_workbook(str(path)).sheet_by_index(0)
+    rows = [[str(v).strip() for v in sheet.row_values(r)] for r in range(sheet.nrows)]
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows[1:], columns=rows[0])
+
+
+def krics_sectors(tables, markets):
+    '''KRICS 표들을 [stock_code, name, market, sector, market_cap]로 정리
+
+    - tables: [(파일 이름, 표)], 파일 이름에서 중분류명을 업종명으로 사용
+    - markets: {종목코드: 시장} (시세 파일 기준). 시장을 모르는 종목은 제외
+    '''
     frames = []
-    for path in paths:
-        path = Path(path)
-        raw = _read_csv_any_encoding(path)
-        frame = pd.DataFrame({key: _pick_column(raw, key, path) for key in COLUMN_ALIASES})
+    for file_name, raw in tables:
+        _, sector, _ = parse_krics_name(file_name)
+        frame = pd.DataFrame({key: _pick_column(raw, key, file_name) for key in ('stock_code', 'name', 'market_cap')})
+        frame['sector'] = sector
         frames.append(frame)
     if not frames:
-        raise FileNotFoundError('업종분류 현황 파일이 없음')
+        raise FileNotFoundError('KRICS 업종 파일이 없음')
     sectors = pd.concat(frames, ignore_index=True)
     sectors['stock_code'] = sectors['stock_code'].str.strip().str.zfill(6)
-    sectors['market'] = sectors['market'].map(normalize_market)
-    sectors['sector'] = sectors['sector'].str.strip()
+    sectors['market'] = sectors['stock_code'].map(markets)
     sectors['market_cap'] = pd.to_numeric(sectors['market_cap'].str.replace(',', ''), errors='coerce')
-    sectors = sectors.dropna(subset=['sector', 'market_cap'])
-    sectors = sectors[sectors['sector'] != '']
-    return sectors.drop_duplicates(subset=['stock_code'], keep='last').reset_index(drop=True)
+    sectors = sectors.dropna(subset=['market', 'market_cap'])
+    sectors = sectors[sectors['market'].isin(MARKETS)]
+    sectors = sectors.drop_duplicates(subset=['stock_code'], keep='last')
+    return sectors[['stock_code', 'name', 'market', 'sector', 'market_cap']].reset_index(drop=True)
+
+
+def load_krics_sectors(krics_dir, markets):
+    '''KRICS 폴더의 중분류 .xls 파일을 모두 읽어 krics_sectors로 정리'''
+    paths = sorted(Path(krics_dir).glob('*.xls'))
+    return krics_sectors([(p.name, read_krics_file(p)) for p in paths], markets)
+
+
+def latest_markets(caps):
+    '''시세에서 종목별 마지막 거래일의 시장 {종목코드: 시장}'''
+    last = caps.sort_values('date').drop_duplicates('stock_code', keep='last')
+    return dict(zip(last['stock_code'], last['market']))
 
 
 def select_leaders(sectors, count=LEADER_COUNT):
@@ -249,7 +279,7 @@ def watchlist_trend(stock_codes, stock_sectors, trend, caps, base_date=None, win
         row = {'base_date': base_date, 'stock_code': code, 'name': names.get(code, ''), 'market': market, 'sector': sector,
                'peer_codes': ' '.join(peers), 'peer_names': ' '.join(names.get(p, p) for p in peers)}
         if market is None:
-            row['status'] = '업종 정보 없음'  # 거래소 업종분류 현황에 없는 종목 (우선주, 신규 상장 등)
+            row['status'] = '업종 정보 없음'  # KRICS 파일에 없는 종목 (우선주, 스팩, 해외 기업, 신규 상장 등)
             rows.append(row)
             continue
         row['status'] = 'ok' if peers else '같은 업종 종목 없음'
@@ -303,7 +333,7 @@ def leader_rows(leaders, caps, base_date, windows=WINDOWS):
         cap = None
         if base_date in cap_table.index and r.stock_code in cap_table.columns:
             cap = _num(cap_table.at[base_date, r.stock_code])
-        cap = r.market_cap if cap is None else cap  # 기준일 시세에 없으면 업종분류 파일 값
+        cap = r.market_cap if cap is None else cap  # 기준일 시세에 없으면 KRICS 파일 값
         yield (_day(base_date), r.market, r.sector, int(r.rank), r.stock_code, int(cap),
                change(r.stock_code, windows['1m']), change(r.stock_code, windows['6m']))
 
@@ -340,13 +370,13 @@ def save_db(conn, base_date, rows_by_table):
     conn.commit()
 
 
-def compute(sector_dir=SECTOR_DIR, price_dir=PRICE_DIR, base_date=None):
-    '''업종분류 파일과 시세로 (sectors, leaders, caps, trend, 실제 기준일) 계산'''
-    sectors = load_krx_sectors(sorted(Path(sector_dir).glob('*.csv')))
-    leaders = select_leaders(sectors)
+def compute(krics_dir=KRICS_DIR, price_dir=PRICE_DIR, base_date=None):
+    '''KRICS 업종 파일과 시세로 (sectors, leaders, caps, trend, 실제 기준일) 계산'''
     # 6개월(120거래일) 계산에 충분하도록 기준일 약 9개월 전부터 읽음
     start = (pd.Timestamp(base_date) - pd.Timedelta(days=270)).strftime('%Y%m%d') if base_date else None
     caps = load_krx_caps(price_dir, start=start, end=base_date)
+    sectors = load_krics_sectors(krics_dir, latest_markets(caps))
+    leaders = select_leaders(sectors)
     trend = build_trend(leaders, caps, base_date=base_date)
     actual = trend['base_date'].iloc[0] if len(trend) else base_date
     return sectors, leaders, caps, trend, actual
@@ -387,7 +417,7 @@ def run(load=True):
 
 def main():
     parser = argparse.ArgumentParser(description='업종 대장주와 업종 트렌드 지표 계산')
-    parser.add_argument('--sector-dir', type=Path, default=SECTOR_DIR, help='업종분류 현황 CSV 폴더')
+    parser.add_argument('--krics-dir', type=Path, default=KRICS_DIR, help='KRICS 중분류 .xls 폴더')
     parser.add_argument('--price-dir', type=Path, default=PRICE_DIR, help='KRX 일별 시세 CSV 폴더')
     parser.add_argument('--base-date', default=None, help='기준일 YYYYMMDD (기본: 시세 파일 마지막 거래일)')
     parser.add_argument('--out-dir', type=Path, default=OUT_DIR)
@@ -395,7 +425,7 @@ def main():
     parser.add_argument('--load-db', action='store_true', help='stock_sectors·mart_sector_leaders·mart_sector_trend 적재')
     args = parser.parse_args()
 
-    sectors, leaders, caps, trend, base_date = compute(args.sector_dir, args.price_dir, args.base_date)
+    sectors, leaders, caps, trend, base_date = compute(args.krics_dir, args.price_dir, args.base_date)
     write_csv(args.out_dir, sectors, leaders, trend, base_date)
     if args.stocks:
         codes = [c for c in args.stocks.split(',') if c.strip()]

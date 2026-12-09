@@ -58,7 +58,7 @@ STEPS = {
         ('load_prices', partial(load_raw.run, ['prices'])),
         ('collect_pykrx_index', partial(pykrx_collect.run, ['index', 'fundamental'])),
         ('load_pykrx_indicators', partial(load_raw.run, ['pykrx_indicators'])),
-        ('sector_trend', sector_trend.run),  # 업종분류 파일(data/raw/krx/sector) 필요
+        ('sector_trend', sector_trend.run),  # KRICS 업종 파일(data/raw/krx/krics) 필요
         ('reward_options', reward_options.run),  # 수료 보상 지급 종목 = 업종별 시가총액 1위
         ('collect_press_fss', fss_press.run),
         ('load_press', partial(load_raw.run, ['press'])),
