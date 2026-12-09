@@ -572,6 +572,20 @@ CREATE TABLE users (
     must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- 관리자가 임시 비밀번호를 발급하면 TRUE, 다음 로그인 때 새 비밀번호 설정 강제
     temp_password_expires_at TIMESTAMPTZ               -- 임시 비밀번호 유효 시각 (지나면 로그인 불가, 새 비밀번호 설정 후 NULL)
 );
+-- 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (Cat과 cat은 같은 닉네임, 마이그레이션 0013)
+CREATE UNIQUE INDEX uq_users_nickname_lower ON users (lower(nickname));
+
+-- 로그인 실패 기록 (F-03, 마이그레이션 0013): 실패 1건당 1행
+-- - 최근 15분 실패가 닉네임 기준 5회 또는 IP 기준 20회면 15분 동안 로그인 차단
+-- - nickname_key는 입력한 닉네임의 소문자 (없는 닉네임도 기록). 로그인 성공 시 그 닉네임의 기록 삭제
+CREATE TABLE login_attempts (
+    attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nickname_key    VARCHAR(30)  NOT NULL,
+    ip              VARCHAR(45)  NOT NULL,
+    attempted_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_login_attempts_nickname ON login_attempts (nickname_key, attempted_at);
+CREATE INDEX idx_login_attempts_ip ON login_attempts (ip, attempted_at);
 
 -- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 맞춤 문제(F-40)와 업종 대장주 비교(F-33) 대상
 CREATE TABLE user_watchlist (

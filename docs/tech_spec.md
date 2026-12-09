@@ -31,7 +31,7 @@ Nov 30, 2026 · @안현우
 | `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
-| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
+| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인(가입·로그인·로그아웃, `app/accounts.py`)과 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
 | `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록은 `backend/app/activity.py`, 탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
@@ -318,9 +318,11 @@ Nov 30, 2026 · @안현우
 | 기능 | 명세 |
 | --- | --- |
 | 체험 모드 | 로그인 없이 1장 첫 레슨 체험. 계정 화면(헤더 오른쪽 위 톱니바퀴 버튼)에서 로그인·가입. 레슨 기록은 서버 세션에만 보관, 종료·만료 시 삭제. 챗봇은 로그인 사용자만 사용 |
-| 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 세션 ID는 `HttpOnly` 쿠키로 전달, 만료 세션은 배치에서 주기적으로 삭제 |
+| 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 무작위 토큰(`secrets.token_urlsafe(32)`)을 `HttpOnly`·`SameSite=Lax` 쿠키 `sn_session`으로 전달하고(운영은 `Secure`), 테이블의 세션 ID는 토큰의 SHA-256 해시만 저장. 로그인·가입할 때마다 새 세션 ID 발급(세션 고정 방지). 로그인 세션 연장은 마지막 연장 후 1시간이 지난 요청에서만 기록. 정지된 계정의 세션은 삭제 후 `403 ACCOUNT_SUSPENDED`. 만료 세션은 배치에서 주기적으로 삭제 |
 | 세션 만료 | 체험: 만료 시각 없는 쿠키(창을 닫으면 브라우저가 삭제)로 전달하고, 서버의 `expires_at`은 마지막 요청 후 24시간. 로그인: 쿠키와 `expires_at` 모두 마지막 요청 후 30일, 요청할 때마다 연장. 만료된 세션 요청은 체험이면 `UI-SESSION-EXPIRED`, 로그인이면 `401`(`UI-AUTH-EXPIRED`) |
-| 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자(공백·특수문자 불가), 영문 대소문자 구분 없이 중복 판정, 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422`. 비밀번호는 해시 저장. 이메일·실명·전화번호 미수집. 정지 계정(`users.status = suspended`)은 로그인 불가 |
+| 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자(공백·특수문자 불가), 영문 대소문자 구분 없이 중복 판정(`uq_users_nickname_lower`, 중복 `409 NICKNAME_TAKEN`), 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422 INVALID_NICKNAME` / `422 INVALID_PASSWORD`. 비밀번호는 Argon2id 해시 저장(관리자 웹과 같은 방식). 이메일·실명·전화번호 미수집. 가입하면 바로 로그인. 로그인 실패는 닉네임이 없을 때와 비밀번호가 틀릴 때 같은 문구(`401 LOGIN_FAILED`). 정지 계정(`users.status = suspended`)은 비밀번호가 맞을 때만 `403 ACCOUNT_SUSPENDED`로 알림 |
+| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제 |
+| 요청 위조(CSRF) 방어 | `SameSite=Lax` 쿠키 + 변경 요청(POST·PUT·PATCH·DELETE)의 `Origin` 헤더 확인. `Origin`이 있으면 `ALLOWED_ORIGINS`에 있는 주소만 허용(`403 ORIGIN_NOT_ALLOWED`), 없는 요청(앱 밖 도구)은 통과. Vite 개발 서버와 nginx는 `/api`를 넘길 때 `Host` 헤더를 backend 주소로 바꾸므로 `Host` 비교 대신 허용 주소 목록 사용. 화면과 API가 같은 주소라 CSRF 토큰을 따로 주고받지 않음 |
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
 | 비밀번호 변경 | 계정 화면(SCR-09) POP-11. 현재 비밀번호 확인 후 새 비밀번호 저장(가입 규칙과 같고 현재 값과 같으면 거절). 현재 비밀번호가 틀리면 `400 WRONG_PASSWORD`, 실패 횟수는 로그인 시도 제한과 같이 셈. 성공하면 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 |
 | 세션 이관 | 로그인 시 사용자 확인 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24) |
@@ -427,7 +429,7 @@ Nov 30, 2026 · @안현우
 | 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
 | 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
 | 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
-| 인증 | 세션 로그인(F-03) 구현 전까지 `AUTH_MODE=dev`일 때만 `X-Dev-User` 헤더 닉네임으로 사용자 식별(없으면 생성). 운영 모드에서는 401. 세션 인증 구현 시 `get_current_user_id` 의존성만 교체 |
+| 인증 | `get_current_user_id` 의존성(`app/auth.py`). 세션 쿠키로 사용자 식별(6-4). `AUTH_MODE=dev`이고 `APP_ENV`가 production이 아닐 때만 `X-Dev-User` 헤더 닉네임으로도 식별(없으면 생성, 헤더가 없으면 세션 쿠키) |
 | 코인 용도 제한 | 꾸미기 아이템 전용. 주식·모의 계좌·현금 전환 없음, 무작위 뽑기(확률형) 아이템 없음 |
 
 ### 6-10. 관리자 웹 (F-53)
@@ -691,7 +693,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
 | GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
-| GET | `/api/me/account` | 계정 화면: 로그인 여부, 닉네임, 가입일 | 세션 | F-03 |
+| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간). 비로그인·만료·정지면 `logged_in = false` | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
 | GET | `/api/learn/lessons/{id}` | 완료한 레슨 다시 보기 (단어 카드만, 기록 없음) | 세션 | F-34 |
@@ -731,9 +733,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/me/watchlist/sector-trends` | 관심 종목 전체의 업종과 업종 트렌드·내 종목 비교 요약 | 로그인 (수료) | F-02, F-33 |
 | POST | `/api/chat` | 챗봇 질의 (`question` 500자 이하, `web_search` 기본 false). 응답: `answer`, `answer_type`(answer / general / no_evidence / web / advice / off_topic / app_help), `sources`(출처 카드), `remaining_today`. 문제 풀이 중 `409 QUIZ_IN_PROGRESS`, 근거 없음 안내 없이 웹 검색 요청 `409 WEB_SEARCH_NOT_OFFERED`, 한도 초과 `429 RATE_LIMITED`, LLM 실패 `503 LLM_UNAVAILABLE` | 로그인 | F-13\~F-19, F-25 |
 | GET | `/api/chat/history` | 세션 대화 조회 (최근 20개, 질문·답변·답변 유형·출처 카드·시각) | 로그인 | F-25 |
-| POST | `/api/auth/signup` | 가입 (닉네임, 비밀번호) | - | F-03 |
-| POST | `/api/auth/login` | 로그인 | - | F-03 |
-| POST | `/api/auth/logout` | 로그아웃 | 세션 | F-03 |
+| POST | `/api/auth/signup` | 가입 (`nickname`, `password`) 후 바로 로그인. 응답 `nickname`, `must_change_password`(false). 중복 `409 NICKNAME_TAKEN`, 규칙 위반 `422` | - | F-03 |
+| POST | `/api/auth/login` | 로그인 (`nickname`, `password`). 응답 `nickname`, `must_change_password`(임시 비밀번호 로그인이면 true). `401 LOGIN_FAILED`, `429 RATE_LIMITED`, `403 ACCOUNT_SUSPENDED`, `401 TEMP_PASSWORD_EXPIRED` | - | F-03 |
+| POST | `/api/auth/logout` | 로그아웃 (서버 세션과 쿠키 삭제). 로그인하지 않았어도 `204` | 세션 | F-03 |
 | PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`). 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422` | 로그인 | F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
 | DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
@@ -758,7 +760,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - 레슨 열림, 추가 학습 남은 횟수, 테스트 5문제 구성, 체험 1회 여부, 도전 유형 열림, 수료 여부는 서버에서 판단하고 클라이언트 값은 신뢰하지 않음. 정답·해설은 응답 제출 후에만 응답
 - 문항 작성자(`generator`), 생성 규칙 버전, 자동 검사 결과, 검수 기록은 내부 관리 정보로 사용자 API 응답에 포함하지 않음. 관리자 웹에서만 조회 (`docs/quiz/quiz.md` '문항 작성자 기록')
 - `user_id`는 요청 본문·쿼리로 받지 않고 서버 세션에서만 읽음. 다른 사용자의 학습 기록·관심 종목 접근 차단
-- 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite` 쿠키 + CSRF 토큰)
+- 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite=Lax` 쿠키 + `Origin` 헤더 허용 주소 확인, 6-4)
 
 공통 응답 규칙 (제안)
 
@@ -1156,7 +1158,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `POSTGRES_PORT` | DB 포트 | pipeline, backend | 기본값 `5432` |
 | `POSTGRES_DB` | DB 이름 | db, pipeline, backend | 기본값 `finance` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | DB 계정 | db, pipeline, backend | 값 비어 있음 |
-| `SESSION_SECRET_KEY` | 세션 서명 키 | backend | 충분한 길이의 난수 사용 (예: `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
+| `SESSION_SECRET_KEY` | (현재 미사용) 세션은 서명 대신 무작위 토큰의 해시로 찾음(6-4) | - | - |
+| `ALLOWED_ORIGINS` | 변경 요청을 허용할 화면 주소, 쉼표 구분 (요청 위조 방어, 6-4) | backend | 비우면 개발 환경에서만 `http://localhost:5173`, `http://127.0.0.1:5173` 허용. 운영은 서비스 주소 설정 필요 |
 | `LLM_DAILY_REQUEST_LIMIT` | 사용자별 일일 LLM 요청 한도 | backend | 기본값 `20` |
 | `LLM_CHAT_MODEL` | 챗봇 답변, 애널리스트 업계 분석 요약본 모델 ID | backend, pipeline | 현재 `gpt-6-luna`. 비어 있으면 챗봇 `503`, 요약본 배치 실패 |
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
@@ -1364,7 +1367,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | 항목 | 현재 설계 | 추가 제안 |
 | --- | --- | --- |
 | 계정 | 닉네임 + 비밀번호 해시, 이메일·실명 미수집 | Argon2id(argon2-cffi), 로그인 시도 횟수 제한(닉네임·IP 기준). 비밀번호 분실은 관리자 임시 비밀번호(24시간, 다음 로그인 때 변경 강제)로만 처리하고, 요청자 본인 확인 방법은 운영 규칙으로 정함(11-2) |
-| 세션 | `SESSION_SECRET_KEY` 서명 서버 세션 | `HttpOnly`·`Secure`·`SameSite` 쿠키, 로그인 시 세션 ID 재발급(세션 고정 방지), CSRF 토큰 |
+| 세션 | 무작위 토큰 쿠키 + 토큰 해시로 찾는 서버 세션 | `HttpOnly`·`Secure`(운영)·`SameSite=Lax` 쿠키, 로그인 시 세션 ID 재발급(세션 고정 방지), 변경 요청의 `Origin` 허용 주소 확인 |
 | 데이터 격리 | 서버 세션의 `user_id`로 필터 강제 | 사용자 데이터 조회 함수가 `user_id`를 필수 인자로 받도록 저장소 계층에서 강제. 다른 사용자 학습 기록·관심 종목 접근 차단을 통합 테스트로 확인 |
 | LLM 전송 범위 | 챗봇 질문과 공개 문서 청크만 | 전송 직전 페이로드를 허용 필드 목록으로 검사 |
 | 요청 수 제한 | 사용자별 일일 20회, 챗봇은 로그인 사용자만 | 체험 세션으로 한도를 우회할 수 없음. 계정 대량 생성 대비 가입·로그인 시도 제한(닉네임·IP 기준) 유지 |

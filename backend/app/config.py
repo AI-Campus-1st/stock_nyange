@@ -16,7 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings:
     app_env: str              # development / production
     database_url: str
-    auth_mode: str            # dev: 개발용 헤더 인증, session: 세션 인증(F-03 구현 후)
+    auth_mode: str            # dev: 개발용 헤더 인증(헤더가 없으면 세션 쿠키), session: 세션 쿠키 인증만
+    allowed_origins: frozenset[str]  # 변경 요청(POST 등)을 허용할 화면 주소 (요청 위조 방어, app/auth.py)
     payment_provider: str     # mock: 개발용 모의 결제
     create_tables: bool       # 개발용 SQLite 등에서 시작 시 테이블 자동 생성
     store_catalog_path: Path
@@ -40,12 +41,21 @@ def _database_url() -> str:
     return f'postgresql+psycopg://{user}:{password}@{host}:{port}/{name}'
 
 
+def _allowed_origins() -> frozenset[str]:
+    '''ALLOWED_ORIGINS(쉼표 구분). 비우면 개발 환경에서만 Vite 개발 서버 주소 허용'''
+    raw = os.getenv('ALLOWED_ORIGINS', '')
+    if not raw and os.getenv('APP_ENV', 'development') != 'production':
+        raw = 'http://localhost:5173,http://127.0.0.1:5173'
+    return frozenset(o.strip().rstrip('/') for o in raw.split(',') if o.strip())
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings(
         app_env=os.getenv('APP_ENV', 'development'),
         database_url=_database_url(),
         auth_mode=os.getenv('AUTH_MODE', 'dev'),
+        allowed_origins=_allowed_origins(),
         payment_provider=os.getenv('PAYMENT_PROVIDER', 'mock'),
         create_tables=os.getenv('CREATE_TABLES', 'false').lower() == 'true',
         store_catalog_path=Path(os.getenv('STORE_CATALOG_PATH', REPO_ROOT / 'shared' / 'store_items.json')),

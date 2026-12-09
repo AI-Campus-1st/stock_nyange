@@ -10,6 +10,8 @@ from fastapi import FastAPI
 
 from app import models  # noqa: F401  (테이블 메타데이터 등록)
 from app.analyst import router as analyst_router
+from app.accounts import router as accounts_router
+from app.auth import register_origin_check
 from app.bug_reports import router as bug_reports_router
 from app.chat.router import router as chat_router
 from app.config import get_settings
@@ -44,6 +46,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title='스톡냥이 API', lifespan=lifespan)
 register_error_handlers(app)
+register_origin_check(app)
 app.include_router(store_router)
 app.include_router(chat_router)
 app.include_router(data_status_router)
@@ -58,6 +61,7 @@ app.include_router(glossary_router)
 app.include_router(peers_router)
 app.include_router(watchlist_router)
 app.include_router(bug_reports_router)
+app.include_router(accounts_router)
 
 
 @app.get('/api/health')
