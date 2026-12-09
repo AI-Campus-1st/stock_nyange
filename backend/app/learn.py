@@ -7,6 +7,7 @@
 - 코인: 레슨 완료, 챕터 완료 보상 (같은 레슨·챕터는 1번만, store.service.award_coins)
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
+- 배지: 완료할 때마다 조건을 확인해 새 배지 지급, 응답의 new_badges (app.badges)
 
 수료
 - 수료 조건 챕터(`learn_chapters.required_for_completion`)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록
@@ -28,6 +29,7 @@ from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
 from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress, UserWordAnswer
+from app.badges import Badge, award_badges
 from app.store.service import award_coins
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
@@ -48,6 +50,7 @@ class LessonComplete(BaseModel):
     xp: int  # 누적 경험치
     level: int
     level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (0 ~ XP_PER_LEVEL - 1)
+    new_badges: list[Badge]  # 이번 완료로 새로 받은 배지
 
 
 def today_kst() -> date:
@@ -116,6 +119,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
         unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
     completed_on = update_completion(db, user_id, today)
+    new_badges = award_badges(db, user_id, today)
+    db.commit()
     correct = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
         UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct'))
@@ -124,7 +129,7 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
                           chapter_completed=chapter_completed, unlocked_chapter=unlocked,
                           course_completed=completed_on is not None, completed_on=completed_on,
                           xp_gained=XP_LESSON + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
-                          level_xp=xp % XP_PER_LEVEL)
+                          level_xp=xp % XP_PER_LEVEL, new_badges=new_badges)
 
 
 def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> int:
