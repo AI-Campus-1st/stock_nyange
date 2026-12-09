@@ -33,7 +33,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
 | `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
-| `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록·탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
+| `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록은 `backend/app/activity.py`, 탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
 
@@ -326,7 +326,7 @@ Nov 30, 2026 · @안현우
 | 세션 이관 | 로그인 시 사용자 확인 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24) |
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
 | 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → 종목→업종 대응표(`stock_sectors`) 최신 기준일 종목으로 매핑(`corp_master` 적재 전이라 대응표 사용, 우선주·스팩 등 KRICS 업종표에 없는 종목은 등록 불가), 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용. 목록의 종목 행을 누르면 애널리스트 의견(POP-10, 심화 F-54, 6-11) |
-| 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터 |
+| 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터. 별도 API 없이 현재 사용자 확인 의존성에서 기록 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
 | 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |

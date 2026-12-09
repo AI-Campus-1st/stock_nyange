@@ -4,6 +4,7 @@
 - 개발 모드: `X-Dev-User` 헤더의 닉네임으로 사용자를 찾고, 없으면 생성
   - 한글 닉네임은 퍼센트 인코딩해서 전송 (예: 냥이 → %EB%83%A5%EC%9D%B4)
 - 운영 모드에서 개발용 인증을 쓰면 401. 세션 인증 구현 시 이 의존성만 교체
+- 사용자를 확인할 때마다 활동일 기록 (app/activity.py)
 '''
 
 import re
@@ -14,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.activity import record_activity
 from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
@@ -41,4 +43,5 @@ def get_current_user_id(request: Request, db: Session = Depends(get_db)) -> int:
             # 첫 화면의 동시 요청이 같은 사용자를 함께 만들려 한 경우. 먼저 만든 행 사용
             db.rollback()
             user = db.scalar(select(User).where(User.nickname == nickname))
+    record_activity(db, user.user_id)
     return user.user_id
