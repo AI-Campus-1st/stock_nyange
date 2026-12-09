@@ -8,11 +8,17 @@ import { api, withDevFallback } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import { version as APP_VERSION } from '../../package.json'
 
-const CATEGORIES = ['오류가 나요', '화면이 이상해요', '문제·단어 내용이 틀려요', '기타']
+// 분류: 서버에는 코드(code)를 보내고 화면에는 문구(label)를 표시 (bug_reports.category)
+const CATEGORIES = [
+  { code: 'error', label: '오류가 나요' },
+  { code: 'display', label: '화면이 이상해요' },
+  { code: 'content', label: '문제·단어 내용이 틀려요' },
+  { code: 'other', label: '기타' },
+]
 const CONTENT_MAX = 2000
 
 export default function BugReportModal({ screenId, onClose, onDone }) {
-  const [category, setCategory] = useState(CATEGORIES[0])
+  const [category, setCategory] = useState(CATEGORIES[0].code)
   const [content, setContent] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -38,8 +44,8 @@ export default function BugReportModal({ screenId, onClose, onDone }) {
         <legend className="small">분류</legend>
         <div className="chips">
           {CATEGORIES.map((c) => (
-            <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}>
-              {c}
+            <button key={c.code} type="button" aria-pressed={category === c.code} onClick={() => setCategory(c.code)}>
+              {c.label}
             </button>
           ))}
         </div>
