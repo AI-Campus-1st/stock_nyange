@@ -55,7 +55,10 @@ def load_docs(conn, kind, args, today):
         rows = cur.execute('SELECT * FROM glossary ORDER BY category, term' + limit).fetchall()
         return [glossary_doc(r, today) for r in rows]
     if kind == 'questions':
-        rows = cur.execute('SELECT * FROM learn_questions WHERE reviewed ORDER BY question_id' + limit).fetchall()
+        rows = cur.execute(
+            '''SELECT q.*, s.passage, s.title AS set_title FROM learn_questions q
+               LEFT JOIN learn_challenge_sets s ON s.set_id = q.set_id
+               WHERE q.reviewed ORDER BY q.question_id''' + limit).fetchall()
         return [question_doc(r, today) for r in rows]
     if kind == 'disclosures':
         rows = cur.execute(

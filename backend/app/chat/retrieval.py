@@ -18,9 +18,11 @@ from app.chat.guard import is_stock_code
 SEARCH_LIMIT = 20         # 벡터 검색 후보 수
 TOP_K = 6                 # 답변 생성에 넘기는 근거 수
 COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료 가중치
-MAX_GLOSSARY_TERMS = 2    # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
+OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문제 가중치 (학습 자료보다 DB 원문 우선)
+HNSW_EF_SEARCH = 200      # 벡터 검색 후보 탐색 폭 (pgvector 기본 40은 놓치는 문서가 많음)
+MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
-SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료'}
+SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료', 'web': '웹 검색'}
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,7 @@ class Chunk:
     publisher: str | None
     chapter_no: int | None
     score: float          # 코사인 유사도 (1 - 코사인 거리)
+    official: bool = False  # 공시·보도자료 원문을 담은 학습 자료 (심화 문제: 실제 자료 지문 포함)
 
 
 class Retriever(Protocol):
@@ -72,10 +75,30 @@ def merge_glossary(glossary: list[Chunk], chunks: list[Chunk], top_k: int = TOP_
     return (glossary + [c for c in chunks if c.source_key not in keys])[:top_k]
 
 
-def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K) -> list[Chunk]:
-    '''유사도 기준 미만 제거(F-16) 후, 완료한 챕터의 학습 자료에 가중치를 더해 상위 top_k개 선택'''
+def is_official(c: Chunk) -> bool:
+    '''사실 질문 근거로 인정하는 문서 (F-15): 공시·보도자료, 또는 그 원문을 지문으로 담은 심화 문제'''
+    return c.source_type in OFFICIAL_TYPES or c.official
+
+
+def merge_results(results: list[list[Chunk]]) -> list[Chunk]:
+    '''여러 검색 결과를 합침. 같은 청크는 높은 유사도 하나만'''
+    best: dict[int, Chunk] = {}
+    for chunks in results:
+        for c in chunks:
+            if c.doc_id not in best or c.score > best[c.doc_id].score:
+                best[c.doc_id] = c
+    return list(best.values())
+
+
+def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K,
+           fact: bool = False) -> list[Chunk]:
+    '''유사도 기준 미만 제거(F-16) 후 가중치를 더해 상위 top_k개 선택
+    - 완료한 챕터의 학습 자료: +COMPLETED_CHAPTER_BOOST
+    - 사실 질문이면 공시·보도자료·심화 문제(우리 DB 원문): +OFFICIAL_BOOST'''
     def adjusted(c: Chunk) -> float:
         boost = COMPLETED_CHAPTER_BOOST if c.source_type == 'lesson' and c.chapter_no in completed else 0.0
+        if fact and is_official(c):
+            boost += OFFICIAL_BOOST
         return c.score + boost
 
     kept = [c for c in chunks if c.score >= min_score]
@@ -140,9 +163,12 @@ class PgVectorRetriever:
         '''코사인 유사도 상위 문서. 종목이 정해지면 그 회사 문서와 학습 자료만 검색'''
         where = "WHERE corp_code = :corp OR source_type = 'lesson'" if corp_code else ''
         vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
+        # HNSW 기본 후보 수(40)로는 유사도 0.55 문서를 놓치고 0.47 문서를 돌려줌. 현재 트랜잭션에만 적용
+        self.db.execute(text(f'SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}'))
         rows = self.db.execute(text(
             f'''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
-                       1 - (embedding <=> CAST(:q AS vector)) AS score
+                       1 - (embedding <=> CAST(:q AS vector)) AS score,
+                       metadata->>'purpose' IS NOT DISTINCT FROM 'challenge' AS official
                 FROM public_docs {where}
                 ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
         ), {'q': vector, 'corp': corp_code, 'limit': limit}).mappings()

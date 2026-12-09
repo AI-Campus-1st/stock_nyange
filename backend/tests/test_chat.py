@@ -10,20 +10,21 @@ import pytest
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
-from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, pick_glossary, rerank, source_cards, valid_citations
+from app.chat.service import clean_web_text, web_source_cards
+from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations
 from app.config import get_settings
 from tests.conftest import user_id_of
 
 
-def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None):
+def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None, official=False):
     return Chunk(doc_id=n, source_type=source_type, source_key=key or f'{source_type}:{n}', content=f'근거 내용 {n}',
                  title=f'문서 {n}', url=f'https://example.org/{n}', published_at=date(2026, 11, 1),
-                 publisher='기관', chapter_no=chapter if source_type == 'lesson' else None, score=score)
+                 publisher='기관', chapter_no=chapter if source_type == 'lesson' else None, score=score, official=official)
 
 
 class FakeLLM:
-    def __init__(self, route, answer=None, general=None, fail=False):
-        self.route, self.answer, self.general, self.fail = route, answer, general, fail
+    def __init__(self, route, answer=None, general=None, fail=False, web=None):
+        self.route, self.answer, self.general, self.fail, self.web = route, answer, general, fail, web
         self.calls = []
 
     def complete_json(self, system, messages, max_tokens):
@@ -39,9 +40,13 @@ class FakeLLM:
     def embed(self, texts):
         return [[0.1] * 3 for _ in texts]
 
+    def web_answer(self, system, question, max_tokens):
+        self.calls.append((system, [{'role': 'user', 'content': question}]))
+        return self.web or ('', [])
+
     def kinds(self):
         names = {prompts.ROUTER_SYSTEM: 'router', prompts.ANSWER_SYSTEM: 'answer', prompts.ADVICE_SYSTEM: 'advice',
-                 prompts.GENERAL_SYSTEM: 'general'}
+                 prompts.GENERAL_SYSTEM: 'general', prompts.WEB_SYSTEM: 'web'}
         return [names[s] for s, _ in self.calls]
 
 
@@ -128,7 +133,7 @@ def test_fact_question_filters_by_company(client, use):
     _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     body = ask(client, '가나전자가 최근 낸 공시 알려줘').json()
-    assert body['answer_type'] == 'answer' and retriever.searched == ['00000001']
+    assert body['answer_type'] == 'answer' and retriever.searched == ['00000001', '00000001']  # 검색 질문, 원래 질문
 
 
 def test_concept_without_evidence_gets_general_explanation(client, use):
@@ -285,3 +290,70 @@ def test_pick_and_merge_glossary():
 def test_english_in_is_case_sensitive_whole_word():
     assert english_in('PER', 'PER 높은 회사는 비싸?') and english_in('PER', 'PER이 높으면')
     assert not english_in('PER', 'per 높은 회사') and not english_in('IR', 'IRP 계좌') and not english_in('PER', 'SUPER')
+
+
+def test_fact_question_accepts_challenge_question_doc(client, use):
+    '''심화 문제 문서는 공시·보도자료 원문을 지문으로 담고 있어 사실 질문 근거로 인정 (#238)'''
+    use(FakeLLM(ROUTE_FACT, answer={'answer': '정답은 3번이다', 'citations': [1]}),
+        FakeRetriever([chunk(1, 'lesson', key='question:155', official=True)], corp='00000001'))
+    assert ask(client, '가나전자 불성실공시 문제 정답이 몇 번이야?').json()['answer_type'] == 'answer'
+
+
+def test_merge_results_keeps_best_score():
+    merged = merge_results([[chunk(1, score=0.4), chunk(2, score=0.6)], [chunk(1, score=0.7)]])
+    assert sorted((c.doc_id, c.score) for c in merged) == [(1, 0.7), (2, 0.6)]
+
+
+def test_rerank_boosts_official_docs_only_for_fact():
+    '''사실 질문은 공시·심화 문제가 유사도가 조금 낮아도 학습 자료보다 앞'''
+    chunks = [chunk(1, 'lesson', score=0.62), chunk(2, 'disclosure', score=0.60),
+              chunk(3, 'lesson', score=0.59, key='question:9', official=True)]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True)] == [2, 3, 1]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3)] == [1, 2, 3]
+
+
+def test_fact_question_with_official_docs_drops_glossary(client, use):
+    '''공시·심화 문제 질문은 그 자료로만 답함. 사전 문서는 근거·출처 카드에 넣지 않음'''
+    term_doc = chunk(9, key='glossary:불성실공시:a', score=1.0)
+    llm, _ = use(FakeLLM(ROUTE_FACT, answer={'answer': '정답은 3번이다', 'citations': [1]}),
+                 FakeRetriever([chunk(8, key='glossary:공시:a'), chunk(1, 'disclosure')], corp='00000001', glossary=[term_doc]))
+    body = ask(client, '가나전자 불성실공시 문제 정답이 몇 번이야?').json()
+    assert [s['title'] for s in body['sources']] == ['문서 1'] and body['term_notes'] == []
+    assert '용어 사전' not in llm.calls[-1][1][-1]['content'] and 'glossary' not in str(llm.calls[-1])
+
+
+WEB_REPLY = ('일반 주식의 **상한가는 +30%**다. 코넥스는 15%다. ([regulation.krx.co.kr](https://regulation.krx.co.kr/a.jsp?utm_source=openai))',
+             [{'title': 'Regulation', 'url': 'https://regulation.krx.co.kr/a.jsp?utm_source=openai'},
+              {'title': 'Regulation', 'url': 'https://regulation.krx.co.kr/a.jsp?utm_source=openai'}])
+
+
+def test_web_search_after_no_evidence(client, use):
+    '''근거 없음 답변 뒤 버튼 요청: 웹 검색 답변, 안내 문구, 웹 출처 카드, 하루 한도 1회 차감 (#257)'''
+    llm, _ = use(FakeLLM(ROUTE_FACT, web=WEB_REPLY), FakeRetriever([], corp='00000001'))
+    first = ask(client, '상한가 기준이 몇 퍼센트야?').json()
+    assert first['answer_type'] == 'no_evidence' and first['answer'].endswith('찾아볼까냥?')
+    body = client.post('/api/chat', json={'question': '상한가 기준이 몇 퍼센트야?', 'web_search': True}).json()
+    assert body['answer_type'] == 'web' and body['answer'].startswith(apply_nyang(prompts.WEB_NOTICE))
+    assert '**' not in body['answer'] and 'http' not in body['answer'] and '상한가는 +30%다냥.' in body['answer']
+    assert [(s['label'], s['url'], s['published_at']) for s in body['sources']] == [('웹 검색', 'https://regulation.krx.co.kr/a.jsp', '')]
+    assert body['remaining_today'] == first['remaining_today'] - 1 and llm.kinds() == ['router', 'web']
+    assert llm.calls[-1][1] == [{'role': 'user', 'content': '상한가 기준이 몇 퍼센트야?'}]  # 질문만 전송
+
+
+def test_web_search_requires_no_evidence_offer(client, use):
+    '''직전 답변이 같은 질문의 근거 없음이 아니면 웹 검색 거절, 한도 차감·LLM 호출 없음 (범위 밖 질문 포함)'''
+    llm, _ = use(FakeLLM({**ROUTE_CONCEPT, 'topic': 'off_topic'}, web=WEB_REPLY), FakeRetriever([]))
+    first = ask(client, '오늘 점심 뭐 먹지?').json()
+    assert first['answer_type'] == 'off_topic'
+    response = client.post('/api/chat', json={'question': '오늘 점심 뭐 먹지?', 'web_search': True})
+    assert response.status_code == 409 and response.json()['error']['code'] == 'WEB_SEARCH_NOT_OFFERED'
+    assert llm.kinds() == ['router']
+    second = ask(client, '유상증자가 뭐야 설명해줘').json()
+    assert second['remaining_today'] == first['remaining_today'] - 1  # 거절된 요청은 차감 안 함
+
+
+def test_clean_web_text_and_cards():
+    assert clean_web_text('**30%**다. [KRX](https://a.kr/x) 참고 (https://b.kr/y)') == '30%다. KRX 참고'
+    cards = web_source_cards([{'title': '', 'url': 'https://a.kr/x?id=1&utm_source=openai'}])
+    assert cards == [{'n': 1, 'source_type': 'web', 'label': '웹 검색', 'title': 'a.kr', 'publisher': 'a.kr',
+                      'published_at': '', 'url': 'https://a.kr/x?id=1'}]

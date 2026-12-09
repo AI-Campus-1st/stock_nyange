@@ -147,6 +147,8 @@ export const api = {
   challengeAnswer: (questionId, answer) =>
     request('/api/challenge/answers', { method: 'POST', body: JSON.stringify({ question_id: questionId, answer }) }),
   // 챗봇 (CMP-01, F-13~F-19, F-25)
-  chatAsk: (question) => request('/api/chat', { method: 'POST', body: JSON.stringify({ question }) }),
+  // webSearch: 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청 (#257)
+  chatAsk: (question, webSearch = false) =>
+    request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch }) }),
   chatHistory: () => request('/api/chat/history'),
 }
