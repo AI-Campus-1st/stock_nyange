@@ -693,7 +693,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
 | GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
-| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간). 비로그인·만료·정지면 `logged_in = false` | 불필요 | F-03 |
+| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
 | GET | `/api/learn/lessons/{id}` | 완료한 레슨 다시 보기 (단어 카드만, 기록 없음) | 세션 | F-34 |
@@ -736,7 +736,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/auth/signup` | 가입 (`nickname`, `password`) 후 바로 로그인. 응답 `nickname`, `must_change_password`(false). 중복 `409 NICKNAME_TAKEN`, 규칙 위반 `422` | - | F-03 |
 | POST | `/api/auth/login` | 로그인 (`nickname`, `password`). 응답 `nickname`, `must_change_password`(임시 비밀번호 로그인이면 true). `401 LOGIN_FAILED`, `429 RATE_LIMITED`, `403 ACCOUNT_SUSPENDED`, `401 TEMP_PASSWORD_EXPIRED` | - | F-03 |
 | POST | `/api/auth/logout` | 로그아웃 (서버 세션과 쿠키 삭제). 로그인하지 않았어도 `204` | 세션 | F-03 |
-| PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`). 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422` | 로그인 | F-03 |
+| PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`), 성공 `204`. 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422 INVALID_PASSWORD`, 현재 값과 같음 `422 SAME_PASSWORD`, 실패 누적 `429 RATE_LIMITED`. 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전(POP-08)에도 호출 가능 | 로그인 | F-03 |
 | POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
 | DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
@@ -1108,7 +1108,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문 / 500자 초과 질문 |
 | `UNAUTHORIZED` | 401 | 로그인 필요 기능 |
 | `TEMP_PASSWORD_EXPIRED` | 401 | 임시 비밀번호 유효 시간(24시간)이 지난 뒤 로그인 |
-| `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 (비밀번호 변경·계정 정보·로그아웃 제외) |
+| `WRONG_PASSWORD` | 400 | 비밀번호 변경 시 현재 비밀번호가 틀림 |
+| `SAME_PASSWORD` | 422 | 새 비밀번호가 현재 비밀번호와 같음 |
 | `ACCOUNT_SUSPENDED` | 403 | 관리자가 정지한 계정의 로그인 |
 | `ALREADY_REPORTED` | 409 | 같은 문항을 이미 신고함 |
 | `LESSON_LOCKED` | 403 | 아직 열리지 않은 레슨·챕터 |

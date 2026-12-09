@@ -7,6 +7,8 @@
   - 요청마다 DB에 쓰지 않도록 마지막 연장 후 1시간이 지났을 때만 연장
 - 로그인할 때마다 새 세션 ID 발급 (로그인 전 세션 ID를 이어 쓰는 세션 고정 공격 방지)
 - 정지된 계정(users.status = suspended)의 세션은 지우고 403
+- 임시 비밀번호로 로그인한 회원(users.must_change_password)은 새 비밀번호를 정할 때까지 403 PASSWORD_CHANGE_REQUIRED
+  - 예외: 비밀번호 변경(get_pending_user_id)과 계정 정보·로그아웃(get_optional_user_id 또는 인증 없음)
 
 개발 모드 (AUTH_MODE=dev, APP_ENV가 production이 아닐 때만)
 - `X-Dev-User` 헤더가 있으면 그 닉네임의 사용자를 찾고, 없으면 생성
@@ -137,7 +139,8 @@ def _session_user_id(request: Request, response: Response, db: Session) -> int:
     return user.user_id
 
 
-def get_current_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int:
+def _resolve_user_id(request: Request, response: Response, db: Session, allow_pending: bool) -> int:
+    '''allow_pending: 새 비밀번호 설정 전(임시 비밀번호 로그인)이어도 허용'''
     header = request.headers.get('X-Dev-User')
     if header is not None and _dev_allowed():
         user_id = _dev_user_id(db, header)
@@ -145,14 +148,25 @@ def get_current_user_id(request: Request, response: Response, db: Session = Depe
         raise AppError(401, 'UNAUTHORIZED', '개발 모드: X-Dev-User 헤더에 닉네임(2~20자)을 넣거나 로그인해 주세요')
     else:
         user_id = _session_user_id(request, response, db)
+    if not allow_pending and db.get(User, user_id).must_change_password:
+        raise AppError(403, 'PASSWORD_CHANGE_REQUIRED', '새 비밀번호를 먼저 정해 주세요')
     record_activity(db, user_id)
     return user_id
 
 
+def get_current_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int:
+    return _resolve_user_id(request, response, db, allow_pending=False)
+
+
+def get_pending_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int:
+    '''비밀번호 변경 API 전용: 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전에도 허용'''
+    return _resolve_user_id(request, response, db, allow_pending=True)
+
+
 def get_optional_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int | None:
-    '''로그인하지 않았거나 세션이 만료·정지됐으면 None (계정 화면처럼 비로그인도 쓰는 API)'''
+    '''로그인하지 않았거나 세션이 만료·정지됐으면 None (계정 화면처럼 비로그인도 쓰는 API). 새 비밀번호 설정 전이어도 회원으로 봄'''
     try:
-        return get_current_user_id(request, response, db)
+        return _resolve_user_id(request, response, db, allow_pending=True)
     except AppError as e:
         if e.status_code in (401, 403):
             return None

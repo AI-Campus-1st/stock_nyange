@@ -1,4 +1,4 @@
-'''가입·로그인·로그아웃·계정 정보와 세션 인증 테스트 (F-03)'''
+'''가입·로그인·로그아웃·계정 정보·비밀번호 변경과 세션 인증 테스트 (F-03)'''
 
 from datetime import timedelta
 
@@ -77,7 +77,8 @@ def test_nickname_duplicate_ignores_case(web):
 def test_login_logout(web, db_session):
     signup(web)
     web.post('/api/auth/logout')
-    assert web.get('/api/me/account').json() == {'logged_in': False, 'nickname': None, 'joined_on': None}
+    assert web.get('/api/me/account').json() == {'logged_in': False, 'nickname': None, 'joined_on': None,
+                                                 'must_change_password': False}
     assert web.get('/api/me/wallet').status_code == 401
 
     wrong = login(web, password='wrong-pass')
@@ -199,3 +200,60 @@ def test_origin_check(web):
     same = web.post('/api/auth/logout', headers={'Origin': 'http://127.0.0.1:5173/'})
     assert same.status_code == 204
     assert web.get('/api/me/account', headers={'Origin': 'https://evil.example'}).status_code == 200  # 조회는 통과
+
+
+def change(web, current, new):
+    return web.put('/api/me/password', json={'current_password': current, 'new_password': new})
+
+
+def test_change_password(web, db_session):
+    signup(web)
+    token = web.cookies[SESSION_COOKIE]
+    other = TestClient(app)  # 다른 기기에서 같은 계정으로 로그인
+    login(other)
+    other_token = other.cookies[SESSION_COOKIE]
+
+    wrong = change(web, 'wrong-pass', 'new-pass-22')
+    assert wrong.status_code == 400 and wrong.json()['error']['code'] == 'WRONG_PASSWORD'
+    assert change(web, PASSWORD, 'short').json()['error']['code'] == 'INVALID_PASSWORD'
+    assert change(web, PASSWORD, PASSWORD).json()['error']['code'] == 'SAME_PASSWORD'
+
+    assert change(web, PASSWORD, 'new-pass-22').status_code == 204
+    assert web.cookies[SESSION_COOKIE] == token and web.get('/api/me/wallet').status_code == 200  # 현재 기기는 유지
+    with db_session() as db:
+        assert db.get(ServerSession, token_hash(other_token)) is None  # 다른 기기 세션은 삭제
+        assert db.scalar(select(func.count()).select_from(LoginAttempt)) == 0  # 성공하면 실패 기록 삭제
+    web.post('/api/auth/logout')
+    assert login(web).status_code == 401
+    assert login(web, password='new-pass-22').status_code == 200
+
+
+def test_change_password_counts_failures(web):
+    '''현재 비밀번호 실패도 로그인 시도 제한과 같이 셈 (로그인 상태에서 비밀번호 대입 방지)'''
+    signup(web)
+    for _ in range(5):
+        assert change(web, 'wrong-pass', 'new-pass-22').status_code == 400
+    assert change(web, PASSWORD, 'new-pass-22').status_code == 429
+
+
+def test_temp_password_must_change_first(web, db_session):
+    signup(web)
+    with db_session() as db:  # 관리자가 임시 비밀번호 발급
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        user.must_change_password = True
+        user.password_hash = hash_password('temp-pass-9')
+        user.temp_password_expires_at = now_utc() + timedelta(hours=24)
+        db.commit()
+    web.post('/api/auth/logout')
+    assert login(web, password='temp-pass-9').json()['must_change_password'] is True
+
+    blocked = web.get('/api/me/wallet')
+    assert blocked.status_code == 403 and blocked.json()['error']['code'] == 'PASSWORD_CHANGE_REQUIRED'
+    assert web.get('/api/me/account').json()['must_change_password'] is True  # 계정 정보는 볼 수 있음
+
+    assert change(web, 'temp-pass-9', 'new-pass-22').status_code == 204
+    assert web.get('/api/me/wallet').status_code == 200
+    with db_session() as db:
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        assert not user.must_change_password and user.temp_password_expires_at is None
+    assert web.get('/api/me/account').json()['must_change_password'] is False
