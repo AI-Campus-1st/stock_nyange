@@ -38,6 +38,14 @@ function buildIndex(items) {
   return { byTerm, pattern }
 }
 
+// 색인은 사전 목록마다 1번만 만듦 (문항 보기·챗봇 문단처럼 여러 곳이 동시에 써도 정규식을 다시 만들지 않음)
+let cached = { items: null, index: null }
+
+function indexOf(items) {
+  if (cached.items !== items) cached = { items, index: buildIndex(items) }
+  return cached.index
+}
+
 // 사전 색인. 불러오기 전이나 실패하면 null (툴팁 없이 글자만 표시)
 export function useGlossary() {
   const [items, setItems] = useState(null)
@@ -50,19 +58,21 @@ export function useGlossary() {
       alive = false
     }
   }, [])
-  // useMemo: items가 바뀔 때만 색인을 다시 만듦 (화면을 다시 그릴 때마다 정규식을 새로 만들지 않음)
-  return useMemo(() => (items ? buildIndex(items) : null), [items])
+  // useMemo: items가 바뀔 때만 색인을 찾음
+  return useMemo(() => (items ? indexOf(items) : null), [items])
 }
 
-// 문장을 [글자, 용어, 글자, ...] 조각으로 나눔. exclude(카드의 단어 자신)는 용어로 보지 않음
+// 문장을 [글자, 용어, 글자, ...] 조각으로 나눔
+// - exclude: 용어로 보지 않을 단어. 문자열 1개 또는 배열 (카드의 단어 자신, 풀이 중 문항의 정답 단어 등)
 export function findTerms(text, index, exclude) {
   if (!index?.pattern || !text) return [{ text }]
+  const skip = new Set([exclude ?? []].flat())
   const parts = []
   const seen = new Set()
   let last = 0
   for (const m of text.matchAll(index.pattern)) {
     const term = m[0]
-    if (term === exclude || seen.has(term)) continue
+    if (skip.has(term) || seen.has(term)) continue
     seen.add(term)
     if (m.index > last) parts.push({ text: text.slice(last, m.index) })
     parts.push({ text: term, entry: index.byTerm.get(term) })

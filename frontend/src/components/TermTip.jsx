@@ -8,11 +8,13 @@
 //   - 넘치면 모달에 가로 스크롤이 생기고, 스크롤하려고 마우스를 옮기면 툴팁이 닫혀 끝까지 읽을 수 없음
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 
-const BOUNDS = '.word-card, .panel, .modal, .table-scroll' // 가까운 순서로 찾는 감싸는 영역 (.table-scroll: 가로 스크롤 표)
+// - nested: 문항 보기처럼 버튼 안에 들어가는 경우. 버튼 안에 버튼을 넣을 수 없어 글자(span)로 그리고
+//   마우스 올림·누르기로 엶. 누르면 감싼 버튼(보기 고르기)도 함께 눌림
+const BOUNDS = '.word-card, .panel, .modal, .table-scroll, .chat-bubble' // 가까운 순서로 찾는 감싸는 영역 (.table-scroll: 가로 스크롤 표)
 const MAX_WIDTH = 260 // 풀이 상자 최대 너비(px)
 const GAP = 8 // 감싸는 영역 가장자리와의 여백(px)
 
-export default function TermTip({ term, children }) {
+export default function TermTip({ term, children, nested = false }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const wrapRef = useRef(null)
@@ -39,18 +41,24 @@ export default function TermTip({ term, children }) {
 
   return (
     <span ref={wrapRef} className="term-tip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <button
-        type="button"
-        className="term-tip-term"
-        aria-describedby={open ? id : undefined}
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-      >
-        {term}
-      </button>
+      {nested ? (
+        <span className="term-tip-term" aria-describedby={open ? id : undefined} onClick={() => setOpen(true)}>
+          {term}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="term-tip-term"
+          aria-describedby={open ? id : undefined}
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+        >
+          {term}
+        </button>
+      )}
       {open && (
         <span ref={bodyRef} role="tooltip" id={id} className="term-tip-body">
           {children}

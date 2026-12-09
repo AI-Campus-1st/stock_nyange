@@ -8,7 +8,11 @@
 // - 도전 자료 세트 문항(qtype 'set'): 자료는 세트 화면 위쪽에 따로 고정되어 있어 이 카드에는 질문문과 보기만
 //   정답 공개 후 정답 근거(자료 속 문장)를 함께 표시
 // - 실데이터 유형의 차트 자료는 해당 유형 작업 때 추가
+// - 용어 풀이 툴팁(CMP-02): 질문문, 예시 문장, 보기, 해설, 정답 근거 안의 사전 용어
+//   - 풀이 중에는 문항이 묻는 단어(question.term)에 툴팁을 붙이지 않음 (뜻이 보이면 정답이 드러남)
+//   - 정답 공개 후에는 모든 용어에 툴팁
 import { useState } from 'react'
+import GlossaryText from '../components/GlossaryText.jsx'
 import ReportModal from './ReportModal.jsx'
 import Sentence from './Sentence.jsx'
 
@@ -37,6 +41,7 @@ export default function QuestionCard({
 
   const m = question.materials ?? {}
   const answered = result !== null
+  const exclude = answered ? undefined : question.term // 풀이 중 툴팁에서 뺄 정답 단어 (자료 세트 문항은 없음)
 
   async function send(answer) {
     setSending(true)
@@ -78,8 +83,12 @@ export default function QuestionCard({
       </p>
 
       {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식). 자료 세트는 질문문만 */}
-      {(question.qtype === 'result' || question.qtype === 'set') && <p className="question-prompt">{question.prompt}</p>}
-      {m.sentence && <Sentence sentence={m.sentence} underline={m.underline} source={source} />}
+      {(question.qtype === 'result' || question.qtype === 'set') && (
+        <p className="question-prompt">
+          <GlossaryText text={question.prompt} exclude={exclude} />
+        </p>
+      )}
+      {m.sentence && <Sentence sentence={m.sentence} underline={m.underline} source={source} tips exclude={exclude} />}
 
       <ol className="choices">
         {question.choices.map((text, i) => {
@@ -94,7 +103,9 @@ export default function QuestionCard({
                 onClick={() => setPicked(no)}
               >
                 <span className="choice-no">{no}</span>
-                <span>{text}</span>
+                <span>
+                  <GlossaryText text={text} exclude={exclude} nested />
+                </span>
               </button>
             </li>
           )
@@ -130,10 +141,14 @@ export default function QuestionCard({
           {/* 해설은 줄바꿈(\n)으로 보기별 설명이 나뉘어 있어 줄 단위로 표시 */}
           {result.explanation.split('\n').map((line, i) => (
             <p key={i} className="small">
-              {line}
+              <GlossaryText text={line} />
             </p>
           ))}
-          {result.evidence?.passage_quote && <p className="small evidence">근거 · {result.evidence.passage_quote}</p>}
+          {result.evidence?.passage_quote && (
+            <p className="small evidence">
+              근거 · <GlossaryText text={result.evidence.passage_quote} />
+            </p>
+          )}
         </div>
       )}
 
