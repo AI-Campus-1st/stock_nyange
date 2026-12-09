@@ -1,0 +1,465 @@
+'''관리자 웹 DB 접속과 조회·변경 SQL
+
+- 접속: 환경변수(.env) POSTGRES_*. 컨테이너 안에서는 POSTGRES_HOST=db, 호스트에서 직접 실행하면 127.0.0.1로 바꿔 접속
+  (migrations/env.py와 같은 규칙)
+- 모든 변경 함수는 감사 기록(admin_audit_logs)을 같은 트랜잭션에서 남기고 commit
+- 화면에서 받은 값은 모두 SQL 파라미터(%s)로 넘김 (문자열 이어 붙이기 금지)
+'''
+import os
+import socket
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from . import security
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[2] / '.env')  # 저장소에서 직접 실행할 때만 해당, 이미 있는 환경변수가 우선
+except ImportError:
+    pass
+
+RESCAN_NOTE = '관리자 재판별 요청'
+
+
+def _host():
+    host = os.getenv('POSTGRES_HOST') or '127.0.0.1'
+    if host == 'localhost':
+        return '127.0.0.1'
+    if host == 'db':
+        try:
+            socket.gethostbyname(host)
+        except OSError:
+            return '127.0.0.1'
+    return host
+
+
+def connect():
+    return psycopg.connect(host=_host(), port=os.getenv('POSTGRES_PORT') or 5432, dbname=os.getenv('POSTGRES_DB') or 'finance',
+                           user=os.getenv('POSTGRES_USER', ''), password=os.getenv('POSTGRES_PASSWORD', ''),
+                           connect_timeout=10, row_factory=dict_row)
+
+
+def now_utc():
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# 감사 기록, 관리자 계정
+# ---------------------------------------------------------------------------
+
+
+def audit(conn, admin, action, target_type=None, target_id=None, detail=None):
+    '''admin: {'admin_id', 'username'} 또는 로그인 실패처럼 아이디만 있는 dict'''
+    conn.execute(
+        'INSERT INTO admin_audit_logs (admin_id, username, action, target_type, target_id, detail) VALUES (%s, %s, %s, %s, %s, %s)',
+        (admin.get('admin_id'), admin['username'], action, target_type, None if target_id is None else str(target_id),
+         Jsonb(detail or {})))
+
+
+def recent_login_failures(conn, username, minutes=security.LOGIN_LOCK_MINUTES):
+    '''마지막 성공 로그인 이후, 최근 minutes분 동안의 실패 횟수'''
+    row = conn.execute(
+        '''SELECT count(*) AS n FROM admin_audit_logs
+           WHERE username = %s AND action = 'login_failed' AND created_at > now() - make_interval(mins => %s)
+             AND created_at > COALESCE((SELECT max(created_at) FROM admin_audit_logs WHERE username = %s AND action = 'login'),
+                                      '-infinity')''', (username, minutes, username)).fetchone()
+    return row['n']
+
+
+def login(conn, username, password):
+    '''성공하면 관리자 dict, 실패하면 (None, 사유). 실패·성공 모두 감사 기록'''
+    username = (username or '').strip()
+    if security.is_locked(recent_login_failures(conn, username)):
+        return None, f'로그인 실패가 많아 {security.LOGIN_LOCK_MINUTES}분 동안 잠겼어요'
+    row = conn.execute('SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
+                       (username,)).fetchone()
+    if row is None or not row['is_active'] or not security.verify_password(row['password_hash'], password or ''):
+        audit(conn, {'username': username or '(빈 아이디)'}, 'login_failed')
+        conn.commit()
+        return None, '아이디 또는 비밀번호가 맞지 않아요'
+    conn.execute('UPDATE admin_users SET last_login_at = now() WHERE admin_id = %s', (row['admin_id'],))
+    admin = {'admin_id': row['admin_id'], 'username': row['username'], 'display_name': row['display_name']}
+    audit(conn, admin, 'login')
+    conn.commit()
+    return admin, None
+
+
+def create_admin(conn, username, display_name, password):
+    row = conn.execute('INSERT INTO admin_users (username, display_name, password_hash) VALUES (%s, %s, %s) RETURNING admin_id',
+                       (username, display_name, security.hash_password(password))).fetchone()
+    audit(conn, {'admin_id': row['admin_id'], 'username': username}, 'admin_create', 'admin', row['admin_id'], {'via': 'cli'})
+    conn.commit()
+    return row['admin_id']
+
+
+def change_admin_password(conn, admin, current, new):
+    row = conn.execute('SELECT password_hash FROM admin_users WHERE admin_id = %s', (admin['admin_id'],)).fetchone()
+    if row is None or not security.verify_password(row['password_hash'], current):
+        return '현재 비밀번호가 맞지 않아요'
+    conn.execute('UPDATE admin_users SET password_hash = %s WHERE admin_id = %s', (security.hash_password(new), admin['admin_id']))
+    audit(conn, admin, 'admin_password_change', 'admin', admin['admin_id'])
+    conn.commit()
+    return None
+
+
+def list_audit_logs(conn, limit=200, action=None):
+    sql = 'SELECT created_at, username, action, target_type, target_id, detail FROM admin_audit_logs'
+    params = []
+    if action:
+        sql += ' WHERE action = %s'
+        params.append(action)
+    sql += ' ORDER BY created_at DESC LIMIT %s'
+    params.append(limit)
+    return conn.execute(sql, params).fetchall()
+
+
+def dashboard_counts(conn):
+    return conn.execute(
+        '''SELECT (SELECT count(*) FROM users) AS users,
+                  (SELECT count(*) FROM users WHERE status = 'suspended') AS suspended,
+                  (SELECT count(*) FROM users WHERE must_change_password) AS temp_password,
+                  (SELECT count(*) FROM glossary) AS glossary,
+                  (SELECT count(*) FROM community_posts WHERE created_at > now() - interval '7 days') AS posts_7d,
+                  (SELECT count(*) FROM community_reports WHERE created_at > now() - interval '7 days') AS reports_7d,
+                  (SELECT count(*) FROM community_restrictions
+                    WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at > now())) AS active_restrictions,
+                  (SELECT count(*) FROM bug_reports WHERE status = 'new') AS new_bugs,
+                  (SELECT count(*) FROM question_reports WHERE status = 'new') AS new_question_reports,
+                  (SELECT count(*) FROM learn_questions q WHERE NOT q.reviewed
+                    AND EXISTS (SELECT 1 FROM question_reports r WHERE r.question_id = q.question_id)) AS paused_questions''').fetchone()
+
+
+def pipeline_status(conn):
+    '''파이프라인 단계별 마지막 실행 상태와 마지막 성공 시각 (pipeline_runs)'''
+    return conn.execute(
+        '''SELECT DISTINCT ON (step) step, schedule, status AS last_status, started_at AS last_started_at, error AS last_error,
+                  (SELECT max(finished_at) FROM pipeline_runs s WHERE s.step = r.step AND s.status = 'success') AS last_success_at
+           FROM pipeline_runs r ORDER BY step, started_at DESC''').fetchall()
+
+
+def price_base_date(conn):
+    '''앱 데이터 기준일: KRX 일별 시세의 마지막 거래일'''
+    return conn.execute('SELECT max(trade_date) AS d FROM raw_prices WHERE source = %s', ('krx',)).fetchone()['d']
+
+
+# ---------------------------------------------------------------------------
+# 용어 사전
+# ---------------------------------------------------------------------------
+
+GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, updated_at'
+
+
+def list_glossary(conn, category=None, query=None):
+    sql = f'SELECT {GLOSSARY_COLUMNS} FROM glossary WHERE TRUE'
+    params = []
+    if category:
+        sql += ' AND category = %s'
+        params.append(category)
+    if query:
+        sql += ' AND (term ILIKE %s OR english ILIKE %s OR explanation ILIKE %s)'
+        params += [f'%{query}%'] * 3
+    return conn.execute(sql + ' ORDER BY category, subcategory NULLS LAST, term', params).fetchall()
+
+
+def save_word(conn, admin, word, original_key=None):
+    '''original_key가 없으면 추가(같은 (용어, 분류)가 있으면 오류), 있으면 그 행을 수정'''
+    if original_key is None:
+        exists = conn.execute('SELECT 1 FROM glossary WHERE term = %s AND category = %s', (word['term'], word['category'])).fetchone()
+        if exists:
+            return f'이미 있는 단어예요: {word["term"]} ({word["category"]})'
+        conn.execute('''INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency)
+                        VALUES (%(term)s, %(category)s, %(subcategory)s, %(english)s, %(explanation)s, %(source_hint)s, %(frequency)s)''',
+                     word)
+        audit(conn, admin, 'glossary_add', 'glossary', f'{word["term"]}|{word["category"]}', word)
+    else:
+        if (word['term'], word['category']) != tuple(original_key):
+            return '용어와 분류(기본 키)는 수정할 수 없어요. 새 단어로 추가해 주세요'
+        before = conn.execute(f'SELECT {GLOSSARY_COLUMNS} FROM glossary WHERE term = %s AND category = %s', original_key).fetchone()
+        if before is None:
+            return '수정할 단어를 찾지 못했어요'
+        conn.execute('''UPDATE glossary SET subcategory = %(subcategory)s, english = %(english)s, explanation = %(explanation)s,
+                        source_hint = %(source_hint)s, frequency = %(frequency)s, updated_at = now()
+                        WHERE term = %(term)s AND category = %(category)s''', word)
+        changed = {k: [before[k], word[k]] for k in ('subcategory', 'english', 'explanation', 'source_hint', 'frequency')
+                   if before[k] != word[k]}
+        audit(conn, admin, 'glossary_edit', 'glossary', f'{word["term"]}|{word["category"]}', changed)
+    conn.commit()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 회원 계정
+# ---------------------------------------------------------------------------
+
+
+def list_users(conn, query=None, status=None, limit=200):
+    sql = '''SELECT u.user_id, u.nickname, u.created_at, u.status, u.must_change_password, u.temp_password_expires_at,
+                    COALESCE(lp.lessons, 0) AS lessons_completed, COALESCE(cp.posts, 0) AS posts,
+                    l.completed_on
+             FROM users u
+             LEFT JOIN (SELECT user_id, count(*) AS lessons FROM user_lesson_progress WHERE completed_at IS NOT NULL
+                        GROUP BY user_id) lp ON lp.user_id = u.user_id
+             LEFT JOIN (SELECT user_id, count(*) AS posts FROM community_posts GROUP BY user_id) cp ON cp.user_id = u.user_id
+             LEFT JOIN user_learning l ON l.user_id = u.user_id
+             WHERE TRUE'''
+    params = []
+    if query:
+        sql += ' AND u.nickname ILIKE %s'
+        params.append(f'%{query}%')
+    if status:
+        sql += ' AND u.status = %s'
+        params.append(status)
+    sql += ' ORDER BY u.created_at DESC LIMIT %s'
+    params.append(limit)
+    return conn.execute(sql, params).fetchall()
+
+
+def set_user_status(conn, admin, user_id, status, reason):
+    conn.execute('UPDATE users SET status = %s WHERE user_id = %s', (status, user_id))
+    audit(conn, admin, 'user_suspend' if status == 'suspended' else 'user_activate', 'user', user_id, {'reason': reason})
+    conn.commit()
+
+
+def issue_temp_password(conn, admin, user_id, reason):
+    '''임시 비밀번호 발급: 해시만 저장하고 원문과 만료 시각 반환 (원문은 감사 기록에도 남기지 않음)'''
+    temp = security.generate_temp_password()
+    expires = security.temp_password_expiry(now_utc())
+    conn.execute('''UPDATE users SET password_hash = %s, must_change_password = TRUE, temp_password_expires_at = %s
+                    WHERE user_id = %s''', (security.hash_password(temp), expires, user_id))
+    audit(conn, admin, 'user_temp_password', 'user', user_id, {'reason': reason, 'expires_at': expires.isoformat()})
+    conn.commit()
+    return temp, expires
+
+
+# ---------------------------------------------------------------------------
+# 커뮤니티
+# ---------------------------------------------------------------------------
+
+
+def load_community(conn, days=30):
+    '''선동 의심 점수 계산에 쓸 자료 (signals.score_all 입력 형식)'''
+    since = now_utc() - timedelta(days=days)
+    posts = conn.execute('''SELECT post_id, user_id, stock_code, title, body, status, hidden_reason, created_at
+                            FROM community_posts WHERE created_at >= %s''', (since,)).fetchall()
+    comments = conn.execute('''SELECT comment_id, post_id, user_id, body, status, hidden_reason, created_at
+                               FROM community_comments WHERE created_at >= %s''', (since,)).fetchall()
+    moderations = conn.execute('''SELECT post_id, comment_id, verdict, decided_at FROM community_moderations
+                                  WHERE decided_at >= %s''', (since,)).fetchall()
+    reports = conn.execute('SELECT post_id, comment_id, user_id, created_at FROM community_reports WHERE created_at >= %s',
+                           (since,)).fetchall()
+    likes = conn.execute('SELECT post_id, user_id, created_at FROM community_likes WHERE created_at >= %s', (since,)).fetchall()
+    user_ids = sorted({p['user_id'] for p in posts} | {c['user_id'] for c in comments})
+    users = conn.execute('SELECT user_id, nickname, created_at, status FROM users WHERE user_id = ANY(%s)', (user_ids,)).fetchall()
+    lessons = {r['user_id']: r['n'] for r in conn.execute(
+        '''SELECT user_id, count(*) AS n FROM user_lesson_progress WHERE completed_at IS NOT NULL AND user_id = ANY(%s)
+           GROUP BY user_id''', (user_ids,)).fetchall()}
+    codes = sorted({p['stock_code'] for p in posts if p['stock_code']})
+    prices = {}
+    if codes:
+        rows = conn.execute('''SELECT stock_code, trade_date, max(close) AS close FROM raw_prices
+                               WHERE stock_code = ANY(%s) AND trade_date >= %s GROUP BY stock_code, trade_date
+                               ORDER BY stock_code, trade_date''', (codes, (since - timedelta(days=120)).date())).fetchall()
+        for r in rows:
+            prices.setdefault(r['stock_code'], []).append((r['trade_date'], float(r['close'])))
+    return {'users': users, 'posts': posts, 'comments': comments, 'moderations': moderations, 'reports': reports,
+            'likes': likes, 'lessons': lessons, 'prices': prices}
+
+
+def user_activity(conn, user_id, days=30):
+    since = now_utc() - timedelta(days=days)
+    posts = conn.execute('''SELECT p.post_id, p.stock_code, p.title, p.body, p.status, p.hidden_reason, p.like_count,
+                                   p.report_count, p.created_at,
+                                   (SELECT verdict FROM community_moderations m WHERE m.post_id = p.post_id
+                                    ORDER BY decided_at DESC LIMIT 1) AS last_verdict
+                            FROM community_posts p WHERE p.user_id = %s AND p.created_at >= %s ORDER BY p.created_at DESC''',
+                         (user_id, since)).fetchall()
+    comments = conn.execute('''SELECT comment_id, post_id, body, status, hidden_reason, created_at FROM community_comments
+                               WHERE user_id = %s AND created_at >= %s ORDER BY created_at DESC''', (user_id, since)).fetchall()
+    return posts, comments
+
+
+def recent_reports(conn, limit=100):
+    return conn.execute(
+        '''SELECT r.created_at, r.reason, reporter.nickname AS reporter,
+                  COALESCE(p.post_id, c.post_id) AS post_id, r.comment_id,
+                  COALESCE(p.title, '(댓글)') AS title, COALESCE(p.body, c.body) AS body,
+                  author.user_id AS author_id, author.nickname AS author,
+                  COALESCE(p.status, c.status) AS status, COALESCE(p.report_count, c.report_count) AS report_count
+           FROM community_reports r
+           JOIN users reporter ON reporter.user_id = r.user_id
+           LEFT JOIN community_posts p ON p.post_id = r.post_id
+           LEFT JOIN community_comments c ON c.comment_id = r.comment_id
+           LEFT JOIN users author ON author.user_id = COALESCE(p.user_id, c.user_id)
+           ORDER BY r.created_at DESC LIMIT %s''', (limit,)).fetchall()
+
+
+def request_rescan(conn, admin, post_ids, note=RESCAN_NOTE):
+    '''주기 DB 스캔(F-48)이 먼저 다시 판별하도록 표시
+
+    - 스캔 규칙 ② "마지막 판별 이후 신고가 들어온 글"과 같은 조건(last_reported_at > moderated_at)을 만들어 우선 재판별 대상에 넣음
+    - 게시 상태(status)는 바꾸지 않음 (숨김은 LLM 판별 결과로만 결정)
+    '''
+    if not post_ids:
+        return 0
+    cur = conn.execute('UPDATE community_posts SET last_reported_at = now() WHERE post_id = ANY(%s)', (list(post_ids),))
+    audit(conn, admin, 'post_rescan_request', 'post', ','.join(map(str, post_ids)), {'note': note})
+    conn.commit()
+    return cur.rowcount
+
+
+def list_restrictions(conn, active_only=True, user_id=None):
+    sql = '''SELECT r.restriction_id, r.user_id, u.nickname, r.kind, r.daily_limit, r.reason, r.starts_at, r.ends_at,
+                    a.display_name AS admin, r.revoked_at, rb.display_name AS revoked_by
+             FROM community_restrictions r JOIN users u ON u.user_id = r.user_id
+             LEFT JOIN admin_users a ON a.admin_id = r.admin_id LEFT JOIN admin_users rb ON rb.admin_id = r.revoked_by
+             WHERE TRUE'''
+    params = []
+    if active_only:
+        sql += ' AND r.revoked_at IS NULL AND (r.ends_at IS NULL OR r.ends_at > now())'
+    if user_id is not None:
+        sql += ' AND r.user_id = %s'
+        params.append(user_id)
+    return conn.execute(sql + ' ORDER BY r.created_at DESC', params).fetchall()
+
+
+def add_restriction(conn, admin, user_id, kind, reason, days=None, daily_limit=None):
+    ends = now_utc() + timedelta(days=days) if days else None
+    row = conn.execute('''INSERT INTO community_restrictions (user_id, kind, daily_limit, reason, ends_at, admin_id)
+                          VALUES (%s, %s, %s, %s, %s, %s) RETURNING restriction_id''',
+                       (user_id, kind, daily_limit if kind == 'write_limit' else None, reason, ends, admin['admin_id'])).fetchone()
+    audit(conn, admin, 'restriction_add', 'user', user_id,
+          {'restriction_id': row['restriction_id'], 'kind': kind, 'days': days, 'daily_limit': daily_limit, 'reason': reason})
+    conn.commit()
+    return row['restriction_id']
+
+
+def revoke_restriction(conn, admin, restriction_id):
+    conn.execute('UPDATE community_restrictions SET revoked_at = now(), revoked_by = %s WHERE restriction_id = %s AND revoked_at IS NULL',
+                 (admin['admin_id'], restriction_id))
+    audit(conn, admin, 'restriction_revoke', 'restriction', restriction_id)
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# 사용자 통계·이탈 분석 (analytics 입력 형식)
+# ---------------------------------------------------------------------------
+
+KST_DATE = "(%s AT TIME ZONE 'Asia/Seoul')::date"
+
+
+def load_stats(conn, since_date):
+    '''since_date 이후 활동과 회원별 학습 상태. 날짜는 모두 한국 시간 기준'''
+    users = conn.execute(f'''SELECT user_id, nickname, status, {KST_DATE % 'created_at'} AS created_on FROM users''').fetchall()
+    activity = [(r['user_id'], r['activity_date']) for r in conn.execute(
+        'SELECT user_id, activity_date FROM user_activity_days WHERE activity_date >= %s', (since_date,)).fetchall()]
+    lessons = {}
+    for r in conn.execute('''SELECT p.user_id, l.chapter_no, l.seq, p.learned_on, p.completed_at
+                             FROM user_lesson_progress p JOIN learn_lessons l ON l.lesson_id = p.lesson_id''').fetchall():
+        lessons.setdefault(r['user_id'], []).append(r)
+    words = {r['user_id']: {'correct': r['correct'], 'wrong': r['wrong'], 'retry': r['retry']} for r in conn.execute(
+        '''SELECT user_id, sum(correct_count) AS correct, sum(wrong_count) AS wrong, count(*) FILTER (WHERE status = 'retry') AS retry
+           FROM user_words GROUP BY user_id''').fetchall()}
+    learning = {r['user_id']: {'completed_on': r['completed_on']} for r in conn.execute(
+        'SELECT user_id, completed_on FROM user_learning').fetchall()}
+    surveys = conn.execute(f'''SELECT reasons, comment, member_days, lessons_completed, course_completed, last_chapter,
+                                      {KST_DATE % 'created_at'} AS created_on
+                               FROM withdrawal_surveys WHERE created_at >= %s ORDER BY created_at DESC''', (since_date,)).fetchall()
+    return {'users': users, 'activity': activity, 'lessons': lessons, 'words': words, 'learning': learning, 'surveys': surveys}
+
+
+def load_revenue(conn):
+    orders = conn.execute(f'''SELECT order_id, user_id, package_id, coins, amount_krw, provider, {KST_DATE % 'paid_at'} AS paid_on
+                              FROM coin_orders WHERE status = 'paid' AND paid_at IS NOT NULL''').fetchall()
+    signup = {r['user_id']: r['created_on'] for r in conn.execute(
+        f'SELECT user_id, {KST_DATE % "created_at"} AS created_on FROM users').fetchall()}
+    return orders, signup
+
+
+# ---------------------------------------------------------------------------
+# 버그 제보 (앱 버그 제보 + 문항 신고)
+# ---------------------------------------------------------------------------
+
+
+# 처리 상태를 관리하는 제보 테이블 (테이블 이름은 SQL에 직접 들어가므로 이 목록의 값만 사용)
+TICKET_TABLES = {'bug': 'bug_reports', 'question': 'question_reports'}
+
+
+def count_new_bugs(conn):
+    '''새(new) 앱 버그 제보 수와 새 문항 신고 수'''
+    row = conn.execute('''SELECT (SELECT count(*) FROM bug_reports WHERE status = 'new') AS bug,
+                                  (SELECT count(*) FROM question_reports WHERE status = 'new') AS question''').fetchone()
+    return {'bug': row['bug'], 'question': row['question']}
+
+
+def list_bugs(conn, status=None, limit=200):
+    sql = '''SELECT b.report_id, b.created_at, b.category, b.screen, b.body, b.app_version, b.status, b.admin_note,
+                    b.updated_at, b.resolved_at, u.nickname, a.display_name AS assignee, b.assignee_id
+             FROM bug_reports b LEFT JOIN users u ON u.user_id = b.user_id
+             LEFT JOIN admin_users a ON a.admin_id = b.assignee_id WHERE TRUE'''
+    params = []
+    if status:
+        sql += ' AND b.status = %s'
+        params.append(status)
+    sql += ' ORDER BY (b.status = %s) DESC, b.created_at DESC LIMIT %s'
+    params += ['new', limit]
+    return conn.execute(sql, params).fetchall()
+
+
+def list_question_reports(conn, status=None, limit=200):
+    '''문항 신고 목록과 문항 원문. same_question_reports는 같은 문항에 들어온 전체 신고 수'''
+    sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
+                    r.assignee_id, a.display_name AS assignee, u.nickname,
+                    q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at,
+                    count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
+             FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
+             LEFT JOIN users u ON u.user_id = r.user_id
+             LEFT JOIN admin_users a ON a.admin_id = r.assignee_id'''
+    rows = conn.execute(sql + ' ORDER BY (r.status = %s) DESC, r.created_at DESC', ('new',)).fetchall()
+    # 같은 문항 신고 수는 상태 필터와 관계없이 세야 하므로 창 함수 계산 뒤에 거름
+    if status:
+        rows = [r for r in rows if r['status'] == status]
+    return rows[:limit]
+
+
+def list_admins(conn):
+    return conn.execute('SELECT admin_id, display_name FROM admin_users WHERE is_active ORDER BY display_name').fetchall()
+
+
+def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
+    '''앱 버그 제보(kind = bug) 또는 문항 신고(kind = question)의 상태·담당·메모 저장. 오류 문구 또는 None'''
+    table = TICKET_TABLES[kind]
+    before = conn.execute(f'SELECT status, assignee_id, admin_note FROM {table} WHERE report_id = %s', (report_id,)).fetchone()
+    if before is None:
+        return '제보를 찾지 못했어요'
+    conn.execute(f'''UPDATE {table} SET status = %s, assignee_id = %s, admin_note = %s, updated_at = now(),
+                     resolved_at = CASE WHEN %s IN ('resolved', 'wontfix') THEN COALESCE(resolved_at, now()) ELSE NULL END
+                     WHERE report_id = %s''', (status, assignee_id, note or None, status, report_id))
+    changed = {k: [before[k], v] for k, v in (('status', status), ('assignee_id', assignee_id), ('admin_note', note or None))
+               if before[k] != v}
+    audit(conn, admin, f'{kind}_report_update', f'{kind}_report', report_id, changed)
+    conn.commit()
+    return None
+
+
+def set_question_serving(conn, admin, question_id, serve, reason):
+    '''문항 출제 중지(serve = False) 또는 재개(True). learn_questions.reviewed를 바꾸며 사유 필수'''
+    if not reason:
+        return '사유를 입력해 주세요'
+    row = conn.execute('SELECT reviewed FROM learn_questions WHERE question_id = %s', (question_id,)).fetchone()
+    if row is None:
+        return '문항을 찾지 못했어요'
+    if row['reviewed'] == serve:
+        return '이미 그 상태예요'
+    if serve:
+        conn.execute('''UPDATE learn_questions SET reviewed = TRUE, reviewed_by = %s, reviewed_at = now()
+                        WHERE question_id = %s''', (admin['username'], question_id))
+    else:
+        conn.execute('UPDATE learn_questions SET reviewed = FALSE WHERE question_id = %s', (question_id,))
+    audit(conn, admin, 'question_resume' if serve else 'question_pause', 'question', question_id, {'reason': reason})
+    conn.commit()
+    return None

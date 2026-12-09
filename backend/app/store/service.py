@@ -1,0 +1,198 @@
+'''스토어·코인 지갑 비즈니스 로직
+
+- 잔액 변경은 반드시 원장(coin_ledger) 기록과 같은 트랜잭션에서 수행
+- 잔액 행은 SELECT ... FOR UPDATE로 잠가 동시 구매 시 잔액이 음수가 되지 않게 함
+- 같은 적립·구매·충전이 두 번 처리되지 않도록 원장 UNIQUE 키와 상태 값으로 막음
+'''
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.errors import AppError
+from app.models import CoinLedger, CoinOrder, StoreItem, UserEquipped, UserItem, UserWallet
+from app.payments import PaymentProvider
+from app.store import catalog
+
+
+# --- 지갑 -------------------------------------------------------------------
+
+
+def _get_wallet(db: Session, user_id: int, lock: bool = False) -> UserWallet:
+    '''지갑 조회. 없으면 0코인 지갑 생성'''
+    stmt = select(UserWallet).where(UserWallet.user_id == user_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    wallet = db.scalar(stmt)
+    if wallet is None:
+        try:
+            with db.begin_nested():  # 동시 요청이 지갑을 먼저 만들면 이 부분만 되돌림
+                wallet = UserWallet(user_id=user_id, free_coins=0, paid_coins=0)
+                db.add(wallet)
+        except IntegrityError:
+            wallet = db.scalar(stmt)
+    return wallet
+
+
+def wallet_view(db: Session, user_id: int) -> dict:
+    wallet = _get_wallet(db, user_id)
+    db.commit()
+    return {'free_coins': wallet.free_coins, 'paid_coins': wallet.paid_coins,
+            'total_coins': wallet.free_coins + wallet.paid_coins}
+
+
+def award_coins(db: Session, user_id: int, reason: str, ref_key: str) -> bool:
+    '''학습 보상 코인 적립. 같은 사유·참조로 이미 지급했으면 False
+
+    - 레슨 완료 API 등 서버 내부에서만 호출 (클라이언트가 직접 호출하는 API 없음)
+    - 예: award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
+    '''
+    amount = catalog.earn_amount(reason)
+    exists = db.scalar(select(CoinLedger.ledger_id).where(
+        CoinLedger.user_id == user_id, CoinLedger.reason == reason,
+        CoinLedger.ref_key == ref_key, CoinLedger.coin_type == 'free'))
+    if exists:
+        return False
+    try:
+        wallet = _get_wallet(db, user_id, lock=True)
+        db.add(CoinLedger(user_id=user_id, coin_type='free', amount=amount, reason=reason, ref_key=ref_key))
+        wallet.free_coins += amount
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # 동시에 같은 적립이 들어온 경우
+        return False
+    return True
+
+
+def coin_history(db: Session, user_id: int, limit: int = 50) -> list[dict]:
+    rows = db.scalars(select(CoinLedger).where(CoinLedger.user_id == user_id)
+                      .order_by(CoinLedger.created_at.desc(), CoinLedger.ledger_id.desc()).limit(limit))
+    return [{'coin_type': r.coin_type, 'amount': r.amount, 'reason': r.reason,
+             'ref_key': r.ref_key, 'created_at': r.created_at} for r in rows]
+
+
+# --- 스토어 -----------------------------------------------------------------
+
+
+def list_items(db: Session, user_id: int) -> list[dict]:
+    owned = set(db.scalars(select(UserItem.item_id).where(UserItem.user_id == user_id)))
+    equipped = {e.item_id for e in db.scalars(select(UserEquipped).where(UserEquipped.user_id == user_id))}
+    items = db.scalars(select(StoreItem).where(StoreItem.is_active.is_(True)).order_by(StoreItem.sort_order))
+    return [{'item_id': i.item_id, 'slot': i.slot, 'name': i.name, 'description': i.description,
+             'price': i.price, 'owned': i.item_id in owned, 'equipped': i.item_id in equipped} for i in items]
+
+
+def purchase_item(db: Session, user_id: int, item_id: str) -> dict:
+    '''아이템 구매: 무료 코인을 먼저 쓰고 부족분을 유료 코인에서 차감'''
+    item = db.get(StoreItem, item_id)
+    if item is None or not item.is_active:
+        raise AppError(404, 'ITEM_NOT_FOUND', '판매 중인 아이템이 아니에요')
+    if db.get(UserItem, (user_id, item_id)) is not None:
+        raise AppError(409, 'ALREADY_OWNED', '이미 가지고 있는 아이템이에요')
+
+    wallet = _get_wallet(db, user_id, lock=True)
+    total = wallet.free_coins + wallet.paid_coins
+    if total < item.price:
+        db.rollback()
+        raise AppError(409, 'INSUFFICIENT_COINS', f'코인이 {item.price - total}개 부족해요')
+
+    use_free = min(wallet.free_coins, item.price)
+    use_paid = item.price - use_free
+    ref = f'item:{item_id}'
+    if use_free:
+        db.add(CoinLedger(user_id=user_id, coin_type='free', amount=-use_free, reason='item_purchase', ref_key=ref))
+    if use_paid:
+        db.add(CoinLedger(user_id=user_id, coin_type='paid', amount=-use_paid, reason='item_purchase', ref_key=ref))
+    wallet.free_coins -= use_free
+    wallet.paid_coins -= use_paid
+    db.add(UserItem(user_id=user_id, item_id=item_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # 같은 아이템 동시 구매
+        raise AppError(409, 'ALREADY_OWNED', '이미 가지고 있는 아이템이에요')
+    return {'item_id': item_id, 'spent_free': use_free, 'spent_paid': use_paid,
+            'wallet': {'free_coins': wallet.free_coins, 'paid_coins': wallet.paid_coins,
+                       'total_coins': wallet.free_coins + wallet.paid_coins}}
+
+
+# --- 옷장(착용) ---------------------------------------------------------------
+
+
+def avatar_view(db: Session, user_id: int) -> dict[str, str]:
+    return {e.slot: e.item_id for e in db.scalars(select(UserEquipped).where(UserEquipped.user_id == user_id))}
+
+
+def equip_item(db: Session, user_id: int, slot: str, item_id: str) -> dict[str, str]:
+    if slot not in catalog.slot_names():
+        raise AppError(404, 'SLOT_NOT_FOUND', '없는 착용 위치예요')
+    item = db.get(StoreItem, item_id)
+    if item is None or db.get(UserItem, (user_id, item_id)) is None:
+        raise AppError(403, 'ITEM_NOT_OWNED', '가지고 있는 아이템만 입힐 수 있어요')
+    if item.slot != slot:
+        raise AppError(422, 'SLOT_MISMATCH', f'이 아이템은 "{item.slot}" 위치에만 입힐 수 있어요')
+    row = db.get(UserEquipped, (user_id, slot))
+    if row is None:
+        db.add(UserEquipped(user_id=user_id, slot=slot, item_id=item_id))
+    else:
+        row.item_id = item_id
+    db.commit()
+    return avatar_view(db, user_id)
+
+
+def unequip_slot(db: Session, user_id: int, slot: str) -> dict[str, str]:
+    if slot not in catalog.slot_names():
+        raise AppError(404, 'SLOT_NOT_FOUND', '없는 착용 위치예요')
+    row = db.get(UserEquipped, (user_id, slot))
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return avatar_view(db, user_id)
+
+
+# --- 코인 충전 ----------------------------------------------------------------
+
+
+def create_order(db: Session, user_id: int, package_id: str, provider: PaymentProvider) -> CoinOrder:
+    '''충전 주문 생성. 코인 수와 금액은 서버의 상품 정보로 정함 (클라이언트 값 미사용)'''
+    package = catalog.find_package(package_id)
+    if package is None:
+        raise AppError(404, 'PACKAGE_NOT_FOUND', '없는 충전 상품이에요')
+    order = CoinOrder(order_id=f'ord_{uuid.uuid4().hex}', user_id=user_id, package_id=package_id,
+                      coins=package['coins'], amount_krw=package['price_krw'], status='pending', provider=provider.name)
+    db.add(order)
+    db.commit()
+    return order
+
+
+def confirm_order(db: Session, user_id: int, order_id: str, payment_key: str, amount_krw: int,
+                  provider: PaymentProvider) -> dict:
+    '''결제 승인 후 유료 코인 지급. 이미 승인된 주문은 다시 지급하지 않고 현재 잔액만 반환'''
+    order = db.scalar(select(CoinOrder).where(CoinOrder.order_id == order_id).with_for_update())
+    if order is None or order.user_id != user_id:
+        raise AppError(404, 'ORDER_NOT_FOUND', '주문을 찾을 수 없어요')
+    if order.status == 'paid':
+        db.rollback()
+        return {'order_id': order_id, 'status': 'paid', 'coins': order.coins, 'wallet': wallet_view(db, user_id)}
+    if order.status != 'pending':
+        raise AppError(409, 'ORDER_CLOSED', '이미 끝난 주문이에요')
+    if amount_krw != order.amount_krw:
+        raise AppError(400, 'AMOUNT_MISMATCH', '결제 금액이 주문 금액과 달라요')
+
+    result = provider.confirm(order_id, payment_key, order.amount_krw)
+    if not result.ok:
+        order.status = 'failed'
+        db.commit()
+        raise AppError(402, 'PAYMENT_FAILED', '결제가 승인되지 않았어요')
+
+    wallet = _get_wallet(db, user_id, lock=True)
+    order.status = 'paid'
+    order.paid_at = datetime.now(timezone.utc)
+    order.provider_payment_key = result.provider_payment_key
+    db.add(CoinLedger(user_id=user_id, coin_type='paid', amount=order.coins, reason='coin_charge', ref_key=order_id))
+    wallet.paid_coins += order.coins
+    db.commit()
+    return {'order_id': order_id, 'status': 'paid', 'coins': order.coins, 'wallet': wallet_view(db, user_id)}

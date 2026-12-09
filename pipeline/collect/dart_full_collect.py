@@ -1,4 +1,4 @@
-"""DART 재무제표·감사의견 전체 수집 (사업보고서, 2015~2025 사업연도)
+"""DART 재무제표·감사의견 전체 수집 (사업보고서, 2015년~작년 사업연도)
 
 - 대상: `data/raw/dart/corp_codes.csv`에서 종목코드가 있는 회사 (상장사 + 상장폐지사, 약 4,000개)
 - 호출 순서 (회사·사업연도별)
@@ -9,6 +9,10 @@
 - 결과: `data/raw/dart/full/` 아래 JSONL 파일 (한 줄에 응답 1건, git 미포함)
   - `audit_opinions.jsonl`, `financials.jsonl`
 - 재시작: 이미 저장된 (회사, 사업연도) 조합은 건너뜀. 중간에 멈춰도 다시 실행하면 이어서 수집
+- 증분 수집 (`run_all.py --schedule weekly`)
+  - 사업연도 범위는 실행 시점 기준 2015년~작년으로 자동 계산
+  - 가장 최근 사업연도는 "데이터 없음"(013, 보고서 없음)으로 기록된 조합을 다시 확인 (사업보고서가 늦게 제출되는 경우 대비)
+  - 한도에 닿으면 다음 날까지 대기하지 않고 종료 (`wait_on_limit=False`), 다음 실행 때 이어서 수집
 - 일일 한도: 개인 키 일 20,000회 기준으로 하루 19,000회에서 멈추고 다음 날 0시 5분(한국 시간)까지 대기 후 재개
   - 날짜별 호출 수는 `call_count.json`에 기록
   - status 020(요청 제한 초과)을 받아도 다음 날까지 대기
@@ -28,7 +32,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / '.env')
-API_KEY = os.getenv('DART_API_KEY')
+API_KEY = os.getenv('DART_API_KEY') or os.getenv('DART_API_KEY_1')
 BASE_URL = 'https://opendart.fss.or.kr/api'
 
 CORP_PATH = ROOT / 'data' / 'raw' / 'dart' / 'corp_codes.csv'
@@ -37,7 +41,8 @@ AUDIT_PATH = OUT_DIR / 'audit_opinions.jsonl'
 FS_PATH = OUT_DIR / 'financials.jsonl'
 COUNT_PATH = OUT_DIR / 'call_count.json'
 
-YEARS = range(2015, 2026)
+FIRST_YEAR = 2015
+NO_DATA = ('013', 'skipped_no_report')  # 보고서·재무제표가 아직 없음으로 기록된 상태
 REPRT_CODE = '11011'  # 사업보고서
 DAILY_LIMIT = 19000  # 안내 한도 20,000회에서 여유분 제외
 CALL_INTERVAL = 0.2  # 연속 호출 간격(초)
@@ -123,13 +128,26 @@ def load_targets():
     return [(r['corp_code'], r['stock_code'].strip(), r['corp_name']) for r in rows]
 
 
-def load_done(path):
-    """이미 저장된 (corp_code, bsns_year) 조합"""
+def target_years(now=None):
+    '''수집 대상 사업연도: 2015년~작년 (올해 사업보고서는 다음 해 3월에 제출)'''
+    now = now or datetime.now(KST)
+    return range(FIRST_YEAR, now.year)
+
+
+def load_done(path, recheck_years=()):
+    '''이미 저장된 (corp_code, bsns_year) 조합
+
+    - recheck_years에 속한 연도는 "데이터 없음" 기록을 완료로 보지 않음 (다시 호출 대상)
+    '''
     done = set()
     if path.exists():
         with open(path, encoding='utf-8') as f:
             for line in f:
+                if not line.strip():
+                    continue
                 record = json.loads(line)
+                if record['bsns_year'] in recheck_years and record['status'] in NO_DATA:
+                    continue
                 done.add((record['corp_code'], record['bsns_year']))
     return done
 
@@ -167,19 +185,26 @@ def collect_one(caller, corp_code, stock_code, year, audit_done, fs_done):
             return
 
 
-def main(max_calls=None):
+def run(max_calls=None, wait_on_limit=True):
+    '''재무제표·감사의견 수집
+
+    - max_calls: 시험 실행용 최대 호출 수
+    - wait_on_limit: 일일 한도에 닿으면 다음 날까지 대기 후 계속(True) 또는 바로 종료(False)
+    '''
     if not API_KEY:
-        raise SystemExit('.env에 DART_API_KEY가 없음')
+        raise SystemExit('.env에 DART_API_KEY(또는 DART_API_KEY_1)가 없음')
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     targets = load_targets()
-    audit_done, fs_done = load_done(AUDIT_PATH), load_done(FS_PATH)
-    total = len(targets) * len(YEARS)
-    log(f'대상 {len(targets)}개사 x {len(YEARS)}개년 = {total}건, 완료 {len(fs_done)}건')
+    years = target_years()
+    recheck = (years[-1],)
+    audit_done, fs_done = load_done(AUDIT_PATH, recheck), load_done(FS_PATH, recheck)
+    total = len(targets) * len(years)
+    log(f'대상 {len(targets)}개사 x {len(years)}개년({years[0]}~{years[-1]}) = {total}건, 완료 {len(fs_done)}건')
 
     caller = Caller(max_calls)
     finished = len(fs_done)
     for corp_code, stock_code, corp_name in targets:
-        for year in YEARS:
+        for year in years:
             if (corp_code, year) in audit_done and (corp_code, year) in fs_done:
                 continue
             while True:
@@ -187,6 +212,9 @@ def main(max_calls=None):
                     collect_one(caller, corp_code, stock_code, year, audit_done, fs_done)
                     break
                 except DailyLimitReached:
+                    if not wait_on_limit:
+                        log(f'일일 한도 도달로 종료: {finished}/{total}. 다음 실행 때 이어서 수집')
+                        return
                     wait_until_tomorrow()
             finished += 1
             if finished % 200 == 0:
@@ -197,4 +225,4 @@ def main(max_calls=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--max-calls', type=int, default=None, help='시험 실행용 최대 호출 수')
-    main(parser.parse_args().max_calls)
+    run(parser.parse_args().max_calls)

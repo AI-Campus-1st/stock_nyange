@@ -11,10 +11,13 @@ ml/models/**
 !ml/models/.gitkeep
 *.csv
 !shared/listing_rules.csv
+!shared/glossary_terms.csv
+!backend/eval/*.csv
 *.parquet
 *.pkl
 *.joblib
 chroma/
+*.db
 vectordb/
 
 # Python

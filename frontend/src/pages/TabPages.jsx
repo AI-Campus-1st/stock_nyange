@@ -1,0 +1,464 @@
+// 하단 탭 페이지 (SCR-01 학습, SCR-03 단어장, SCR-04 도전, SCR-08 프로필)
+// - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
+// - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
+// - 학습 API(F-34 등, B 담당) 연동 전에는 learn/sampleData.js 예시 데이터 사용.
+//   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
+import { useAuth } from '../auth.jsx'
+import { GoalBar, ProgressBar } from '../components/Progress.jsx'
+import { Empty, Locked } from '../components/StatusView.jsx'
+import { IconLock } from '../components/icons.jsx'
+import { useLearnPreview } from '../learn/learnPreview.jsx'
+import RequireLogin from './RequireLogin.jsx'
+
+/* ---------- SCR-01 학습 탭 ---------- */
+
+// SCR-01-E04 주간 목표: 냥이 인사 + "이번 주 학습 목표" + 큰 숫자 N/5일 + 5칸 막대
+function WeeklyGoalCard({ week, lessonDone }) {
+  const left = Math.max(0, week.goal - week.done)
+  return (
+    <article className="panel goal-card">
+      <div className="goal-greet">
+        <img src="/icons/mascot_face.webp" alt="" width="36" height="36" />
+        <span className="small">{lessonDone ? '오늘 레슨 끝났어요냥' : '오늘도 5단어만 해요냥'}</span>
+      </div>
+      <p className="eyebrow">이번 주 학습 목표</p>
+      <p className="goal-number">
+        {week.done}/{week.goal}일
+      </p>
+      <GoalBar done={week.done} goal={week.goal} />
+      <p className="goal-foot small">
+        <span>{week.streak > 0 ? `${week.streak}주 연속 달성 중` : '이번 주부터 시작해요'}</span>
+        <span>{left > 0 ? `${left}일 남음` : '이번 주 목표 달성'}</span>
+      </p>
+    </article>
+  )
+}
+
+// SCR-01-E01 오늘의 레슨: 완료 전에는 주 카드, 완료 후에는 강조 없는 한 줄
+function TodayLessonCard({ lesson, trial }) {
+  if (lesson.completed && !trial) {
+    return (
+      <article className="panel panel-soft lesson-done">
+        <span className="check" aria-hidden="true" />
+        <strong>오늘의 레슨 완료</strong>
+      </article>
+    )
+  }
+  return (
+    <article className="panel block block-lime lesson-card">
+      <p className="eyebrow">{trial ? '체험 레슨 · 1장 주식' : `${lesson.chapter} · 레슨 ${lesson.no}`}</p>
+      <p className="lesson-card-title">{trial ? '1장 첫 레슨을 체험해 보세요' : lesson.title}</p>
+      {trial ? (
+        <p className="small">1번만 할 수 있어요. 로그인하면 진도와 단어장이 저장돼요</p>
+      ) : (
+        <>
+          <ul className="word-chips" aria-label="오늘 배울 단어">
+            {lesson.words.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <p className="small">테스트 5문제 · 다시 나오는 단어 {lesson.retryCount}개</p>
+        </>
+      )}
+      <Link to="/lesson/today" className="button primary">
+        시작하기
+      </Link>
+    </article>
+  )
+}
+
+// SCR-01-E02 추가 학습: 오늘의 레슨을 마친 뒤에만 표시 (주 카드)
+function ExtraLessonCard({ extra }) {
+  return (
+    <article className="panel block block-lime lesson-card">
+      <p className="eyebrow">추가 학습 · 오늘 {extra.left}/4회 남음</p>
+      {extra.left > 0 ? (
+        <>
+          <p className="lesson-card-title">{extra.nextTitle}</p>
+          <Link to="/lesson/extra" className="button primary">
+            추가 학습
+          </Link>
+        </>
+      ) : (
+        <p className="lesson-card-title">오늘 학습을 모두 마쳤어요. 내일 다시 만나요</p>
+      )}
+    </article>
+  )
+}
+
+// SCR-01-E05 챕터 진도: 그 장 학습 탭 전체 문항 중 맞힌 문항 수
+function ChapterProgressCard({ chapter }) {
+  return (
+    <article className="panel">
+      <div className="row-between">
+        <strong>{chapter.name}</strong>
+        <span className="small">
+          맞힌 문제 {chapter.correct} / 전체 {chapter.total}문제
+        </span>
+      </div>
+      <ProgressBar value={chapter.correct} total={chapter.total} label={`${chapter.name} 진도`} />
+    </article>
+  )
+}
+
+// SCR-01-E03 수료 후 카드 (E01·E02·E04·E05 대신 표시)
+function GraduatedCard({ info }) {
+  return (
+    <article className="panel block block-lime lesson-card">
+      <p className="eyebrow">수료 후 학습</p>
+      <p className="lesson-card-title">이번 주 내 종목 맞춤 문제 {info.weeklyQuestions}개</p>
+      <Link to="/challenge" className="button primary">
+        풀기
+      </Link>
+      <div className="actions">
+        <Link to="/profile" className="button">
+          모의 계좌 {info.account.stock} {info.account.returnPct > 0 ? '+' : ''}
+          {info.account.returnPct}%
+        </Link>
+        <Link to="/profile" className="button">
+          관심 종목
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+export function LearnPage() {
+  const { isLoggedIn } = useAuth()
+  const { data } = useLearnPreview()
+
+  // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
+  if (!isLoggedIn) {
+    return (
+      <section className="page">
+        <h1 className="page-title">학습</h1>
+        <TodayLessonCard lesson={data.todayLesson} trial />
+      </section>
+    )
+  }
+
+  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도. 수료 후는 E03만
+  return (
+    <section className="page">
+      <h1 className="page-title">학습</h1>
+      {data.graduated ? (
+        <GraduatedCard info={data.afterGraduation} />
+      ) : (
+        <>
+          <WeeklyGoalCard week={data.week} lessonDone={data.todayLesson.completed} />
+          <TodayLessonCard lesson={data.todayLesson} />
+          {data.todayLesson.completed && <ExtraLessonCard extra={data.extra} />}
+          <ChapterProgressCard chapter={data.chapter} />
+        </>
+      )}
+    </section>
+  )
+}
+
+/* ---------- SCR-03 단어장 탭 ---------- */
+
+export function WordsPage() {
+  return (
+    <section className="page">
+      <h1 className="page-title">단어장</h1>
+      <RequireLogin title="단어장">
+        <Empty
+          title="아직 배운 단어가 없어요"
+          hint="레슨을 마치면 배운 단어가 여기에 모여요"
+          action={
+            <Link to="/learn" className="button primary">
+              레슨 하러 가기
+            </Link>
+          }
+        />
+      </RequireLogin>
+    </section>
+  )
+}
+
+/* ---------- SCR-04 도전 탭 ---------- */
+
+// 순서: E01 안내 → E03 내 종목(수료 전에도 같은 자리에 잠금) → E02 챕터별 목록형
+function ChallengeBody() {
+  const { data } = useLearnPreview()
+
+  return (
+    <>
+      <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
+
+      {data.graduated ? (
+        <article className="panel block block-lilac">
+          <p className="eyebrow">내 종목</p>
+          <div className="row-between">
+            <strong className="panel-title">이번 주 맞춤 문제 {data.afterGraduation.weeklyQuestions}개</strong>
+            <button type="button" className="primary" disabled title="도전 API 연동 후 사용할 수 있어요">
+              풀기
+            </button>
+          </div>
+        </article>
+      ) : (
+        <article className="panel panel-soft row-between">
+          <strong>내 종목</strong>
+          <span className="lock-text small">
+            <IconLock /> 수료 후 열려요
+          </span>
+        </article>
+      )}
+
+      {data.challenge.chapters.map((ch) => (
+        <section key={ch.no} className="list-section" aria-labelledby={`challenge-ch-${ch.no}`}>
+          <h2 id={`challenge-ch-${ch.no}`} className="section-title">
+            {ch.no}장 {ch.name}
+          </h2>
+          {ch.open ? (
+            <ul className="list">
+              {ch.items.map((item) => (
+                <li key={item.id} className="list-row">
+                  <div>
+                    <p className="list-title">
+                      <span className="tag">{item.kind}</span> {item.title}
+                    </p>
+                    <p className="small muted">
+                      {item.meta} · 푼 수 {item.solved}
+                      {item.rate != null && ` · 정답률 ${item.rate}%`}
+                    </p>
+                  </div>
+                  <span className="chevron" aria-hidden="true">
+                    ›
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="panel panel-soft lock-text small">
+              <IconLock /> {ch.no}장 레슨을 모두 완료하면 열려요
+            </p>
+          )}
+        </section>
+      ))}
+    </>
+  )
+}
+
+export function ChallengePage() {
+  return (
+    <section className="page">
+      <h1 className="page-title">도전</h1>
+      <RequireLogin title="도전">
+        <ChallengeBody />
+      </RequireLogin>
+    </section>
+  )
+}
+
+/* ---------- SCR-08 프로필 탭 ---------- */
+
+const STATUS_LABEL = { done: '완료', current: '진행 중', locked: '잠김' }
+
+// 섹션 순서 (screen_spec 12절). 수료 전: 잠긴 섹션(모의 계좌·관심 종목)은 맨 아래
+const ORDER_BEFORE = ['store', 'status', 'chapters', 'calendar', 'badges', 'log', 'account', 'watchlist']
+// 수료 후: 모의 계좌·관심 종목을 냥이 꾸미기 바로 아래로, 나머지는 연하게
+const ORDER_AFTER = ['store', 'account', 'watchlist', 'status', 'chapters', 'calendar', 'badges', 'log']
+const ALWAYS_HIGHLIGHT = ['store', 'account', 'watchlist']
+
+function ProfileBody() {
+  const { user } = useAuth()
+  const { data } = useLearnPreview()
+  const p = data.profile
+  const graduated = data.graduated
+  // POP-10을 열 관심 종목. null이면 닫힘
+  const [openStock, setOpenStock] = useState(null)
+
+  // 섹션 id → 화면 요소. 순서만 바꿔 같은 요소를 다시 사용
+  const sections = {
+    store: (
+      <Link to="/store" className="panel block block-lilac panel-link store-card">
+        <img src="/icons/mascot_face.webp" alt="" width="48" height="48" />
+        <div>
+          <strong className="panel-title">냥이 꾸미기</strong>
+          <p className="small">{user?.nickname}의 냥이에게 옷과 소품을 입혀 보세요</p>
+        </div>
+      </Link>
+    ),
+    status: (
+      <article className="panel">
+        <div className="row-between">
+          <strong>Lv.{p.level}</strong>
+          <span className="small">
+            이번 주 {data.week.done}/{data.week.goal}일 · {data.week.streak}주 연속
+          </span>
+        </div>
+        <ProgressBar value={p.xpPct} total={100} label="다음 레벨까지 경험치" />
+        <p className="small muted">최근 배지 · {p.recentBadge}</p>
+      </article>
+    ),
+    chapters: (
+      <article className="panel">
+        <strong>챕터 지도</strong>
+        <ol className="chapter-map">
+          {p.chapters.map((c) => (
+            <li key={c.no} className={`chapter-row is-${c.status}`}>
+              <div className="row-between">
+                <span className="chapter-name">
+                  {c.status === 'locked' && <IconLock />} {c.no}장 {c.name}
+                </span>
+                <span className="small">
+                  {c.status === 'locked' ? `${c.no - 1}장 레슨을 모두 완료하면 열려요` : `맞힌 문제 ${c.correct} / 전체 ${c.total}문제`}
+                </span>
+              </div>
+              {c.status !== 'locked' && (
+                <>
+                  <ProgressBar value={c.correct} total={c.total} label={`${c.no}장 진도`} />
+                  <p className="small muted">
+                    완료 레슨 {c.lessonsDone}개 · {STATUS_LABEL[c.status]}
+                  </p>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      </article>
+    ),
+    calendar: (
+      <article className="panel">
+        <strong>학습 달력</strong>
+        <ol className="week-days" aria-label="이번 주 오늘의 레슨 완료일">
+          {data.week.days.map((d) => (
+            <li key={d.label} className={d.done ? 'is-done' : undefined}>
+              <span className="day-dot" aria-hidden="true" />
+              {d.label}
+              <span className="visually-hidden">{d.done ? '완료' : '미완료'}</span>
+            </li>
+          ))}
+        </ol>
+      </article>
+    ),
+    badges: (
+      <article className="panel">
+        <div className="row-between">
+          <strong>배지</strong>
+          <span className="small">
+            받은 배지 {p.badges.earned} / {p.badges.total}
+          </span>
+        </div>
+      </article>
+    ),
+    log: (
+      <article className="panel">
+        <strong>레슨 기록</strong>
+        <ul className="log">
+          {p.lessonLog.map((l) => (
+            <li key={l.date + l.lesson} className="row-between small">
+              <span>
+                {l.date} · {l.lesson} · {l.kind}
+              </span>
+              <span>{l.score} / 5</span>
+            </li>
+          ))}
+        </ul>
+      </article>
+    ),
+    account: graduated ? (
+      <article className="panel">
+        <div className="row-between">
+          <strong>모의 계좌</strong>
+          <span className="small">기준일 {p.account.baseDate}</span>
+        </div>
+        <p className="small">
+          {p.account.stock} {p.account.shares}주 · {p.account.returnPct > 0 ? '+' : ''}
+          {p.account.returnPct}%
+        </p>
+        <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
+      </article>
+    ) : (
+      <article className="panel panel-soft">
+        <Locked title="모의 계좌" condition="수료 후 열려요" />
+      </article>
+    ),
+    // SCR-08-E07 관심 종목: 종목 행을 누르면 POP-10, [대장주 비교]는 SCR-07(구현 전)
+    // - 행 전체 버튼과 [대장주 비교] 버튼을 나란히 둠 (버튼 안에 버튼을 넣을 수 없음)
+    watchlist: graduated ? (
+      <article className="panel">
+        <div className="row-between">
+          <strong>관심 종목</strong>
+          <span className="small">
+            {p.watchlist.stocks.length} / 30종목{' '}
+            <button type="button" className="link" disabled title="관심 종목 관리 화면 구현 후 사용할 수 있어요">
+              관리
+            </button>
+          </span>
+        </div>
+        <p className="small">
+          이번 주 맞춤 문제 {p.watchlist.weeklyQuestions}개{' '}
+          <Link to="/challenge" className="small">
+            풀기
+          </Link>
+        </p>
+        <ul className="watch-list">
+          {p.watchlist.stocks.map((s) => (
+            <li key={s.code} className="watch-item">
+              <button type="button" className="watch-row" onClick={() => setOpenStock(s)}>
+                <strong>{s.name}</strong>
+                <span className="small muted">
+                  {s.code} · {s.sector}
+                </span>
+              </button>
+              <button type="button" className="small-button" disabled title="업종 대장주 비교 화면 구현 후 사용할 수 있어요">
+                대장주 비교
+              </button>
+            </li>
+          ))}
+        </ul>
+      </article>
+    ) : (
+      <article className="panel panel-soft">
+        <Locked title="관심 종목" condition="수료 후 열려요" />
+      </article>
+    ),
+  }
+
+  const order = graduated ? ORDER_AFTER : ORDER_BEFORE
+
+  return (
+    <>
+      {order.map((id) => {
+        const dim = graduated && !ALWAYS_HIGHLIGHT.includes(id)
+        return (
+          <div key={id} className={dim ? 'section is-dim' : 'section'}>
+            {sections[id]}
+          </div>
+        )
+      })}
+      {openStock && <AnalystStockModal stock={openStock} onClose={() => setOpenStock(null)} />}
+    </>
+  )
+}
+
+export function ProfilePage() {
+  return (
+    <section className="page">
+      <h1 className="page-title">프로필</h1>
+      <RequireLogin title="프로필">
+        <ProfileBody />
+      </RequireLogin>
+    </section>
+  )
+}
+
+export function NotFoundPage() {
+  return (
+    <section className="page">
+      <Empty
+        title="찾는 화면이 없어요"
+        action={
+          <Link to="/learn" className="button primary">
+            학습으로 가기
+          </Link>
+        }
+      />
+    </section>
+  )
+}

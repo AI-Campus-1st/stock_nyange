@@ -1,0 +1,133 @@
+// Backend API 호출
+// - 세션 로그인(F-03) 구현 전까지 개발 모드 헤더(X-Dev-User)로 사용자 지정
+// - 오류 응답 {"error": {"code", "message"}}를 Error로 바꿔 화면에서 message 표시
+
+const DEV_USER_KEY = 'stocknyange.devUser'
+const DEFAULT_DEV_USER = 'nyang_dev'
+
+export function getDevUser() {
+  try {
+    return localStorage.getItem(DEV_USER_KEY) || DEFAULT_DEV_USER
+  } catch {
+    return DEFAULT_DEV_USER
+  }
+}
+
+export function setDevUser(name) {
+  try {
+    localStorage.setItem(DEV_USER_KEY, name)
+  } catch {
+    // 저장소를 쓸 수 없는 환경이면 기본 사용자 유지
+  }
+}
+
+async function request(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    // HTTP 헤더 값에는 한글을 넣을 수 없어 퍼센트 인코딩해서 전송 (냥이 → %EB%83%A5%EC%9D%B4, 영문·숫자는 그대로)
+    // - 백엔드 get_current_user_id가 unquote로 원래 닉네임 복원
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Dev-User': encodeURIComponent(getDevUser()),
+      ...(options.headers || {}),
+    },
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) {
+    const error = new Error(body?.error?.message || '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요')
+    error.code = body?.error?.code
+    error.status = res.status
+    // 개발 서버에서만: 아직 없는 API(404·405)이거나 백엔드가 꺼져 있어 프록시가 실패한 경우(5xx, 본문 없음) 표시
+    // - 서비스 오류 형식({"error": {...}})으로 온 응답은 해당하지 않음
+    error.notImplemented =
+      import.meta.env.DEV && !body?.error && (res.status === 404 || res.status === 405 || (res.status >= 500 && body == null))
+    throw error
+  }
+  return body
+}
+
+// 계정 API(F-03)·버그 제보 API(F-53) 구현 전 개발 모드 대체
+// - API 호출이 notImplemented로 실패하면 devResult를 성공 응답처럼 돌려줌
+// - 그 밖의 오류(닉네임 중복, 비밀번호 틀림 등 서버 판단)는 그대로 화면에 전달
+export async function withDevFallback(call, devResult) {
+  try {
+    return await call()
+  } catch (e) {
+    if (e.notImplemented) return { ...devResult, devFallback: true }
+    throw e
+  }
+}
+
+export const api = {
+  dataStatus: () => request('/api/data-status'),
+  wallet: () => request('/api/me/wallet'),
+  items: () => request('/api/store/items'),
+  purchase: (itemId) => request(`/api/store/items/${encodeURIComponent(itemId)}/purchase`, { method: 'POST' }),
+  avatar: () => request('/api/me/avatar'),
+  equip: (slot, itemId) =>
+    request(`/api/me/avatar/${encodeURIComponent(slot)}`, { method: 'PUT', body: JSON.stringify({ item_id: itemId }) }),
+  unequip: (slot) => request(`/api/me/avatar/${encodeURIComponent(slot)}`, { method: 'DELETE' }),
+  packages: () => request('/api/coins/packages'),
+  createOrder: (packageId) =>
+    request('/api/coins/orders', { method: 'POST', body: JSON.stringify({ package_id: packageId }) }),
+  confirmOrder: (orderId, paymentKey, amountKrw) =>
+    request(`/api/coins/orders/${encodeURIComponent(orderId)}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ payment_key: paymentKey, amount_krw: amountKrw }),
+    }),
+
+  // 애널리스트 의견 (F-54)
+  analystSectors: () => request('/api/analyst/sectors'),
+  analystStock: (code) => request(`/api/analyst/stocks/${encodeURIComponent(code)}`),
+
+  // 레슨·단어 테스트 (F-34, F-37). 응답 형식은 docs/tech_spec.md 8-3 예시
+  // - lessonKey: 레슨 번호, 또는 'today'(오늘의 레슨) / 'next'(추가 학습)
+  startLesson: (lessonKey, kind) =>
+    request(`/api/learn/lessons/${encodeURIComponent(lessonKey)}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    }),
+  lessonReview: (lessonId) => request(`/api/learn/lessons/${encodeURIComponent(lessonId)}`),
+  // answer: 고른 보기 번호('1'부터). [건너뛰기]는 null
+  answerQuestion: (lessonId, questionId, answer) =>
+    request('/api/learn/answers', {
+      method: 'POST',
+      body: JSON.stringify({ lesson_id: lessonId, question_id: questionId, answer }),
+    }),
+  completeLesson: (lessonId) =>
+    request(`/api/learn/lessons/${encodeURIComponent(lessonId)}/complete`, { method: 'POST' }),
+  // 문항 이의 신고 (CMP-03-E05). reason: wrong_answer / ambiguous_choices / data_mismatch / other
+  reportQuestion: (questionId, reason, comment) =>
+    request(`/api/questions/${encodeURIComponent(questionId)}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, comment }),
+    }),
+
+  // 수료 보상과 모의 계좌 (F-39, 수료 사용자만)
+  rewardOptions: () => request('/api/rewards/options'),
+  claimReward: (stockCode) =>
+    request('/api/rewards/claim', { method: 'POST', body: JSON.stringify({ stock_code: stockCode }) }),
+  mockAccount: () => request('/api/me/mock-account'),
+
+  // 계정 (tech_spec 8-3)
+  signup: (nickname, password) =>
+    request('/api/auth/signup', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  login: (nickname, password) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/api/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+  importSession: () => request('/api/me/import-session', { method: 'POST' }),
+  withdraw: (reasons, comment) => request('/api/me', { method: 'DELETE', body: JSON.stringify({ reasons, comment }) }),
+  bugReport: (category, content, screenId, appVersion) =>
+    request('/api/bug-reports', {
+      method: 'POST',
+      body: JSON.stringify({ category, content, screen_id: screenId, app_version: appVersion }),
+    }),
+  // 챗봇 (CMP-01, F-13~F-19, F-25)
+  chatAsk: (question) => request('/api/chat', { method: 'POST', body: JSON.stringify({ question }) }),
+  chatHistory: () => request('/api/chat/history'),
+}

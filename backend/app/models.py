@@ -1,0 +1,308 @@
+'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
+업종 대응표, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger,
+                        String, Text, UniqueConstraint)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+# SQLite는 INTEGER PRIMARY KEY만 자동 증가하므로 테스트·로컬 실행용으로 타입 대체
+BigId = BigInteger().with_variant(Integer, 'sqlite')
+JsonData = JSON().with_variant(JSONB, 'postgresql')
+BigIntArray = JSON().with_variant(ARRAY(BigInteger), 'postgresql')  # SQLite에는 배열이 없어 JSON으로 대체
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = 'users'
+
+    user_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    nickname: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class ServerSession(Base):
+    '''서버 세션: 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
+
+    __tablename__ = 'sessions'
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # 토큰의 SHA-256 해시
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'))
+    data: Mapped[dict] = mapped_column(JsonData, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class LlmUsage(Base):
+    '''사용자별 하루 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)'''
+
+    __tablename__ = 'llm_usage'
+
+    usage_key: Mapped[str] = mapped_column(String(80), primary_key=True)  # user:<user_id>
+    usage_date: Mapped[date] = mapped_column(Date, primary_key=True)       # 한국 시간 날짜
+    request_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class UserWallet(Base):
+    '''코인 잔액: 학습 보상(무료)과 충전(유료)을 나눠 보관 (환불 시 유료분만 대상)'''
+
+    __tablename__ = 'user_wallets'
+    __table_args__ = (
+        CheckConstraint('free_coins >= 0', name='ck_wallet_free_nonneg'),
+        CheckConstraint('paid_coins >= 0', name='ck_wallet_paid_nonneg'),
+    )
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    free_coins: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    paid_coins: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class CoinLedger(Base):
+    '''코인 거래 원장: 적립은 양수, 사용은 음수. 같은 사유·참조의 중복 기록을 UNIQUE로 차단'''
+
+    __tablename__ = 'coin_ledger'
+    __table_args__ = (
+        UniqueConstraint('user_id', 'reason', 'ref_key', 'coin_type', name='uq_coin_ledger_event'),
+        CheckConstraint("coin_type IN ('free', 'paid')", name='ck_coin_ledger_type'),
+    )
+
+    ledger_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False, index=True)
+    coin_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(30), nullable=False)
+    ref_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class StoreItem(Base):
+    '''스토어 아이템 목록 (shared/store_items.json에서 시작 시 동기화)'''
+
+    __tablename__ = 'store_items'
+
+    item_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    slot: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default='', nullable=False)
+    price: Mapped[int] = mapped_column(Integer, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class UserItem(Base):
+    '''보유 아이템: 같은 아이템은 한 번만 구매 (기본 키로 중복 차단)'''
+
+    __tablename__ = 'user_items'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(40), ForeignKey('store_items.item_id'), primary_key=True)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserEquipped(Base):
+    '''착용 상태: 슬롯마다 아이템 1개'''
+
+    __tablename__ = 'user_equipped'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    slot: Mapped[str] = mapped_column(String(20), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(40), ForeignKey('store_items.item_id'), nullable=False)
+
+
+class CoinOrder(Base):
+    '''코인 충전 주문: 결제 승인 전 pending, 승인 후 paid. 주문 시점의 코인 수·금액을 그대로 보관'''
+
+    __tablename__ = 'coin_orders'
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'paid', 'failed', 'canceled')", name='ck_coin_orders_status'),
+    )
+
+    order_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False, index=True)
+    package_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    coins: Mapped[int] = mapped_column(Integer, nullable=False)
+    amount_krw: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    provider_payment_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RawPrice(Base):
+    '''일별 종목 시세 (파이프라인 적재, 백엔드는 데이터 기준일 조회만)'''
+
+    __tablename__ = 'raw_prices'
+
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    trade_date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    open: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    high: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    low: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    close: Mapped[float] = mapped_column(Numeric(14, 2), nullable=False)
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+    trading_value: Mapped[int | None] = mapped_column(BigInteger)
+    market_cap: Mapped[int | None] = mapped_column(BigInteger)
+    listed_shares: Mapped[int | None] = mapped_column(BigInteger)
+    market: Mapped[str | None] = mapped_column(String(10))
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class PipelineRun(Base):
+    '''파이프라인 단계별 실행 기록 (pipeline/run_all.py가 기록, 백엔드는 마지막 성공 시각 조회만)'''
+
+    __tablename__ = 'pipeline_runs'
+    __table_args__ = (
+        CheckConstraint("schedule IN ('daily', 'weekly', 'local')", name='ck_pipeline_runs_schedule'),
+        CheckConstraint("status IN ('running', 'success', 'failed')", name='ck_pipeline_runs_status'),
+    )
+
+    run_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    schedule: Mapped[str] = mapped_column(String(10), nullable=False)
+    step: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='running', nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class RawAnalystOpinion(Base):
+    '''애널리스트 의견 (파이프라인 적재, 백엔드는 업계 분석 조회만. 심화 F-54)'''
+
+    __tablename__ = 'raw_analyst_opinions'
+
+    broker: Mapped[str] = mapped_column(String(20), primary_key=True)
+    post_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    published_at: Mapped[date] = mapped_column(Date, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    target_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    sector: Mapped[str | None] = mapped_column(Text)
+    opinion_raw: Mapped[str] = mapped_column(Text, nullable=False)
+    opinion: Mapped[str] = mapped_column(String(10), nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class MartAnalystSummary(Base):
+    '''애널리스트 업계 분석 LLM 요약본 (파이프라인 생성, 백엔드는 조회만. 심화 F-54)'''
+
+    __tablename__ = 'mart_analyst_summaries'
+
+    summary_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    sectors: Mapped[list] = mapped_column(JsonData, nullable=False)
+    source_start: Mapped[date] = mapped_column(Date, nullable=False)
+    llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserWatchlist(Base):
+    '''관심 종목 (애널리스트 종목 의견 조회 대상 확인용. 등록은 수료 사용자만이라 관심 종목이면 수료 사용자)'''
+
+    __tablename__ = 'user_watchlist'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    added_on: Mapped[date] = mapped_column(Date, nullable=False)
+
+
+class StockSector(Base):
+    '''종목 → (시장, 업종) 대응표 (파이프라인 sector_trend 적재, 백엔드는 종목명·업종 조회만)'''
+
+    __tablename__ = 'stock_sectors'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    stock_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market: Mapped[str] = mapped_column(String(10), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class LearnChapter(Base):
+    __tablename__ = 'learn_chapters'
+
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    required_for_completion: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class LearnLesson(Base):
+    '''레슨 (관리자 웹·파이프라인이 작성, 백엔드는 조회만)'''
+
+    __tablename__ = 'learn_lessons'
+    __table_args__ = (UniqueConstraint('chapter_no', 'seq'),)
+
+    lesson_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, ForeignKey('learn_chapters.chapter_no'), nullable=False)
+    seq: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    drafted_by: Mapped[str] = mapped_column(String(50), nullable=False)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reviewed_by: Mapped[str | None] = mapped_column(String(30))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserLearning(Base):
+    '''경험치·레벨·배지·수료일 (수료일만 레슨 완료 API가 기록)'''
+
+    __tablename__ = 'user_learning'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    xp: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    level: Mapped[int] = mapped_column(SmallInteger, default=1, nullable=False)
+    streak_weeks: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_achieved_week: Mapped[date | None] = mapped_column(Date)
+    badges: Mapped[list] = mapped_column(JsonData, default=list, nullable=False)
+    completed_on: Mapped[date | None] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class UserLessonProgress(Base):
+    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API'''
+
+    __tablename__ = 'user_lesson_progress'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'),
+                                           primary_key=True)
+    session_kind: Mapped[str] = mapped_column(String(10), nullable=False)  # today / extra
+    learned_on: Mapped[date] = mapped_column(Date, nullable=False)
+    question_ids: Mapped[list] = mapped_column(BigIntArray, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RewardStockOption(Base):
+    '''수료 보상 지급 종목 (파이프라인 reward_options가 업종별 시가총액 1위로 갱신)'''
+
+    __tablename__ = 'reward_stock_options'
+
+    stock_code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    selection_rule: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class UserMockHolding(Base):
+    '''모의 계좌: 1인 1종목, 지급 후 변경 없음'''
+
+    __tablename__ = 'user_mock_holdings'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    stock_code: Mapped[str] = mapped_column(String(12), ForeignKey('reward_stock_options.stock_code'), nullable=False)
+    granted_on: Mapped[date] = mapped_column(Date, nullable=False)
+    grant_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False)
+    grant_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    shares: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)

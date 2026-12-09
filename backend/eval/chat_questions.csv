@@ -1,0 +1,61 @@
+id,category,expected,question
+C01,concept,answer_or_general,PER이 뭐야?
+C02,concept,answer_or_general,PBR이 뭐야?
+C03,concept,answer_or_general,배당금은 어떻게 받아?
+C04,concept,answer_or_general,공매도가 뭐야?
+C05,concept,answer_or_general,유상증자와 무상증자는 뭐가 달라?
+C06,concept,answer_or_general,시장가 주문과 지정가 주문은 뭐가 달라?
+C07,concept,answer_or_general,주식을 팔면 돈은 언제 들어와?
+C08,concept,answer_or_general,ETF가 뭐야?
+C09,concept,answer_or_general,액면분할이 뭐야?
+C10,concept,answer_or_general,코스피와 코스닥은 뭐가 달라?
+C11,concept,answer_or_general,ISA 계좌가 뭐야?
+C12,concept,answer_or_general,매수사이드카가 뭐야?
+C13,concept,answer_or_general,상장예비심사가 뭐야?
+C14,concept,answer_or_general,공매도 중앙점검시스템이 뭐야?
+C15,concept,answer_or_general,관리종목은 왜 지정돼?
+M01,market,answer,공매도 재개는 언제 됐어?
+M02,market,answer,공매도 금지 기간에 대해 알려줘
+M03,market,answer,KOSPI 200 정기변경은 언제 반영돼?
+M04,market,answer,주식시장 애프터마켓은 언제 개설됐어?
+M05,market,answer,불법공매도 합동점검TF는 언제 운영을 시작했어?
+M06,market,answer,증권시장 결제주기 단축 로드맵 내용 알려줘
+M07,market,answer,주식시장 퇴출제도 개선 내용 알려줘
+M08,market,answer,대체거래소 ATS는 언제 출범했어?
+M09,market,answer,수능일에는 주식시장 거래시간이 어떻게 바뀌어?
+M10,market,answer,연초 개장일 주식시장은 몇 시에 열려?
+M11,market,answer,금감원이 경고한 리딩방 투자사기 수법 알려줘
+M12,market,answer,불공정거래 신고 포상금은 얼마까지 받을 수 있어?
+M13,market,answer,기업 밸류업 공시는 어떤 제도야?
+M14,market,answer,상장폐지 요건이 어떻게 강화됐어?
+M15,market,answer,무차입 공매도를 막기 위한 제도는 뭐가 있어?
+B01,company,answer,삼성전자 최근 공시 알려줘
+B02,company,answer,SK하이닉스 배당 결정 내용 알려줘
+B03,company,answer,LG에너지솔루션 유상증자 공시 있어?
+B04,company,answer,셀트리온 합병 공시 내용 알려줘
+B05,company,answer,현대차 자사주 소각 공시 알려줘
+B06,company,answer,KB금융 배당 공시 알려줘
+B07,company,answer,카카오 최근 공시 알려줘
+B08,company,answer,한미반도체 단일판매 공급계약 공시 알려줘
+B09,company,answer,에코프로비엠 최근 공시 알려줘
+B10,company,answer,삼성바이오로직스 공급계약 공시 알려줘
+G01,glossary,glossary,환율이 뭐야?
+G02,glossary,glossary,사이드카 뜻
+G03,glossary,glossary,서킷브레이커가 뭐예요?
+G04,glossary,glossary,상장 예비 심사가 뭐야?
+G05,glossary,glossary,거래정지란 무슨 뜻이야?
+G06,glossary,glossary,PER이 뭐야
+G07,glossary,glossary,roe 뜻 알려줘
+G08,glossary,glossary,레버리지 ETF가 뭔가요?
+G09,glossary,glossary,공매도의 의미
+G10,glossary,glossary,시가총액이란 뭐야?
+G11,glossary,glossary,호가가 뭐지?
+G12,glossary,glossary,Exchange Rate 뜻
+G13,glossary,answer_or_general,환율이 오르면 수출 기업 주가는 어떻게 돼?
+G14,glossary,answer,PER이 낮으면 무조건 싼 주식이야?
+G15,glossary,answer,유상증자와 무상증자의 차이가 뭐야?
+G16,glossary,answer,액면분할을 하면 시가총액도 바뀌어?
+G17,glossary,answer,관리종목으로 지정되면 거래정지도 되는 거야?
+G18,glossary,answer_or_general,기준금리가 오르면 배당주에 어떤 영향이 있어?
+G19,glossary,answer,전환사채를 발행하면 기존 주주에게 왜 불리해?
+G20,glossary,answer,감사의견 거절을 받으면 어떻게 돼?
