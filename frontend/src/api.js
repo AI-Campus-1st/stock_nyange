@@ -1,42 +1,23 @@
 // Backend API 호출
-// - 세션 로그인(F-03) 구현 전까지 개발 모드 헤더(X-Dev-User)로 사용자 지정
+// - 로그인은 세션 쿠키(sn_session, HttpOnly)로 유지. 같은 주소(/api)로 보내는 요청에는 브라우저가 쿠키를 자동으로 붙임
 // - 오류 응답 {"error": {"code", "message"}}를 Error로 바꿔 화면에서 message 표시
+// - 로그인이 풀렸거나(401 UNAUTHORIZED) 새 비밀번호 설정이 필요하면(403 PASSWORD_CHANGE_REQUIRED)
+//   AUTH_EVENT를 알려 로그인 상태(auth.jsx)가 계정 정보를 다시 조회
 
-const DEV_USER_KEY = 'stocknyange.devUser'
-const DEFAULT_DEV_USER = 'nyang_dev'
-
-export function getDevUser() {
-  try {
-    return localStorage.getItem(DEV_USER_KEY) || DEFAULT_DEV_USER
-  } catch {
-    return DEFAULT_DEV_USER
-  }
-}
-
-export function setDevUser(name) {
-  try {
-    localStorage.setItem(DEV_USER_KEY, name)
-  } catch {
-    // 저장소를 쓸 수 없는 환경이면 기본 사용자 유지
-  }
-}
+export const AUTH_EVENT = 'stocknyange:auth-changed'
+const AUTH_CODES = new Set(['UNAUTHORIZED', 'PASSWORD_CHANGE_REQUIRED'])
 
 async function request(path, options = {}) {
   const res = await fetch(path, {
     ...options,
-    // HTTP 헤더 값에는 한글을 넣을 수 없어 퍼센트 인코딩해서 전송 (냥이 → %EB%83%A5%EC%9D%B4, 영문·숫자는 그대로)
-    // - 백엔드 get_current_user_id가 unquote로 원래 닉네임 복원
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Dev-User': encodeURIComponent(getDevUser()),
-      ...(options.headers || {}),
-    },
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
   })
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const error = new Error(body?.error?.message || '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요')
     error.code = body?.error?.code
     error.status = res.status
+    if (AUTH_CODES.has(error.code)) window.dispatchEvent(new Event(AUTH_EVENT))
     // 개발 서버에서만: 아직 없는 API(404·405)이거나 백엔드가 꺼져 있어 프록시가 실패한 경우(5xx, 본문 없음) 표시
     // - 서비스 오류 형식({"error": {...}})으로 온 응답은 해당하지 않음
     error.notImplemented =
@@ -46,7 +27,7 @@ async function request(path, options = {}) {
   return body
 }
 
-// 계정 API(F-03)·버그 제보 API(F-53) 구현 전 개발 모드 대체
+// 아직 없는 API의 개발 모드 대체
 // - API 호출이 notImplemented로 실패하면 devResult를 성공 응답처럼 돌려줌
 // - 그 밖의 오류(닉네임 중복, 비밀번호 틀림 등 서버 판단)는 그대로 화면에 전달
 export async function withDevFallback(call, devResult) {
@@ -120,6 +101,7 @@ export const api = {
   login: (nickname, password) =>
     request('/api/auth/login', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
+  account: () => request('/api/me/account'),
   changePassword: (currentPassword, newPassword) =>
     request('/api/me/password', {
       method: 'PUT',

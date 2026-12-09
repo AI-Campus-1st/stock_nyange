@@ -32,7 +32,7 @@ Nov 30, 2026 · @안현우
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
 | `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인(가입·로그인·로그아웃, `app/accounts.py`)과 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
-| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
+| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인 상태는 세션 쿠키 기준(`GET /api/me/account`로 확인, `src/auth.jsx`), 비로그인 화면은 로그아웃 상태로 확인. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록은 `backend/app/activity.py`, 탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
@@ -429,7 +429,8 @@ Nov 30, 2026 · @안현우
 | 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
 | 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
 | 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
-| 인증 | `get_current_user_id` 의존성(`app/auth.py`). 세션 쿠키로 사용자 식별(6-4). `AUTH_MODE=dev`이고 `APP_ENV`가 production이 아닐 때만 `X-Dev-User` 헤더 닉네임으로도 식별(없으면 생성, 헤더가 없으면 세션 쿠키) |
+| 인증 | `get_current_user_id` 의존성(`app/auth.py`). 세션 쿠키로 사용자 식별(6-4). `AUTH_MODE=dev`이고 `APP_ENV`가 production이 아닐 때만 `X-Dev-User` 헤더 닉네임으로도 식별(없으면 생성, 헤더가 없으면 세션 쿠키). 화면(frontend)은 헤더를 보내지 않고 세션 쿠키만 사용, 헤더는 curl·테스트용 |
+| 화면 로그인 상태 | 앱을 열 때 `GET /api/me/account`로 확인하고 확인 전에는 화면을 그리지 않음. API가 `401 UNAUTHORIZED`(세션 만료) 또는 `403 PASSWORD_CHANGE_REQUIRED`를 돌려주면 다시 조회해 체험 모드 전환 또는 계정 화면 POP-08로 이동. 새로고침 등으로 임시 비밀번호를 모르는 POP-08은 임시 비밀번호 입력란 표시 |
 | 코인 용도 제한 | 꾸미기 아이템 전용. 주식·모의 계좌·현금 전환 없음, 무작위 뽑기(확률형) 아이템 없음 |
 
 ### 6-10. 관리자 웹 (F-53)
@@ -1167,7 +1168,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
 | `RAG_MIN_SCORE`, `LLM_TIMEOUT_SECONDS` | 근거 인정 최소 코사인 유사도, LLM 응답 대기 시간 | backend | 기본 `0.35`, `30` |
 | `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
-| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, `X-Dev-User` 헤더) / `session`(F-03 구현 후) |
+| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, 세션 쿠키 + `X-Dev-User` 헤더) / `session`(세션 쿠키만). `APP_ENV=production`이면 `dev`여도 헤더 인증 막음 |
 | `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
 | `DATABASE_URL` | DB 주소 (선택) | backend | 없으면 `POSTGRES_*`로 구성. 로컬 시험은 `sqlite:///./dev.db` 가능 |
 | `CREATE_TABLES` | 시작 시 테이블 자동 생성 | backend | `true`는 로컬 SQLite 시험용. PostgreSQL은 `docs/schema.sql`로 생성 |

@@ -3,7 +3,7 @@
 // - 떠나는 이유(복수 선택)와 의견(500자 이하)은 선택 사항. 서버는 회원 정보와 연결하지 않고 익명 저장
 // - 성공하면 onDone 호출 (로그아웃, 학습 탭 이동, 토스트는 계정 화면에서 처리)
 import { useState } from 'react'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 
 // [서버에 보내는 사유 코드, 화면 문구]. 코드는 관리자 웹 집계(admin_core/analytics.py)와 같음
@@ -43,7 +43,7 @@ export default function WithdrawModal({ onClose, onDone }) {
     try {
       // 화면 순서대로 보내기 위해 REASONS 기준으로 골라냄
       const picked = REASONS.map(([code]) => code).filter((code) => reasons.has(code))
-      await withDevFallback(() => api.withdraw(picked, comment.trim() || null), {})
+      await api.withdraw(picked, comment.trim() || null)
       onDone()
     } catch (e) {
       setError(e.message)
