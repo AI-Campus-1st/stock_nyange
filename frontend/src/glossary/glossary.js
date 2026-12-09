@@ -1,6 +1,6 @@
 // 용어 사전 (CMP-02 용어 풀이 툴팁 데이터, F-27)
 // - GET /api/glossary를 처음 필요할 때 1번만 불러와 모든 화면이 함께 씀 (모듈 변수 promise에 보관)
-// - API가 없으면(개발 서버) 예시 사전(sampleGlossary.js)으로 대체. 예시는 약 90KB라 필요할 때만 내려받음 (import() 동적 불러오기)
+// - API가 없거나(개발 서버) 사전이 비어 있으면(개발 모드) 예시 사전(sampleGlossary.js)으로 대체. 예시는 약 90KB라 필요할 때만 내려받음 (import() 동적 불러오기)
 // - findTerms: 문장 안에서 사전 용어 위치를 찾음 (긴 용어 먼저, 같은 용어는 처음 1번만)
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
@@ -13,7 +13,8 @@ export function loadGlossary() {
   if (!promise) {
     promise = api
       .glossary()
-      .then((d) => d.items)
+      // 개발 모드에서 사전이 빈 DB(로컬 SQLite 백엔드)면 예시 사전 사용
+      .then(async (d) => (import.meta.env.DEV && !d.items.length ? (await import('./sampleGlossary.js')).SAMPLE_GLOSSARY : d.items))
       .catch(async (e) => {
         if (e.notImplemented) return (await import('./sampleGlossary.js')).SAMPLE_GLOSSARY
         promise = null // 실패하면 다음에 다시 시도할 수 있게 비움

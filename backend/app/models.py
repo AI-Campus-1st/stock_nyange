@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
+업종 대응표, 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -230,6 +230,24 @@ class StockSector(Base):
     market: Mapped[str] = mapped_column(String(10), nullable=False)
     sector_name: Mapped[str] = mapped_column(Text, nullable=False)
     market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class Glossary(Base):
+    '''용어 사전 (load_raw.py glossary·관리자 웹이 작성, 백엔드는 조회만). 같은 용어가 분류마다 따로 있을 수 있어 (용어, 분류)가 기본 키'''
+
+    __tablename__ = 'glossary'
+    __table_args__ = (CheckConstraint("max_level IN ('하수', '중수', '고수')", name='ck_glossary_max_level'),)
+
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    subcategory: Mapped[str | None] = mapped_column(String(30))
+    english: Mapped[str | None] = mapped_column(String(120))
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    source_hint: Mapped[str | None] = mapped_column(Text)
+    card: Mapped[dict | None] = mapped_column(JsonData)
+    frequency: Mapped[int | None] = mapped_column(Integer)
+    max_level: Mapped[str | None] = mapped_column(String(4))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class LearnChapter(Base):
