@@ -1,19 +1,24 @@
 // 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
-// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록 API(learn/learnHome.js). 도전 탭은 학습 API 연동 전이라 learn/sampleData.js 예시 데이터 사용
+// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 학습 API 연동 전이라 learn/sampleData.js 예시 데이터 사용
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
+import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
-import { useLearnHome, useProfileData } from '../learn/learnHome.js'
+import { won } from '../graduation/RewardPickModal.jsx'
+import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
+
+// 차트 라이브러리(recharts)는 수료 후 모의 계좌 카드에서만 쓰므로 따로 불러옴 (첫 화면 번들 크기 유지)
+const AccountChart = lazy(() => import('../graduation/AccountChart.jsx'))
 
 /* ---------- SCR-01 학습 탭 ---------- */
 
@@ -266,6 +271,99 @@ const ORDER_BEFORE = ['store', 'status', 'chapters', 'calendar', 'badges', 'log'
 const ORDER_AFTER = ['store', 'account', 'watchlist', 'status', 'chapters', 'calendar', 'badges', 'log']
 const ALWAYS_HIGHLIGHT = ['store', 'account', 'watchlist']
 
+// SCR-08-E04 레슨 기록: 첫 쪽(최근 10개)은 학습 기록 API 응답, [더 보기]는 다음 10개를 이어 붙임
+// - 한 줄: 학습일, 레슨, 구분, 다시 나온 단어 수(있을 때만), 맞힌 수 / 문제 수
+// - hasMore: 더 오래된 기록이 있는지 (예시 데이터에서는 없음)
+function LessonLogPanel({ first, hasMore }) {
+  const [more, setMore] = useState({ items: [], hasMore, loading: false, error: null })
+  const logs = [...first, ...more.items]
+
+  function loadMore() {
+    setMore((m) => ({ ...m, loading: true, error: null }))
+    api
+      .learning({ offset: logs.length, limit: 10 })
+      .then((rec) =>
+        setMore((m) => ({
+          items: [...m.items, ...rec.lessons.map(toLessonLog)],
+          hasMore: rec.has_more,
+          loading: false,
+          error: null,
+        })),
+      )
+      .catch((e) => setMore((m) => ({ ...m, loading: false, error: e.message })))
+  }
+
+  return (
+    <article className="panel">
+      <strong>레슨 기록</strong>
+      {logs.length === 0 && <p className="small muted">아직 마친 레슨이 없어요</p>}
+      <ul className="log">
+        {logs.map((l, i) => (
+          <li key={i} className="row-between small">
+            <span>
+              {l.date} · {l.lesson} · {l.kind}
+              {l.retry > 0 && ` · 다시 나온 단어 ${l.retry}`}
+            </span>
+            <span>
+              {l.score} / {l.total ?? 5}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {more.error && <p className="small">{more.error}</p>}
+      {more.hasMore && (
+        <button type="button" className="button" onClick={loadMore} disabled={more.loading}>
+          {more.loading ? '불러오는 중' : '더 보기'}
+        </button>
+      )}
+    </article>
+  )
+}
+
+// SCR-08-E06 모의 계좌 (수료 후): 지급 종목, 지급일, 가상 지급 금액, 수량, 평가금액·수익률, 기준일, 종가 추이 차트
+// - account null: 아직 지급 종목을 고르지 않음 → SCR-05 수료 화면에서 고르기
+function AccountPanel({ account }) {
+  if (account === null) {
+    return (
+      <article className="panel">
+        <strong>모의 계좌</strong>
+        <p className="small">아직 지급 종목을 고르지 않았어요</p>
+        <Link to="/graduation" className="button primary">
+          종목 고르기
+        </Link>
+      </article>
+    )
+  }
+  if (account.error) {
+    return (
+      <article className="panel">
+        <strong>모의 계좌</strong>
+        <p className="small">{account.error}</p>
+      </article>
+    )
+  }
+  return (
+    <article className="panel">
+      <div className="row-between">
+        <strong>모의 계좌</strong>
+        <span className="small">기준일 {account.baseDate}</span>
+      </div>
+      <p className="small">
+        {account.stock} {account.shares.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주 · 평가금액{' '}
+        {won(account.value)} · {account.returnPct > 0 ? '+' : ''}
+        {account.returnPct}%
+      </p>
+      <p className="small muted">
+        {account.grantedOn} 지급 · 가상 지급 금액 {won(account.grantAmount)}
+      </p>
+      <Suspense fallback={<Loading lines={2} />}>
+        <AccountChart prices={account.prices} stock={account.stock} />
+      </Suspense>
+      <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
+    </article>
+  )
+}
+
 function ProfileBody() {
   const { user } = useAuth()
   const { data, loading, error, reload } = useProfileData(true)
@@ -372,36 +470,9 @@ function ProfileSections({ data, user }) {
         )}
       </article>
     ),
-    log: (
-      <article className="panel">
-        <strong>레슨 기록</strong>
-        {p.lessonLog.length === 0 && <p className="small muted">아직 마친 레슨이 없어요</p>}
-        <ul className="log">
-          {p.lessonLog.map((l) => (
-            <li key={l.date + l.lesson} className="row-between small">
-              <span>
-                {l.date} · {l.lesson} · {l.kind}
-              </span>
-              <span>
-                {l.score} / {l.total ?? 5}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </article>
-    ),
+    log: <LessonLogPanel first={p.lessonLog} hasMore={p.lessonLogMore} />,
     account: graduated ? (
-      <article className="panel">
-        <div className="row-between">
-          <strong>모의 계좌</strong>
-          <span className="small">기준일 {p.account.baseDate}</span>
-        </div>
-        <p className="small">
-          {p.account.stock} {p.account.shares}주 · {p.account.returnPct > 0 ? '+' : ''}
-          {p.account.returnPct}%
-        </p>
-        <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
-      </article>
+      <AccountPanel account={p.account} />
     ) : (
       <article className="panel panel-soft">
         <Locked title="모의 계좌" condition="수료 후 열려요" />
