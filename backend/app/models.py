@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표, 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
+업종 대응표, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -230,6 +230,34 @@ class StockSector(Base):
     market: Mapped[str] = mapped_column(String(10), nullable=False)
     sector_name: Mapped[str] = mapped_column(Text, nullable=False)
     market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
+
+
+class RawCorpCode(Base):
+    '''DART 고유번호 ↔ 종목코드 (파이프라인 적재, 백엔드는 재무비율 조회용으로 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_corp_codes'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    corp_name: Mapped[str] = mapped_column(Text, nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+
+
+class RawFinancial(Base):
+    '''DART 재무제표 계정 1행 (파이프라인 적재, 백엔드는 대장주 비교 재무비율 계산에 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_financials'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    bsns_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    reprt_code: Mapped[str] = mapped_column(String(5), primary_key=True)
+    fs_div: Mapped[str] = mapped_column(String(3), primary_key=True)
+    sj_div: Mapped[str] = mapped_column(String(5), primary_key=True)
+    row_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(Text)
+    account_nm: Mapped[str] = mapped_column(Text, nullable=False)
+    thstrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    frmtrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
 
 
 class Glossary(Base):
