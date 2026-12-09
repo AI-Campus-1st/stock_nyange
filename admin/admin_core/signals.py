@@ -11,7 +11,10 @@
   4. price_timing 주가 시점: 종목 글을 쓴 뒤 그 종목이 평소보다 크게 오른 비율 (인과가 아닌 보조 신호)
   5. account 계정 성격: 가입 직후 활동, 학습 없이 커뮤니티만 사용
 - 점수: 가중합. 신호 하나만 높으면 상한 CAP_SINGLE을 둬서 정상 사용자의 오판을 줄임
-- 협조 계정: 글 등록 직후 서로 좋아요를 주고받거나 같은 종목 글을 짧은 간격으로 함께 올린 계정 쌍을 묶음
+- 협조 계정: 아래 관계 중 하나가 있는 계정 쌍을 이어 붙여 묶음
+  - 글 등록 직후 서로 좋아요를 주고받음
+  - 같은 종목 글을 짧은 간격으로 함께 올림
+  - 같은 문구 복사: 여러 계정이 거의 같은 글을 정해진 시간 안에 올림 (COPY_* 기준)
 '''
 from collections import Counter, defaultdict
 from datetime import timedelta, timezone
@@ -31,6 +34,15 @@ BASELINE_DAYS = 60            # 평소 수익률 분포를 볼 기간(거래일)
 FAST_LIKE_MINUTES = 10        # 글 등록 후 이 시간 안의 좋아요를 "빠른 좋아요"로 봄
 CO_POST_MINUTES = 30          # 같은 종목 글을 이 간격 안에 올리면 "동시 작성"으로 봄
 BAD_VERDICTS = {'advice', 'spam'}
+
+# 같은 문구 복사 기준 (기준값은 시험 데이터 비교 결과로 정함: tests/community_sim.py)
+COPY_WINDOW_HOURS = 72        # 비슷한 글 두 개를 비교하는 최대 시간 간격 (연달아 이어지면 묶음 전체 기간은 더 길 수 있음)
+                              # 6·24·72시간 비교: 72시간만 하루 넘는 간격으로 올리는 묶음까지 잡고, 늘어나는 오판은 정상 약 175명 중 1명 남짓
+COPY_SIMILARITY = 0.8         # 이 값 이상이면 같은 문구로 봄 (3글자 조각 자카드 유사도)
+COPY_MIN_CHARS = 20           # 공백을 뺀 글자 수가 이보다 짧은 글은 비교하지 않음 ("오늘 장 좋네요" 같은 흔한 짧은 문장 제외)
+COPY_MIN_ACCOUNTS = 3         # 같은 문구 묶음에 서로 다른 계정이 이 수 이상이어야 복사로 봄
+COPY_TARGET_SHARE = 0.5       # 묶음 글 중 같은 종목을 지정한 글이 이 비율 이상일 때만 복사로 봄 (종목 없는 뉴스 퍼 오기 제외)
+MUTUAL_LIKE_ALONE = 6         # 다른 관계 없이 서로 빠른 좋아요만 있을 때 묶음으로 볼 합계 횟수 (친구 사이 오판 방지)
 
 
 def clip(value):
@@ -287,34 +299,97 @@ def pair_relations(posts, likes, now, days=30):
     return fast, co_post
 
 
-def suspicious_pairs(fast, co_post):
+def copy_clusters(posts, now, days=30):
+    '''같은 문구 묶음: COPY_WINDOW_HOURS 안에 올라온 서로 비슷한 글을 이어 붙이고,
+    서로 다른 계정이 COPY_MIN_ACCOUNTS 이상이고 같은 종목을 지정한 글이 COPY_TARGET_SHARE 이상인 묶음만 반환
+
+    - 비교 대상: 제목 + 본문, 공백을 뺀 글자 수 COPY_MIN_CHARS 이상인 글
+    - 같은 계정의 글끼리는 비교하지 않음 (본인 반복은 repetition 신호에서 봄)
+    - 시간순으로 정렬해 시간 간격 안의 글끼리만 비교 (전체 쌍 비교를 피함)
+    '''
+    since = now - timedelta(days=days)
+    window = timedelta(hours=COPY_WINDOW_HOURS)
+    items = []
+    for p in posts:
+        text = f'{p.get("title", "")} {p.get("body", "")}'
+        if p['created_at'] >= since and len(''.join(text.split())) >= COPY_MIN_CHARS:
+            items.append((p['created_at'], p['post_id'], p['user_id'], shingles(text), p.get('stock_code')))
+    items.sort(key=lambda x: x[0])
+    parent = list(range(len(items)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for i, (t_i, _, u_i, g_i, _) in enumerate(items):
+        for j in range(i + 1, len(items)):
+            t_j, _, u_j, g_j, _ = items[j]
+            if t_j - t_i > window:
+                break
+            if u_i != u_j and jaccard(g_i, g_j) >= COPY_SIMILARITY:
+                parent[find(i)] = find(j)
+    members = defaultdict(list)
+    for i in range(len(items)):
+        members[find(i)].append(items[i])
+    clusters = []
+    for rows in members.values():
+        users = sorted({r[2] for r in rows})
+        codes = Counter(r[4] for r in rows if r[4])
+        target, tagged = codes.most_common(1)[0] if codes else (None, 0)
+        if len(users) >= COPY_MIN_ACCOUNTS and tagged / len(rows) >= COPY_TARGET_SHARE:
+            clusters.append({'post_ids': sorted(r[1] for r in rows), 'users': users, 'target_stock': target,
+                             'first_at': min(r[0] for r in rows), 'last_at': max(r[0] for r in rows)})
+    return clusters
+
+
+def copy_pairs(clusters):
+    '''같은 문구 묶음에 함께 들어간 계정 쌍 -> 함께 들어간 묶음 수'''
+    pairs = Counter()
+    for c in clusters:
+        users = c['users']
+        for i, a in enumerate(users):
+            for b in users[i + 1:]:
+                pairs[(a, b)] += 1
+    return pairs
+
+
+def suspicious_pairs(fast, co_post, copied=None):
     '''묶음으로 볼 계정 쌍과 근거
 
-    - 서로 빠른 좋아요를 주고받고(양방향 각 1회 이상) 합계 3회 이상
+    - 서로 빠른 좋아요(양방향 각 1회 이상): 다른 관계(동시 작성, 같은 문구)가 함께 있으면 합계 3회 이상,
+      좋아요만 있으면 합계 MUTUAL_LIKE_ALONE회 이상 (서로 글을 챙겨 보는 친구 사이를 묶지 않도록)
     - 한쪽 방향 빠른 좋아요 4회 이상
     - 같은 종목 동시 작성 2회 이상
+    - 같은 문구 묶음에 함께 들어감 1회 이상
     '''
+    copied = copied or {}
     pairs = {}
-    keys = {tuple(sorted(k)) for k in fast} | set(co_post)
+    keys = {tuple(sorted(k)) for k in fast} | set(co_post) | set(copied)
     for a, b in keys:
         ab, ba = fast.get((a, b), 0), fast.get((b, a), 0)
         co = co_post.get((a, b), 0)
+        cp = copied.get((a, b), 0)
         reasons = []
-        if ab and ba and ab + ba >= 3:
+        mutual_min = 3 if (co or cp) else MUTUAL_LIKE_ALONE
+        if ab and ba and ab + ba >= mutual_min:
             reasons.append(f'서로 빠른 좋아요 {ab}+{ba}회')
         elif max(ab, ba) >= 4:
             reasons.append(f'한쪽 빠른 좋아요 {max(ab, ba)}회')
         if co >= 2:
             reasons.append(f'같은 종목 {CO_POST_MINUTES}분 안 동시 작성 {co}회')
+        if cp >= 1:
+            reasons.append(f'{COPY_WINDOW_HOURS}시간 안 같은 문구 글 {cp}회')
         if reasons:
-            pairs[(a, b)] = {'fast_likes': ab + ba, 'co_posts': co, 'reasons': reasons}
+            pairs[(a, b)] = {'fast_likes': ab + ba, 'co_posts': co, 'copies': cp, 'reasons': reasons}
     return pairs
 
 
 def find_coordinated_groups(posts, likes, now, days=30):
     '''의심 쌍을 이어 붙인 계정 묶음 (서로 연결된 계정끼리 같은 묶음, 2명 이상)'''
     fast, co_post = pair_relations(posts, likes, now, days)
-    pairs = suspicious_pairs(fast, co_post)
+    pairs = suspicious_pairs(fast, co_post, copy_pairs(copy_clusters(posts, now, days)))
     parent = {}
 
     def find(x):

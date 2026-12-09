@@ -132,7 +132,8 @@ def user_detail(r, prices, days):
 
 def group_tab(groups, names, by_user):
     st.caption(f'글 등록 후 {signals.FAST_LIKE_MINUTES}분 안에 서로 좋아요를 주고받거나, '
-               f'같은 종목 글을 {signals.CO_POST_MINUTES}분 안에 함께 올린 계정 쌍을 이어 붙인 묶음')
+               f'같은 종목 글을 {signals.CO_POST_MINUTES}분 안에 함께 올리거나, '
+               f'{signals.COPY_WINDOW_HOURS}시간 안에 계정 {signals.COPY_MIN_ACCOUNTS}개 이상이 같은 문구 글을 올린 계정 쌍을 이어 붙인 묶음')
     if not groups:
         st.write('협조 의심 묶음이 없어요')
         return
@@ -143,7 +144,7 @@ def group_tab(groups, names, by_user):
             if g['top_stocks']:
                 st.caption('주로 쓴 종목: ' + ', '.join(f'{code} {n}개' for code, n in g['top_stocks']))
             st.dataframe(pd.DataFrame([{'계정 A': names.get(a, a), '계정 B': names.get(b, b), '빠른 좋아요': e['fast_likes'],
-                                        '동시 작성': e['co_posts'], '근거': ' / '.join(e['reasons'])}
+                                        '동시 작성': e['co_posts'], '같은 문구': e.get('copies', 0), '근거': ' / '.join(e['reasons'])}
                                        for (a, b), e in g['edges'].items()]), hide_index=True, width='stretch')
 
 
