@@ -22,7 +22,7 @@ OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문
 HNSW_EF_SEARCH = 200      # 벡터 검색 후보 탐색 폭 (pgvector 기본 40은 놓치는 문서가 많음)
 MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
-SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료'}
+SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료', 'web': '웹 검색'}
 
 
 @dataclass(frozen=True)
