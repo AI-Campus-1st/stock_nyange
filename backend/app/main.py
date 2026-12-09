@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from app import models  # noqa: F401  (테이블 메타데이터 등록)
 from app.analyst import router as analyst_router
+from app.bug_reports import router as bug_reports_router
 from app.chat.router import router as chat_router
 from app.config import get_settings
 from app.data_status import router as data_status_router
@@ -48,6 +49,7 @@ app.include_router(rewards_router)
 app.include_router(glossary_router)
 app.include_router(peers_router)
 app.include_router(watchlist_router)
+app.include_router(bug_reports_router)
 
 
 @app.get('/api/health')
