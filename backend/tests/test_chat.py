@@ -10,15 +10,15 @@ import pytest
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
-from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, pick_glossary, rerank, source_cards, valid_citations
+from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations
 from app.config import get_settings
 from tests.conftest import user_id_of
 
 
-def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None):
+def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None, official=False):
     return Chunk(doc_id=n, source_type=source_type, source_key=key or f'{source_type}:{n}', content=f'근거 내용 {n}',
                  title=f'문서 {n}', url=f'https://example.org/{n}', published_at=date(2026, 11, 1),
-                 publisher='기관', chapter_no=chapter if source_type == 'lesson' else None, score=score)
+                 publisher='기관', chapter_no=chapter if source_type == 'lesson' else None, score=score, official=official)
 
 
 class FakeLLM:
@@ -128,7 +128,7 @@ def test_fact_question_filters_by_company(client, use):
     _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     body = ask(client, '가나전자가 최근 낸 공시 알려줘').json()
-    assert body['answer_type'] == 'answer' and retriever.searched == ['00000001']
+    assert body['answer_type'] == 'answer' and retriever.searched == ['00000001', '00000001']  # 검색 질문, 원래 질문
 
 
 def test_concept_without_evidence_gets_general_explanation(client, use):
@@ -285,3 +285,33 @@ def test_pick_and_merge_glossary():
 def test_english_in_is_case_sensitive_whole_word():
     assert english_in('PER', 'PER 높은 회사는 비싸?') and english_in('PER', 'PER이 높으면')
     assert not english_in('PER', 'per 높은 회사') and not english_in('IR', 'IRP 계좌') and not english_in('PER', 'SUPER')
+
+
+def test_fact_question_accepts_challenge_question_doc(client, use):
+    '''심화 문제 문서는 공시·보도자료 원문을 지문으로 담고 있어 사실 질문 근거로 인정 (#238)'''
+    use(FakeLLM(ROUTE_FACT, answer={'answer': '정답은 3번이다', 'citations': [1]}),
+        FakeRetriever([chunk(1, 'lesson', key='question:155', official=True)], corp='00000001'))
+    assert ask(client, '가나전자 불성실공시 문제 정답이 몇 번이야?').json()['answer_type'] == 'answer'
+
+
+def test_merge_results_keeps_best_score():
+    merged = merge_results([[chunk(1, score=0.4), chunk(2, score=0.6)], [chunk(1, score=0.7)]])
+    assert sorted((c.doc_id, c.score) for c in merged) == [(1, 0.7), (2, 0.6)]
+
+
+def test_rerank_boosts_official_docs_only_for_fact():
+    '''사실 질문은 공시·심화 문제가 유사도가 조금 낮아도 학습 자료보다 앞'''
+    chunks = [chunk(1, 'lesson', score=0.62), chunk(2, 'disclosure', score=0.60),
+              chunk(3, 'lesson', score=0.59, key='question:9', official=True)]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True)] == [2, 3, 1]
+    assert [c.doc_id for c in rerank(chunks, set(), 0.3)] == [1, 2, 3]
+
+
+def test_fact_question_with_official_docs_drops_glossary(client, use):
+    '''공시·심화 문제 질문은 그 자료로만 답함. 사전 문서는 근거·출처 카드에 넣지 않음'''
+    term_doc = chunk(9, key='glossary:불성실공시:a', score=1.0)
+    llm, _ = use(FakeLLM(ROUTE_FACT, answer={'answer': '정답은 3번이다', 'citations': [1]}),
+                 FakeRetriever([chunk(8, key='glossary:공시:a'), chunk(1, 'disclosure')], corp='00000001', glossary=[term_doc]))
+    body = ask(client, '가나전자 불성실공시 문제 정답이 몇 번이야?').json()
+    assert [s['title'] for s in body['sources']] == ['문서 1'] and body['term_notes'] == []
+    assert '용어 사전' not in llm.calls[-1][1][-1]['content'] and 'glossary' not in str(llm.calls[-1])

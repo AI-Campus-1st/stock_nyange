@@ -3,9 +3,10 @@
 1. 문제 풀이 중이면 409 QUIZ_IN_PROGRESS, 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
-4. 질문 임베딩 → public_docs 검색 → 유사도 기준 이상만 남기고 재정렬. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
+4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
+   - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
 5. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
-   - 사실 질문: 공시·보도자료 근거를 인용하지 않으면 "확인 가능한 근거가 없다냥" (F-15, F-16)
+   - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 "확인 가능한 근거가 없다냥" (F-15, F-16)
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
 6. 냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
@@ -20,8 +21,8 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (OFFICIAL_TYPES, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, merge_glossary, rerank,
-                                source_cards, valid_citations)
+from app.chat.retrieval import (SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
+                                merge_results, rerank, source_cards, valid_citations)
 from app.config import get_settings
 from app.errors import AppError
 
@@ -84,9 +85,15 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
     corp_code = retriever.find_corp(route.stock) if route.stock else None
-    vector = llm.embed([route.search_query])[0]
-    chunks = rerank(retriever.search(vector, corp_code, SEARCH_LIMIT), retriever.completed_chapters(user_id), min_score)
-    chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
+    # 다시 쓴 검색 질문과 원래 질문 둘 다 검색 (분류 LLM이 '코너스톤투자자' 같은 핵심 단어를 빼는 경우 대비)
+    vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
+    found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors])
+    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact')
+    if route.kind == 'fact':
+        # 공시·제도·심화 문제 질문은 DB 자료로만 답함. 용어 사전 뜻풀이는 근거에서 뺌
+        chunks = [c for c in chunks if not c.source_key.startswith('glossary:')]
+    else:
+        chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
 
     if route.advice:
         return _advice(question, route.search_query, chunks, llm)
@@ -96,10 +103,9 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
                                 ANSWER_TOKENS)
         citations = valid_citations(raw.get('citations'), len(chunks))
         answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
-        cited_types = {chunks[n - 1].source_type for n in citations}
         grounded = bool(answer.strip()) and bool(citations)
         if route.kind == 'fact':
-            grounded = grounded and bool(cited_types & OFFICIAL_TYPES)
+            grounded = grounded and any(is_official(chunks[n - 1]) for n in citations)
         if grounded:
             return ChatResult(answer.strip(), 'answer', source_cards(chunks, citations))
 

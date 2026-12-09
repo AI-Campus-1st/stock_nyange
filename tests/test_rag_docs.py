@@ -58,6 +58,17 @@ def test_question_doc_includes_answer_and_choices():
     assert '보기 2: 상한가' in text and '정답: 상한가' in text and '해설: 상한가 풀이' in text
 
 
+def test_challenge_question_doc_has_choice_answer_and_passage():
+    '''심화 문제: 정답 번호에 보기 글, 세트 지문은 해설 뒤'''
+    doc = question_doc({'question_id': 22, 'chapter_no': 2, 'term': None, 'qtype': 'passage', 'purpose': 'challenge',
+                        'prompt': '자료를 바르게 해석한 것은?', 'choices': ['먼저 산 상황', '나중에 산 상황'], 'answer': '1',
+                        'explanation': '선행 매수 풀이', 'reviewed_at': None, 'passage': '기자가 주식을 미리 샀다',
+                        'set_title': '선행 매수 보도', 'set_seq': 2}, TODAY)
+    text = '\n'.join(doc.chunks)
+    assert doc.title == '학습 문항: 선행 매수 보도 2번' and '정답: 1번 (먼저 산 상황)' in text
+    assert text.index('해설: 선행 매수 풀이') < text.index('지문: 기자가 주식을 미리 샀다')
+
+
 def test_disclosure_doc_and_empty_body():
     row = {'rcept_no': '20261101000123', 'corp_code': '00000001', 'corp_name': '가나전자', 'corp_cls': 'K',
            'stock_code': '123456', 'report_nm': '유상증자결정', 'rcept_dt': date(2026, 11, 1), 'body': '본문', 'risk_type': '자금조달'}
