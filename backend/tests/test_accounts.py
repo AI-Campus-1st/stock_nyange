@@ -1,0 +1,201 @@
+'''가입·로그인·로그아웃·계정 정보와 세션 인증 테스트 (F-03)'''
+
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.auth import SESSION_COOKIE, now_utc, token_hash
+from app.db import get_db
+from app.main import app
+from app.models import LoginAttempt, ServerSession, User
+from app.passwords import hash_password
+
+PASSWORD = 'nyang-pass-1'
+
+
+@pytest.fixture
+def web(db_session):
+    '''개발용 헤더 없이 쿠키만 쓰는 클라이언트 (브라우저처럼 받은 쿠키를 다음 요청에 보냄)'''
+    def _get_db():
+        db = db_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _get_db
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def signup(web, nickname='냥이1', password=PASSWORD):
+    return web.post('/api/auth/signup', json={'nickname': nickname, 'password': password})
+
+
+def login(web, nickname='냥이1', password=PASSWORD):
+    return web.post('/api/auth/login', json={'nickname': nickname, 'password': password})
+
+
+def test_signup_logs_in_and_stores_hashes(web, db_session):
+    r = signup(web)
+    assert r.status_code == 200 and r.json() == {'nickname': '냥이1', 'must_change_password': False}
+    token = web.cookies[SESSION_COOKIE]
+    assert 'httponly' in r.headers['set-cookie'].lower() and 'samesite=lax' in r.headers['set-cookie'].lower()
+
+    me = web.get('/api/me/account').json()
+    assert me['logged_in'] and me['nickname'] == '냥이1' and me['joined_on']
+    assert web.get('/api/me/wallet').status_code == 200  # 로그인이 필요한 API
+
+    with db_session() as db:
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        assert user.password_hash.startswith('$argon2id$') and PASSWORD not in user.password_hash
+        row = db.get(ServerSession, token_hash(token))  # DB에는 쿠키 값이 아니라 해시만 저장
+        assert row.user_id == user.user_id and db.get(ServerSession, token) is None
+
+
+@pytest.mark.parametrize('nickname, password, code', [
+    ('a', PASSWORD, 'INVALID_NICKNAME'),             # 2자 미만
+    ('냥이 1', PASSWORD, 'INVALID_NICKNAME'),         # 공백
+    ('nyang_1', PASSWORD, 'INVALID_NICKNAME'),       # 특수문자
+    ('가' * 21, PASSWORD, 'INVALID_NICKNAME'),        # 20자 초과
+    ('냥이1', 'short', 'INVALID_PASSWORD'),           # 8자 미만
+    ('냥이1', 'x' * 65, 'INVALID_PASSWORD'),          # 64자 초과
+])
+def test_signup_rules(web, nickname, password, code):
+    r = signup(web, nickname, password)
+    assert r.status_code == 422 and r.json()['error']['code'] == code
+
+
+def test_nickname_duplicate_ignores_case(web):
+    assert signup(web, 'Cat').status_code == 200
+    r = signup(web, 'cat')
+    assert r.status_code == 409 and r.json()['error']['message'] == '이미 사용 중인 닉네임이에요'
+
+
+def test_login_logout(web, db_session):
+    signup(web)
+    web.post('/api/auth/logout')
+    assert web.get('/api/me/account').json() == {'logged_in': False, 'nickname': None, 'joined_on': None}
+    assert web.get('/api/me/wallet').status_code == 401
+
+    wrong = login(web, password='wrong-pass')
+    assert wrong.status_code == 401 and wrong.json()['error']['message'] == '닉네임 또는 비밀번호가 맞지 않아요'
+    ok = login(web, nickname='냥이1')
+    assert ok.status_code == 200 and web.get('/api/me/wallet').status_code == 200
+
+    token = web.cookies[SESSION_COOKIE]
+    assert web.post('/api/auth/logout').status_code == 204
+    with db_session() as db:
+        assert db.get(ServerSession, token_hash(token)) is None  # 로그아웃하면 서버 세션도 삭제
+    assert web.post('/api/auth/logout').status_code == 204  # 이미 로그아웃해도 204
+
+
+def test_login_issues_new_session_id(web, db_session):
+    '''로그인할 때 이전 세션을 지우고 새 ID 발급 (세션 고정 방지)'''
+    signup(web)
+    first = web.cookies[SESSION_COOKIE]
+    login(web)
+    second = web.cookies[SESSION_COOKIE]
+    assert first != second
+    with db_session() as db:
+        assert db.get(ServerSession, token_hash(first)) is None
+        assert db.get(ServerSession, token_hash(second)) is not None
+
+
+def test_login_rate_limit_by_nickname(web, db_session):
+    signup(web, 'Nyang1')
+    web.post('/api/auth/logout')
+    for _ in range(4):
+        login(web, 'Nyang1', password='wrong-pass')
+    assert login(web, 'Nyang1').status_code == 200  # 4회 실패 후 성공하면 실패 기록 삭제
+    with db_session() as db:
+        assert db.scalar(select(func.count()).select_from(LoginAttempt)) == 0
+
+    web.post('/api/auth/logout')
+    for _ in range(5):
+        assert login(web, 'nyang1', password='wrong-pass').status_code == 401  # 소문자로 실패
+    blocked = login(web, 'Nyang1')  # 대소문자만 다른 닉네임도 같은 기준, 맞는 비밀번호여도 차단
+    assert blocked.status_code == 429 and blocked.json()['error']['message'] == '잠시 후 다시 시도해 주세요'
+
+    with db_session() as db:  # 15분이 지난 실패는 세지 않음
+        for row in db.scalars(select(LoginAttempt)):
+            row.attempted_at = now_utc() - timedelta(minutes=16)
+        db.commit()
+    assert login(web, 'Nyang1').status_code == 200
+
+
+def test_login_rate_limit_by_ip(web):
+    for i in range(20):  # 없는 닉네임 20개로 실패
+        assert login(web, nickname=f'없는닉{i}').status_code == 401
+    signup(web)
+    web.post('/api/auth/logout')
+    assert login(web).status_code == 429
+
+
+def test_suspended_and_temp_password(web, db_session):
+    signup(web)
+    with db_session() as db:
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        user.status = 'suspended'
+        db.commit()
+    assert web.get('/api/me/wallet').status_code == 403  # 로그인 중 정지되면 세션 삭제 후 403
+    assert web.get('/api/me/account').json()['logged_in'] is False
+    r = login(web)
+    assert r.status_code == 403 and r.json()['error']['message'] == '이용이 정지된 계정이에요'
+    assert login(web, password='wrong-pass').status_code == 401  # 비밀번호가 틀리면 정지 여부를 알리지 않음
+
+    with db_session() as db:  # 관리자가 임시 비밀번호 발급 (admin_core/security.py와 같은 방식)
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        user.status, user.must_change_password = 'active', True
+        user.password_hash = hash_password('temp-pass-9')
+        user.temp_password_expires_at = now_utc() + timedelta(hours=24)
+        db.commit()
+    ok = login(web, password='temp-pass-9')
+    assert ok.status_code == 200 and ok.json()['must_change_password'] is True
+
+    with db_session() as db:
+        user = db.scalar(select(User).where(User.nickname == '냥이1'))
+        user.temp_password_expires_at = now_utc() - timedelta(minutes=1)
+        db.commit()
+    expired = login(web, password='temp-pass-9')
+    assert expired.status_code == 401 and expired.json()['error']['code'] == 'TEMP_PASSWORD_EXPIRED'
+
+
+def test_session_expiry_and_extension(web, db_session):
+    signup(web)
+    key = token_hash(web.cookies[SESSION_COOKIE])
+    with db_session() as db:  # 마지막 연장 후 2시간 지남 → 요청 시 30일 연장
+        row = db.get(ServerSession, key)
+        row.last_seen_at = now_utc() - timedelta(hours=2)
+        row.expires_at = now_utc() + timedelta(days=1)
+        db.commit()
+    r = web.get('/api/me/wallet')
+    assert r.status_code == 200 and SESSION_COOKIE in r.headers.get('set-cookie', '')
+    with db_session() as db:
+        assert db.get(ServerSession, key).expires_at.date() >= (now_utc() + timedelta(days=29)).date()
+        db.get(ServerSession, key).expires_at = now_utc() - timedelta(seconds=1)
+        db.commit()
+    expired = web.get('/api/me/wallet')
+    assert expired.status_code == 401 and '다시 로그인' in expired.json()['error']['message']
+    with db_session() as db:
+        assert db.get(ServerSession, key) is None
+
+
+def test_dev_user_cannot_log_in(client, web):
+    '''개발용 헤더로 만든 사용자는 비밀번호 해시가 없어 로그인 불가'''
+    client.get('/api/me/wallet')  # tester 생성
+    assert login(web, nickname='tester', password='anything1').status_code == 401
+
+
+def test_origin_check(web):
+    other = web.post('/api/auth/signup', json={'nickname': '냥이1', 'password': PASSWORD},
+                     headers={'Origin': 'https://evil.example'})
+    assert other.status_code == 403 and other.json()['error']['code'] == 'ORIGIN_NOT_ALLOWED'
+    dev = web.post('/api/auth/signup', json={'nickname': '냥이1', 'password': PASSWORD},
+                   headers={'Origin': 'http://localhost:5173'})  # 개발 환경 기본 허용 주소 (Vite 개발 서버)
+    assert dev.status_code == 200
+    same = web.post('/api/auth/logout', headers={'Origin': 'http://127.0.0.1:5173/'})
+    assert same.status_code == 204
+    assert web.get('/api/me/account', headers={'Origin': 'https://evil.example'}).status_code == 200  # 조회는 통과

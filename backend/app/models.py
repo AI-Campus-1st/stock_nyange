@@ -1,11 +1,11 @@
-'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
+'''ORM 모델 (docs/schema.sql의 사용자·세션·로그인 시도·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
 업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, Numeric, SmallInteger,
-                        String, Text, UniqueConstraint)
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
+                        SmallInteger, String, Text, UniqueConstraint, func)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,10 +28,30 @@ class User(Base):
     nickname: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='active', nullable=False)  # active / suspended (관리자 정지)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 임시 비밀번호 발급 후 TRUE
+    temp_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (마이그레이션 0013)
+Index('uq_users_nickname_lower', func.lower(User.nickname), unique=True)
+
+
+class LoginAttempt(Base):
+    '''로그인 실패 기록: 최근 실패 수로 닉네임·IP별 로그인 차단 (app/accounts.py)'''
+
+    __tablename__ = 'login_attempts'
+    __table_args__ = (Index('idx_login_attempts_nickname', 'nickname_key', 'attempted_at'),
+                      Index('idx_login_attempts_ip', 'ip', 'attempted_at'))
+
+    attempt_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    nickname_key: Mapped[str] = mapped_column(String(30), nullable=False)  # 입력한 닉네임의 소문자
+    ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class ServerSession(Base):
-    '''서버 세션: 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
+    '''서버 세션: 로그인 상태(user_id, app/auth.py), 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
 
     __tablename__ = 'sessions'
 

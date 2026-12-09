@@ -1,0 +1,141 @@
+'''가입·로그인·로그아웃·계정 정보 (F-03, docs/tech_spec.md 6-4)
+
+- POST /api/auth/signup: 닉네임·비밀번호 규칙 확인 → 대소문자 무시 중복 확인 → Argon2id 해시 저장 → 바로 로그인
+- POST /api/auth/login: 시도 제한 확인 → 비밀번호 확인 → 정지·임시 비밀번호 만료 확인 → 새 세션
+  - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 POP-08 새 비밀번호 설정을 띄움)
+  - shortcut: 임시 비밀번호 로그인 후 다른 API를 막는 403 PASSWORD_CHANGE_REQUIRED는 비밀번호 변경 API와 함께 2단계에서 구현
+- POST /api/auth/logout: 세션 삭제, 쿠키 삭제 (로그인하지 않았어도 204)
+- GET /api/me/account: 로그인 여부, 닉네임, 가입일 (비로그인도 호출 가능)
+
+로그인 시도 제한 (login_attempts)
+- 최근 15분 로그인 실패가 닉네임 기준 5회 또는 IP 기준 20회 이상이면 429 (가장 오래된 실패가 15분을 넘기면 다시 시도 가능)
+- 실패만 기록. 성공하면 그 닉네임의 실패 기록 삭제
+- 없는 닉네임도 같은 실패로 기록하고 같은 문구로 응답 (닉네임 존재 여부를 알려 주지 않음)
+- shortcut: IP는 접속한 주소(request.client.host). 배포 프록시 뒤에서는 프록시 주소가 되므로 X-Forwarded-For 신뢰 설정 필요
+- shortcut: 오래된 실패 기록은 지우지 않음. 행이 쌓이면 만료 세션 정리 배치와 함께 하루 지난 기록 삭제 추가
+'''
+
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.activity import KST, record_activity
+from app.auth import aware, clear_session_cookie, current_session, get_optional_user_id, now_utc, start_session
+from app.db import get_db
+from app.errors import AppError
+from app.models import LoginAttempt, User
+from app.passwords import (burn_verify_time, check_nickname, check_password, hash_password, needs_rehash,
+                           verify_password)
+
+FAIL_WINDOW = timedelta(minutes=15)
+NICKNAME_FAIL_LIMIT = 5
+IP_FAIL_LIMIT = 20
+
+router = APIRouter(prefix='/api')
+
+
+class Credentials(BaseModel):
+    # 길이 규칙은 가입에서 확인. 여기서는 지나치게 긴 입력만 막음 (긴 비밀번호의 해시 계산 부담)
+    nickname: str = Field(max_length=100)
+    password: str = Field(max_length=200)
+
+
+class LoginResult(BaseModel):
+    nickname: str
+    must_change_password: bool
+
+
+class Account(BaseModel):
+    logged_in: bool
+    nickname: str | None
+    joined_on: date | None  # 가입일 (한국 시간 기준)
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else 'unknown'
+
+
+def nickname_key(nickname: str) -> str:
+    return nickname.lower()[:30]
+
+
+def check_attempts(db: Session, key: str, ip: str) -> None:
+    since = now_utc() - FAIL_WINDOW
+    by_nickname = db.scalar(select(func.count()).select_from(LoginAttempt)
+                            .where(LoginAttempt.nickname_key == key, LoginAttempt.attempted_at >= since))
+    by_ip = db.scalar(select(func.count()).select_from(LoginAttempt)
+                      .where(LoginAttempt.ip == ip, LoginAttempt.attempted_at >= since))
+    if by_nickname >= NICKNAME_FAIL_LIMIT or by_ip >= IP_FAIL_LIMIT:
+        raise AppError(429, 'RATE_LIMITED', '잠시 후 다시 시도해 주세요')
+
+
+def find_user(db: Session, nickname: str) -> User | None:
+    return db.scalar(select(User).where(func.lower(User.nickname) == nickname.lower()))
+
+
+@router.post('/auth/signup', response_model=LoginResult)
+def signup(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    check_nickname(body.nickname)
+    check_password(body.password)
+    if find_user(db, body.nickname) is not None:
+        raise AppError(409, 'NICKNAME_TAKEN', '이미 사용 중인 닉네임이에요')
+    user = User(nickname=body.nickname, password_hash=hash_password(body.password))
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError:  # 같은 닉네임 가입이 동시에 들어온 경우
+        db.rollback()
+        raise AppError(409, 'NICKNAME_TAKEN', '이미 사용 중인 닉네임이에요')
+    start_session(db, request, response, user.user_id)
+    db.commit()
+    record_activity(db, user.user_id)
+    return LoginResult(nickname=user.nickname, must_change_password=False)
+
+
+@router.post('/auth/login', response_model=LoginResult)
+def login(body: Credentials, request: Request, response: Response, db: Session = Depends(get_db)):
+    key, ip = nickname_key(body.nickname), client_ip(request)
+    check_attempts(db, key, ip)
+    user = find_user(db, body.nickname)
+    if user is None:
+        burn_verify_time(body.password)
+    if user is None or not verify_password(user.password_hash, body.password):
+        db.add(LoginAttempt(nickname_key=key, ip=ip, attempted_at=now_utc()))
+        db.commit()
+        raise AppError(401, 'LOGIN_FAILED', '닉네임 또는 비밀번호가 맞지 않아요')
+    # 아래 두 경우는 비밀번호가 맞았을 때만 알려 줌
+    if user.status == 'suspended':
+        raise AppError(403, 'ACCOUNT_SUSPENDED', '이용이 정지된 계정이에요')
+    if user.must_change_password and user.temp_password_expires_at is not None \
+            and aware(user.temp_password_expires_at) <= now_utc():
+        raise AppError(401, 'TEMP_PASSWORD_EXPIRED', '임시 비밀번호 유효 시간이 지났어요. 다시 요청해 주세요')
+    db.execute(delete(LoginAttempt).where(LoginAttempt.nickname_key == key))
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(body.password)
+    start_session(db, request, response, user.user_id)
+    db.commit()
+    record_activity(db, user.user_id)
+    return LoginResult(nickname=user.nickname, must_change_password=user.must_change_password)
+
+
+@router.post('/auth/logout', status_code=204)
+def logout(request: Request, db: Session = Depends(get_db)):
+    row = current_session(request, db)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    out = Response(status_code=204)
+    clear_session_cookie(out)
+    return out
+
+
+@router.get('/me/account', response_model=Account)
+def account(user_id: int | None = Depends(get_optional_user_id), db: Session = Depends(get_db)):
+    user = db.get(User, user_id) if user_id is not None else None
+    if user is None:
+        return Account(logged_in=False, nickname=None, joined_on=None)
+    return Account(logged_in=True, nickname=user.nickname, joined_on=aware(user.created_at).astimezone(KST).date())
