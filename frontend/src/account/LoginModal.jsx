@@ -4,7 +4,7 @@
 // - 서버 오류 문구(로그인 실패, 닉네임 중복, 시도 횟수 초과, 정지 계정 등)는 서버가 보낸 message를 그대로 표시
 // - 성공하면 onDone(결과) 호출. 결과의 must_change_password가 true면 임시 비밀번호 로그인 (POP-08로 이어짐)
 import { useState } from 'react'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import PasswordInput from './PasswordInput.jsx'
 import { MSG, NICKNAME_MAX, checkNewPassword, isValidNickname } from './rules.js'
@@ -51,9 +51,8 @@ export default function LoginModal({ initialTab = 'login', onClose, onDone }) {
     setBusy(true)
     setError(null)
     try {
-      const call = isSignup ? () => api.signup(nickname, password) : () => api.login(nickname, password)
-      const res = await withDevFallback(call, { nickname, must_change_password: false })
-      onDone({ nickname: res.nickname ?? nickname, mustChangePassword: Boolean(res.must_change_password), password })
+      const res = isSignup ? await api.signup(nickname, password) : await api.login(nickname, password)
+      onDone({ nickname: res.nickname, mustChangePassword: res.must_change_password, password })
     } catch (err) {
       setError(err.message)
       setBusy(false)
