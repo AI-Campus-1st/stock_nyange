@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -435,3 +435,14 @@ class QuestionReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserActivityDay(Base):
+    '''회원별 활동일 (한국 시간 날짜). 로그인 상태의 API 요청마다 기록, 관리자 웹 사용자 통계(DAU·이탈 등)의 기준'''
+
+    __tablename__ = 'user_activity_days'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    activity_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
