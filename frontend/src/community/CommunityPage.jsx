@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
-import { useLearnPreview } from '../learn/learnPreview.jsx'
+import { useGraduated } from '../learn/graduated.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { SAMPLE_ANALYST, SAMPLE_POSTS } from './sampleData.js'
 import { relativeTime, sortPosts } from './sort.js'
@@ -225,10 +225,11 @@ function CommunityBody() {
   )
 }
 
-// 수료 확인: 학습 API 연동 전에는 학습 상태 미리보기(예시 데이터)의 수료 여부 사용
+// 수료 확인 (learn/graduated.jsx). 불러오는 중이면 로딩
 function RequireGraduated({ children }) {
-  const { data } = useLearnPreview()
-  if (data.graduated) return children
+  const { graduated } = useGraduated()
+  if (graduated === null) return <Loading lines={3} />
+  if (graduated) return children
   return (
     <Locked
       title="커뮤니티"

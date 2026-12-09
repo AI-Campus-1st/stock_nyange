@@ -15,6 +15,7 @@ import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/Tab
 import StoreScreen from './store/StoreScreen.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
 import WordsPage from './words/WordsPage.jsx'
+import { GraduatedProvider } from './learn/graduated.jsx'
 import { LearnPreviewProvider } from './learn/learnPreview.jsx'
 import { ToastProvider } from './toast.jsx'
 import { WalletProvider } from './wallet.jsx'
@@ -23,12 +24,14 @@ import { WalletProvider } from './wallet.jsx'
 const PeersPage = lazy(() => import('./peers/PeersPage.jsx'))
 
 // Provider 순서: 보유 코인(WalletProvider)이 로그인 상태(useAuth)를 읽으므로 AuthProvider 안쪽에 둠
+// 수료 여부(GraduatedProvider)는 로그인 상태와 학습 상태 미리보기를 읽으므로 LearnPreviewProvider 안쪽에 둠
 export default function App() {
   return (
     <AuthProvider>
       <ToastProvider>
       <WalletProvider>
       <LearnPreviewProvider>
+      <GraduatedProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<AppLayout variant="tabs" />}>
@@ -55,6 +58,7 @@ export default function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      </GraduatedProvider>
       </LearnPreviewProvider>
       </WalletProvider>
       </ToastProvider>

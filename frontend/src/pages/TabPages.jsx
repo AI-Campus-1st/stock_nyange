@@ -13,6 +13,7 @@ import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx
 import { IconLock } from '../components/icons.jsx'
 import { won } from '../graduation/RewardPickModal.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
+import { useGraduated } from '../learn/graduated.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
@@ -112,7 +113,9 @@ function ChapterProgressCard({ chapter }) {
 }
 
 // SCR-01-E03 수료 후 카드 (E01·E02·E04·E05 대신 표시)
+// - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
 function GraduatedCard({ info }) {
+  const account = info.account?.stock ? info.account : null
   return (
     <article className="panel block block-lime lesson-card">
       <p className="eyebrow">수료 후 학습</p>
@@ -122,8 +125,8 @@ function GraduatedCard({ info }) {
       </Link>
       <div className="actions">
         <Link to="/profile" className="button">
-          모의 계좌 {info.account.stock} {info.account.returnPct > 0 ? '+' : ''}
-          {info.account.returnPct}%
+          모의 계좌
+          {account && ` ${account.stock} ${account.returnPct > 0 ? '+' : ''}${account.returnPct}%`}
         </Link>
         <Link to="/profile" className="button">
           관심 종목
@@ -177,12 +180,13 @@ export function LearnPage() {
 // 순서: E01 안내 → E03 내 종목(수료 전에도 같은 자리에 잠금) → E02 챕터별 목록형
 function ChallengeBody() {
   const { data } = useLearnPreview()
+  const { graduated } = useGraduated() // 맞춤 문제 수는 도전 API 연동 전이라 예시 데이터
 
   return (
     <>
       <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
 
-      {data.graduated ? (
+      {graduated ? (
         <article className="panel block block-lilac">
           <p className="eyebrow">내 종목</p>
           <div className="row-between">

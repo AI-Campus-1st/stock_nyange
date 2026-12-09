@@ -15,6 +15,7 @@ import { ProgressBar } from '../components/Progress.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import WordCard from '../lesson/WordCard.jsx'
+import { useGraduated } from '../learn/graduated.jsx'
 import { SAMPLE_ANSWERS, SAMPLE_QUESTIONS, SAMPLE_WORDS } from '../lesson/sampleLesson.js'
 import { useWallet } from '../wallet.jsx'
 
@@ -214,6 +215,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
 function LessonFlow({ mode, lessonKey }) {
   const { setTrial } = useAuth()
   const { previewGain, reload } = useWallet()
+  const { reload: reloadGraduated } = useGraduated()
   const [load, setLoad] = useState({ loading: true, lesson: null, error: null })
   const [step, setStep] = useState(0) // 0~4: 단어 카드, 5~9: 문제, 10: 결과 (다시 보기는 카드까지만)
   const [graded, setGraded] = useState([]) // 채점 응답 + 단어
@@ -270,8 +272,10 @@ function LessonFlow({ mode, lessonKey }) {
       return
     }
     try {
-      setDone({ data: await api.completeLesson(lesson.lesson_id), error: null })
+      const result = await api.completeLesson(lesson.lesson_id)
+      setDone({ data: result, error: null })
       reload() // 서버가 지급한 코인을 헤더에 반영
+      if (result.course_completed) reloadGraduated() // 수료로 열리는 탭·화면 잠금 해제
     } catch (e) {
       setDone({ data: null, error: e.message })
     }

@@ -2,11 +2,11 @@
 // - NavLink가 현재 주소와 비교해 현재 탭에 aria-current="page"를 붙임 (CSS로 강조)
 // - 비로그인 시 학습 외 탭에 잠금 아이콘과 "로그인하면 열려요" 안내
 // - [커뮤니티](심화)는 수료 사용자만 이용. 로그인했어도 수료 전이면 잠금 아이콘과 "수료 후 열려요"
-// - 학습 API 연동 전에는 수료 여부를 학습 상태 미리보기(예시 데이터)에서 읽음
+// - 수료 여부는 learn/graduated.jsx (불러오는 중이면 잠금으로 표시)
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { IconChallenge, IconCommunity, IconLearn, IconLock, IconProfile, IconWords } from '../components/icons.jsx'
-import { useLearnPreview } from '../learn/learnPreview.jsx'
+import { useGraduated } from '../learn/graduated.jsx'
 
 // access: 'all'(누구나) / 'login'(로그인) / 'graduated'(수료)
 export const TABS = [
@@ -27,12 +27,12 @@ function lockMessage(access, isLoggedIn, graduated) {
 
 export default function TabBar() {
   const { isLoggedIn } = useAuth()
-  const { data } = useLearnPreview()
+  const { graduated } = useGraduated()
 
   return (
     <nav className="tabbar" aria-label="주요 메뉴">
       {TABS.map(({ to, label, Icon, access }) => {
-        const lock = lockMessage(access, isLoggedIn, data.graduated)
+        const lock = lockMessage(access, isLoggedIn, graduated)
         return (
           <NavLink key={to} to={to} className="tab" title={lock ?? undefined}>
             <span className="tab-icon">

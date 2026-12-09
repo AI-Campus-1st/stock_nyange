@@ -965,13 +965,14 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 프로필 응답 예시 (`GET /api/me/profile`)
 
+- `study_days`는 총 학습일 (레슨을 1개 이상 완료한 날짜 수, 수료 화면 SCR-05-E01)
 - `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). `recent_badge`는 가장 최근에 받은 배지, `badges_earned` / `badges_total`은 받은 배지 수 / 전체 배지 수(7)
 - `week`는 학습 홈과 같은 계산. `chapters[].status`: `done`(레슨 모두 완료) / `open` / `locked`, `correct` / `total`은 맞힌 단어 수 / 레슨 단어 수
 - 챕터별 레슨 목록과 레슨 상태는 `GET /api/learn/chapters`
 
 ```json
 {
-  "graduated": false, "completed_on": null, "level": 1, "xp": 70, "level_xp": 70, "level_xp_total": 100,
+  "graduated": false, "completed_on": null, "study_days": 2, "level": 1, "xp": 70, "level_xp": 70, "level_xp_total": 100,
   "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
   "recent_badge": {"code": "first_lesson", "name": "첫 레슨", "earned_on": "2026-12-09"}, "badges_earned": 1, "badges_total": 7,
   "chapters": [

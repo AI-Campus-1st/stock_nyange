@@ -23,7 +23,7 @@ def two_days(db, user):
 def test_profile_before_learning(user, db_session):
     with db_session() as db:
         p = profile(db, user, DAY)
-    assert (p.graduated, p.level, p.xp, p.recent_badge, p.badges_earned) == (False, 1, 0, None, 0)
+    assert (p.graduated, p.study_days, p.level, p.xp, p.recent_badge, p.badges_earned) == (False, 0, 1, 0, None, 0)
     assert p.week.done_days == 0
     assert [(c.chapter_no, c.status, c.correct, c.total, c.lessons_done, c.lessons_total) for c in p.chapters] == [
         (1, 'open', 0, 8, 0, 2), (2, 'locked', 0, 1, 0, 1)]
@@ -38,6 +38,7 @@ def test_profile_after_two_days(user, db_session):
         p = profile(db, user, NEXT)
     # 경험치: 정답 (3 + 4) × 10 = 70 (finish는 완료 API를 거치지 않아 레슨 완료 경험치 없음)
     assert (p.level, p.xp, p.level_xp, p.level_xp_total) == (1, 70, 70, 100)
+    assert p.study_days == 2  # 이틀에 걸쳐 레슨 1개씩 완료
     assert (p.badges_earned, p.badges_total, p.recent_badge.code, p.recent_badge.name) == (2, 7, 'chapter_1', '1장 완료')
     assert (p.week.done_days, p.week.days[2:4]) == (2, [True, True])  # 수·목
     ch1, ch2 = p.chapters

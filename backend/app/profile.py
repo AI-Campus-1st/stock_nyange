@@ -3,6 +3,7 @@
 프로필
 - 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지 수 / 전체 배지 수, 최근 배지(app.badges)
 - 이번 주 목표와 연속 달성 주는 학습 홈(GET /api/learn/today)과 같은 계산
+- 총 학습일: 레슨(오늘의 레슨·추가 학습)을 1개 이상 완료한 날짜 수 (수료 화면 SCR-05-E01)
 - 챕터 지도: 챕터 상태(done / open / locked), 맞힌 단어 수 / 레슨 단어 수, 완료 레슨 수 / 레슨 수
   - 레슨 목록과 레슨별 상태는 챕터 목록(GET /api/learn/chapters)에서 조회
 
@@ -46,6 +47,7 @@ class ProfileChapter(BaseModel):
 class Profile(BaseModel):
     graduated: bool
     completed_on: date | None  # 수료일
+    study_days: int  # 총 학습일 (레슨을 완료한 날짜 수)
     level: int
     xp: int
     level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (경험치 막대)
@@ -105,7 +107,9 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
                                   total=p.total, lessons_done=sum(x.status == 'done' for x in c.lessons),
                                   lessons_total=len(c.lessons)))
     return Profile(graduated=row is not None and row.completed_on is not None,
-                   completed_on=row.completed_on if row else None, level=row.level if row else 1,
+                   completed_on=row.completed_on if row else None,
+                   study_days=len({p.learned_on for p in progress.rows.values() if p.completed_at is not None}),
+                   level=row.level if row else 1,
                    xp=row.xp if row else 0, level_xp=(row.xp if row else 0) % XP_PER_LEVEL,
                    level_xp_total=XP_PER_LEVEL, week=week_of(db, user_id, progress, today),
                    recent_badge=max(badges, key=lambda b: b.earned_on or date.min) if badges else None,
