@@ -21,11 +21,13 @@ import { useAuth } from '../auth.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { STAGES } from '../learn/sampleData.js'
 import { useToast } from '../toast.jsx'
+import { useWallet } from '../wallet.jsx'
 
 export default function AccountPage() {
   const { user, isLoggedIn, mustChangePassword, trialRecord, clearTrial, logIn, passwordChanged, logOut } = useAuth()
   const { stage, setStage } = useLearnPreview()
   const { showToast } = useToast()
+  const { reload: reloadWallet } = useWallet()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -67,9 +69,13 @@ export default function AccountPage() {
     else afterLogin(trial)
   }
 
-  function handleTrialDone() {
+  function handleTrialDone(saved) {
     clearTrial()
     navigate('/learn')
+    if (saved) {
+      reloadWallet() // 이관하며 지급한 코인을 헤더에 반영
+      showToast('체험 기록을 저장했어요')
+    }
   }
 
   async function handleLogout() {

@@ -76,3 +76,58 @@ def test_member_lesson_unchanged(client, user):
     '''회원(개발용 헤더)은 지금처럼 DB에 기록되는 레슨'''
     body = client.post(START[0], json=START[1]).json()
     assert body['lesson_id'] and client.get('/api/learn/trial').json() is None
+
+
+# ---------- 이관 (POST /api/me/import-session) ----------
+
+def test_import_trial_like_member_lesson(web, user, db_session):
+    from app.models import CoinLedger, UserLearning
+    from app.xp import XP_CORRECT, XP_LESSON
+    lesson = play(web, right=3)
+    signup(web)
+    r = web.post('/api/me/import-session')
+    body = r.json()
+    assert r.status_code == 200 and body['imported'] and body['lesson']['xp_gained'] == XP_LESSON + XP_CORRECT * 3
+    assert body['lesson']['new_badges']  # 첫 레슨 배지 등 로그인 후 레슨을 마친 것과 같은 보상
+
+    with db_session() as db:
+        uid = db.scalar(select(UserWord.user_id).limit(1))
+        row = db.get(UserLessonProgress, (uid, lesson['lesson_id']))
+        assert row.completed_at is not None and row.session_kind == 'today'
+        assert list(row.question_ids) == [q['question_id'] for q in lesson['questions']]  # 체험 때와 같은 문제
+        statuses = sorted(db.scalars(select(UserWord.status).where(UserWord.user_id == uid)))
+        assert statuses == ['correct'] * 3 + ['retry'] * 2  # 단어장 반영
+        assert db.scalar(select(func.count()).select_from(UserWordAnswer).where(UserWordAnswer.user_id == uid)) == 5
+        assert db.get(UserLearning, uid).xp == XP_LESSON + XP_CORRECT * 3
+        assert db.scalar(select(func.count()).select_from(CoinLedger).where(CoinLedger.user_id == uid)) >= 4  # 레슨 완료 + 정답 3
+    assert web.get('/api/learn/trial').json() is None  # 체험 기록 삭제
+    assert web.post('/api/me/import-session').json()['error']['code'] == 'TRIAL_NOT_FOUND'  # 두 번 이관 안 됨
+    again = start(web)  # 회원 오늘의 레슨은 이미 마침
+    assert again.json()['error']['code'] == 'TODAY_LESSON_DONE'
+
+
+def test_import_keeps_existing_account_record(web, user, db_session):
+    signup(web, '냥이2')
+    member = start(web).json()  # 회원으로 1장 첫 레슨 시작
+    web.post('/api/auth/logout')
+    play(web, right=5)
+    assert web.post('/api/auth/login', json={'nickname': '냥이2', 'password': PASSWORD}).status_code == 200
+    r = web.post('/api/me/import-session').json()
+    assert r == {'imported': False, 'lesson': None}
+    with db_session() as db:  # 계정 기록(시작만 한 상태) 유지
+        uid = db.scalar(select(UserLessonProgress.user_id).where(UserLessonProgress.lesson_id == member['lesson_id']))
+        assert db.get(UserLessonProgress, (uid, member['lesson_id'])).completed_at is None
+    assert web.get('/api/learn/trial').json() is None
+
+
+def test_discard_trial(web, user):
+    play(web)
+    signup(web)
+    assert web.delete('/api/learn/trial').status_code == 204
+    assert web.get('/api/learn/trial').json() is None
+    assert web.post('/api/me/import-session').status_code == 404
+
+
+def test_import_requires_login(web, user):
+    play(web)
+    assert web.post('/api/me/import-session').status_code == 401

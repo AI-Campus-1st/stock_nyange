@@ -103,6 +103,7 @@ export const api = {
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   account: () => request('/api/me/account'),
   trial: () => request('/api/learn/trial'),
+  discardTrial: () => request('/api/learn/trial', { method: 'DELETE' }),
   changePassword: (currentPassword, newPassword) =>
     request('/api/me/password', {
       method: 'PUT',
