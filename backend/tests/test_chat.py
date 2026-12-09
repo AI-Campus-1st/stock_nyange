@@ -11,7 +11,7 @@ from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, web_source_cards
-from app.chat.retrieval import Chunk, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations
+from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations
 from app.config import get_settings
 from tests.conftest import user_id_of
 
@@ -357,3 +357,19 @@ def test_clean_web_text_and_cards():
     cards = web_source_cards([{'title': '', 'url': 'https://a.kr/x?id=1&utm_source=openai'}])
     assert cards == [{'n': 1, 'source_type': 'web', 'label': '웹 검색', 'title': 'a.kr', 'publisher': 'a.kr',
                       'published_at': '', 'url': 'https://a.kr/x?id=1'}]
+
+
+def test_find_corp_falls_back_to_latest_disclosure(db_session):
+    '''corp_master가 비어 있으면 공시 원문에서 같은 이름 중 가장 최근 공시한 회사'''
+    from sqlalchemy import text
+    db = db_session()
+    db.execute(text('CREATE TABLE corp_master (corp_code TEXT, corp_name TEXT, stock_code TEXT, listed_on DATE, delisted_on DATE)'))
+    db.execute(text('CREATE TABLE raw_disclosures (rcept_no TEXT, corp_code TEXT, corp_name TEXT, stock_code TEXT, rcept_dt DATE)'))
+    db.execute(text("INSERT INTO raw_disclosures VALUES ('1', '00144155', 'SK', '003600', '2015-01-02'), "
+                    "('2', '00181712', 'SK', '034730', '2026-03-11'), ('3', '00139889', 'SKC', '011790', '2026-03-11')"))
+    retriever = PgVectorRetriever(db)
+    assert retriever.find_corp('SK') == '00181712'
+    assert retriever.find_corp('011790') == '00139889'
+    assert retriever.find_corp('없는회사') is None
+    db.execute(text("INSERT INTO corp_master VALUES ('99999999', 'SK', '034730', '2009-11-11', NULL)"))
+    assert retriever.find_corp('SK') == '99999999'  # corp_master가 있으면 먼저 사용
