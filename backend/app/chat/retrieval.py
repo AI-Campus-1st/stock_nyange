@@ -143,10 +143,17 @@ class PgVectorRetriever:
         self.db = db
 
     def find_corp(self, stock: str) -> str | None:
-        '''회사명 또는 6자리 종목코드 → corp_code. 같은 이름이 여러 개면 상장 중인 회사 우선'''
+        '''회사명 또는 6자리 종목코드 → corp_code. 같은 이름이 여러 개면 상장 중인 회사 우선
+
+        - corp_master에 없으면 공시 원문(raw_disclosures)에서 가장 최근 공시한 회사로 찾음
+          (corp_master 적재 전에도 공시 근거를 그 회사로 좁히기 위함. 근거 문서가 공시라 범위가 같음)
+        '''
         column = 'stock_code' if is_stock_code(stock) else 'corp_name'
-        return self.db.execute(text(
+        found = self.db.execute(text(
             f'SELECT corp_code FROM corp_master WHERE {column} = :v ORDER BY delisted_on IS NOT NULL, listed_on DESC NULLS LAST LIMIT 1'
+        ), {'v': stock}).scalar()
+        return found or self.db.execute(text(
+            f'SELECT corp_code FROM raw_disclosures WHERE {column} = :v ORDER BY rcept_dt DESC LIMIT 1'
         ), {'v': stock}).scalar()
 
     def completed_chapters(self, user_id: int) -> set[int]:

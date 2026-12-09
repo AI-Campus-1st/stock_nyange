@@ -47,3 +47,9 @@ def test_fixed_messages_end_with_nyang():
                     prompts.WEB_NOTICE]:
         assert apply_nyang(message).rstrip('.?').endswith('냥')
     assert apply_nyang(prompts.NO_EVIDENCE_MESSAGE) == '이 앱에서는 정확한 정보를 찾아볼 수 없다냥. 대신 일반적인 정보를 찾아볼까냥?'
+
+
+def test_leading_self_intro_is_removed():
+    assert apply_nyang('냥이야. 공시불이행 때문이다.') == '공시불이행 때문이다냥.'
+    assert apply_nyang('냥이가 쉽게 정리하면, 사채를 사들일 권리를 정했다.') == '사채를 사들일 권리를 정했다냥.'
+    assert apply_nyang('냥이는 주식 질문만 답할 수 있다.') == '냥이는 주식 질문만 답할 수 있다냥.'  # 고정 문구는 유지
