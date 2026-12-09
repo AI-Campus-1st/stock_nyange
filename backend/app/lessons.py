@@ -23,12 +23,13 @@
 - 같은 단어는 하루 1번만 기록에 반영. 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답
 - 반영한 답안은 답안 기록(user_word_answers)에 풀이일·문항·결과로 남김 (단어장 테스트 기록)
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
+- 기록에 반영한 정답은 경험치 지급 (app.xp)
 
 다시 보기 (GET /api/learn/lessons/{id}): 완료한 레슨의 단어 카드만. 기록을 바꾸지 않음
 학습 홈 (GET /api/learn/today), 챕터 목록 (GET /api/learn/chapters)
 
 - 날짜는 한국 시간 기준. 로그인 사용자만 (체험 모드는 화면의 예시 레슨 사용)
-- 경험치·레벨, 주간 목표 연속 달성 주 갱신, 배지는 미구현 (연속 달성 주는 저장된 값만 응답)
+- 배지는 미구현. 경험치·레벨·연속 달성 주는 app.xp
 '''
 
 import random
@@ -48,9 +49,9 @@ from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
                         UserLessonProgress, UserWord, UserWordAnswer)
 from app.store.service import award_coins
+from app.xp import WEEK_GOAL, XP_CORRECT, add_xp, current_streak
 
 LESSON_QUESTIONS = 5
-WEEK_GOAL = 5
 
 router = APIRouter(prefix='/api')
 
@@ -364,6 +365,8 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
             word.wrong_count = (word.wrong_count or 0) + 1
         db.add(UserWordAnswer(user_id=user_id, term=q.term, category=q.term_category, solved_on=today,
                               question_id=q.question_id, result=result))
+        if result == 'correct':
+            add_xp(db, user_id, XP_CORRECT)
         try:
             db.commit()
         except IntegrityError:  # 같은 단어 답안이 동시에 들어와 먼저 기록된 경우. 채점 결과만 응답
@@ -392,7 +395,7 @@ def week_of(db: Session, user_id: int, progress: Progress, today: date) -> Week:
     done_days = {p.learned_on for p in progress.rows.values()
                  if p.session_kind == 'today' and p.completed_at is not None and monday <= p.learned_on <= today}
     days = [monday + timedelta(days=i) in done_days for i in range(7)]
-    streak = db.scalar(select(UserLearning.streak_weeks).where(UserLearning.user_id == user_id)) or 0
+    streak = current_streak(db.get(UserLearning, user_id), today)
     return Week(done_days=sum(days), goal=WEEK_GOAL, streak_weeks=streak, days=days)
 
 

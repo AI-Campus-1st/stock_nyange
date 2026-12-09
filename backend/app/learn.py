@@ -5,6 +5,8 @@
   - 시작 기록이 없으면 409 LESSON_NOT_STARTED. 이미 완료한 레슨이면 기록을 바꾸지 않고 현재 상태만 응답
 - 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
 - 코인: 레슨 완료, 챕터 완료 보상 (같은 레슨·챕터는 1번만, store.service.award_coins)
+- 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
+  - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
 
 수료
 - 수료 조건 챕터(`learn_chapters.required_for_completion`)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록
@@ -25,8 +27,9 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
-from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress
+from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress, UserWordAnswer
 from app.store.service import award_coins
+from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
 EXTRA_DAILY_LIMIT = 4
@@ -41,6 +44,10 @@ class LessonComplete(BaseModel):
     unlocked_chapter: int | None  # 챕터 완료로 열린 다음 챕터 번호. 마지막 챕터면 None
     course_completed: bool  # 수료 여부
     completed_on: date | None  # 수료일
+    xp_gained: int  # 이 레슨에서 얻은 경험치 (레슨 완료 + 정답)
+    xp: int  # 누적 경험치
+    level: int
+    level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (0 ~ XP_PER_LEVEL - 1)
 
 
 def today_kst() -> date:
@@ -91,6 +98,15 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     if progress.completed_at is None:
         # shortcut: 5문제를 모두 풀었는지는 확인하지 않음. 답안 제출 API(POST /api/learn/answers) 구현 시 그 기록으로 확인
         progress.completed_at = datetime.now(timezone.utc)
+        add_xp(db, user_id, XP_LESSON)
+        if progress.session_kind == 'today':
+            db.flush()
+            monday = monday_of(progress.learned_on)
+            done_days = db.scalar(select(func.count(func.distinct(UserLessonProgress.learned_on))).where(
+                UserLessonProgress.user_id == user_id, UserLessonProgress.session_kind == 'today',
+                UserLessonProgress.completed_at.is_not(None),
+                UserLessonProgress.learned_on.between(monday, progress.learned_on)))
+            update_streak(db, user_id, progress.learned_on, done_days)
         db.commit()
     award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
 
@@ -100,9 +116,15 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
         unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
     completed_on = update_completion(db, user_id, today)
+    correct = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
+        UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
+        UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct'))
+    xp = db.scalar(select(UserLearning.xp).where(UserLearning.user_id == user_id)) or 0
     return LessonComplete(lesson_id=lesson_id, remaining_extra=remaining_extra(db, user_id, today),
                           chapter_completed=chapter_completed, unlocked_chapter=unlocked,
-                          course_completed=completed_on is not None, completed_on=completed_on)
+                          course_completed=completed_on is not None, completed_on=completed_on,
+                          xp_gained=XP_LESSON + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
+                          level_xp=xp % XP_PER_LEVEL)
 
 
 def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> int:

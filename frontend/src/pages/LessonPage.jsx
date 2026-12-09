@@ -1,6 +1,6 @@
 // SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기]). screen_spec 6절
 // - 주소: /lesson/today(오늘의 레슨), /lesson/extra(추가 학습), /lesson/{번호}?mode=review(다시 보기)
-// - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04)
+// - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04, 맞힌 수·얻은 경험치·코인)
 // - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
 // - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
@@ -120,6 +120,11 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
         <p className="result-score">
           {correct} / {graded.length} 맞혔어요
         </p>
+        {complete?.xp_gained != null && (
+          <p className="small">
+            경험치 +{complete.xp_gained} · Lv.{complete.level}
+          </p>
+        )}
         {complete?.coins && <CoinRows coins={complete.coins} onShown={onCoinsShown} />}
       </article>
 

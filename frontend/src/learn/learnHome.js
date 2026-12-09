@@ -49,7 +49,7 @@ export function toHomeData(d, sample) {
 }
 
 // 프로필 응답 + 학습 기록 응답 → 프로필 탭 데이터
-// - 레벨 규칙이 아직 없어 경험치 막대 비율(xpPct)은 null (화면은 경험치 숫자만 표시)
+// - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
 // - 배지 종류 목록이 아직 없어 전체 배지 수(badges.total)는 null
 export function toProfileData([p, rec], sample) {
   return {
@@ -59,7 +59,7 @@ export function toProfileData([p, rec], sample) {
     profile: {
       level: p.level,
       xp: p.xp,
-      xpPct: null,
+      xpPct: Math.round((p.level_xp / p.level_xp_total) * 100),
       recentBadge: p.recent_badge?.code ?? null,
       badges: { earned: p.badges_earned, total: null },
       chapters: p.chapters.map((c) => ({

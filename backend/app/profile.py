@@ -1,7 +1,7 @@
 '''프로필 탭: 학습 현황·챕터 지도(GET /api/me/profile), 학습 달력·레슨 기록·배지(GET /api/me/learning) (F-34, F-38)
 
 프로필
-- 학습 현황: 레벨·경험치·받은 배지는 user_learning에 저장된 값 그대로 (지급 기능은 미구현이라 기본값 Lv.1, 경험치 0, 배지 없음)
+- 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지(지급 기능 미구현이라 아직 없음)
 - 이번 주 목표와 연속 달성 주는 학습 홈(GET /api/learn/today)과 같은 계산
 - 챕터 지도: 챕터 상태(done / open / locked), 맞힌 단어 수 / 레슨 단어 수, 완료 레슨 수 / 레슨 수
   - 레슨 목록과 레슨별 상태는 챕터 목록(GET /api/learn/chapters)에서 조회
@@ -25,8 +25,9 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.learn import today_kst
-from app.lessons import WEEK_GOAL, Progress, Week, chapter_progress, chapters, week_of
+from app.lessons import Progress, Week, chapter_progress, chapters, week_of
 from app.models import LearnQuestion, UserLearning, UserWordAnswer
+from app.xp import WEEK_GOAL, XP_PER_LEVEL, current_streak
 
 router = APIRouter(prefix='/api')
 
@@ -51,6 +52,8 @@ class Profile(BaseModel):
     completed_on: date | None  # 수료일
     level: int
     xp: int
+    level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (경험치 막대)
+    level_xp_total: int  # 한 레벨에 필요한 경험치
     week: Week
     recent_badge: Badge | None
     badges_earned: int
@@ -110,7 +113,8 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
                                   lessons_total=len(c.lessons)))
     return Profile(graduated=row is not None and row.completed_on is not None,
                    completed_on=row.completed_on if row else None, level=row.level if row else 1,
-                   xp=row.xp if row else 0, week=week_of(db, user_id, progress, today),
+                   xp=row.xp if row else 0, level_xp=(row.xp if row else 0) % XP_PER_LEVEL,
+                   level_xp_total=XP_PER_LEVEL, week=week_of(db, user_id, progress, today),
                    recent_badge=max(badges, key=lambda b: b.earned_on or date.min) if badges else None,
                    badges_earned=len(badges), chapters=out)
 
@@ -159,7 +163,7 @@ def learning(db: Session, user_id: int, today: date, month: date | None = None, 
     progress = Progress(db, user_id)
     row = learning_row(db, user_id)
     logs, has_more = lesson_logs(db, user_id, progress, offset, limit)
-    return Learning(calendar=calendar(progress, month or today.replace(day=1), row.streak_weeks if row else 0),
+    return Learning(calendar=calendar(progress, month or today.replace(day=1), current_streak(row, today)),
                     lessons=logs, has_more=has_more, badges=badges_of(row))
 
 
