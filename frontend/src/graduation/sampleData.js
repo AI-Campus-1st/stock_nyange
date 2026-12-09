@@ -40,5 +40,5 @@ export const SAMPLE_REWARD_OPTIONS = {
   ],
 }
 
-// SCR-05-E01 수료 배지의 수료일·총 학습일 (학습 API 연동 전 예시). 받은 배지 수는 프로필 예시 데이터 사용
+// SCR-05-E01 수료 배지의 수료일·총 학습일 (개발 서버에 프로필 API가 없을 때 예시). 받은 배지 수는 프로필 예시 데이터 사용
 export const SAMPLE_GRADUATION = { completedOn: '2026-12-08', studyDays: 27 }

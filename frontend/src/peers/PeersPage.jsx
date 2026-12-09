@@ -10,7 +10,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { api } from '../api.js'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import TermTip from '../components/TermTip.jsx'
-import { useLearnPreview } from '../learn/learnPreview.jsx'
+import { useGraduated } from '../learn/graduated.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { SIMILAR_THRESHOLD, devPeers } from './devPeers.js'
 
@@ -320,11 +320,17 @@ function PeersBody({ code }) {
 
 export default function PeersPage() {
   const { code } = useParams()
-  const { data } = useLearnPreview()
+  const { graduated } = useGraduated()
   return (
     <section className="page">
       <RequireLogin title="업종 대장주 비교">
-        {data.graduated ? <PeersBody code={code} /> : <Locked title="업종 대장주 비교" condition="수료 후 열려요" />}
+        {graduated === null ? (
+          <Loading />
+        ) : graduated ? (
+          <PeersBody code={code} />
+        ) : (
+          <Locked title="업종 대장주 비교" condition="수료 후 열려요" />
+        )}
       </RequireLogin>
     </section>
   )

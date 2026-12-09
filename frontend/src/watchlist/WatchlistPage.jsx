@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
+import { useGraduated } from '../learn/graduated.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { WATCHLIST_LIMIT, devAdd, devRemove, devSearch, useDevWatchlist } from './devWatchlist.js'
@@ -250,12 +251,18 @@ function WatchlistBody() {
 }
 
 export default function WatchlistPage() {
-  const { data } = useLearnPreview()
+  const { graduated } = useGraduated()
   return (
     <section className="page">
       <h1 className="page-title">관심 종목 관리</h1>
       <RequireLogin title="관심 종목">
-        {data.graduated ? <WatchlistBody /> : <Locked title="관심 종목" condition="수료 후 열려요" />}
+        {graduated === null ? (
+          <Loading />
+        ) : graduated ? (
+          <WatchlistBody />
+        ) : (
+          <Locked title="관심 종목" condition="수료 후 열려요" />
+        )}
       </RequireLogin>
     </section>
   )

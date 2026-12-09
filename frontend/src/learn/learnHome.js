@@ -3,10 +3,12 @@
 // - 프로필 탭: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
 // - 응답을 화면이 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌
 // - API가 없으면(개발 서버) 예시 데이터 사용. 이때만 계정 화면의 학습 상태 미리보기가 적용됨
-// - 프로필 탭 모의 계좌는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
-// - 학습 탭 수료 후 카드와 이번 주 맞춤 문제 수는 아직 예시 데이터
+// - 수료 화면(SCR-05): 프로필 API의 수료 여부·수료일·총 학습일·받은 배지 수
+// - 모의 계좌(프로필 탭 카드, 학습 탭 수료 후 카드)는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
+// - 이번 주 맞춤 문제 수는 아직 예시 데이터
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import { SAMPLE_GRADUATION } from '../graduation/sampleData.js'
 import { useLearnPreview } from './learnPreview.jsx'
 
 const WEEK_DAYS = ['월', '화', '수', '목', '금', '토', '일']
@@ -21,7 +23,7 @@ const toWeek = (w) => ({
   days: WEEK_DAYS.map((label, i) => ({ label, done: w.days[i] })),
 })
 
-export function toHomeData(d, sample) {
+export function toHomeData([d, account], sample) {
   const t = d.today_lesson
   const x = d.next_extra
   return {
@@ -45,7 +47,10 @@ export function toHomeData(d, sample) {
       correct: d.chapter.correct,
       total: d.chapter.total,
     },
-    afterGraduation: sample.afterGraduation,
+    afterGraduation: {
+      weeklyQuestions: sample.afterGraduation.weeklyQuestions,
+      account: toAccount(account),
+    },
   }
 }
 
@@ -75,15 +80,37 @@ const toAccount = (a) =>
       }
     : a
 
-// 수료 사용자는 모의 계좌도 불러옴
-// - REWARD_NOT_CLAIMED(아직 종목을 안 받음)는 null, 그 밖의 오류는 모의 계좌 카드에만 표시하고 프로필은 그대로 보여 줌
+// 수료 사용자만 모의 계좌를 불러옴
+// - REWARD_NOT_CLAIMED(아직 종목을 안 받음)는 null, 그 밖의 오류는 { error }로 바꿔 카드에만 표시 (화면 전체는 그대로)
+const loadAccount = (graduated) =>
+  graduated
+    ? api.mockAccount().catch((e) => (e.code === 'REWARD_NOT_CLAIMED' ? null : { error: e.message }))
+    : Promise.resolve(null)
+
+async function loadHome() {
+  const d = await api.learnToday()
+  return [d, await loadAccount(d.graduated)]
+}
+
 async function loadProfile() {
   const [p, rec] = await Promise.all([api.profile(), api.learning()])
-  const account = p.graduated
-    ? await api.mockAccount().catch((e) => (e.code === 'REWARD_NOT_CLAIMED' ? null : { error: e.message }))
-    : null
-  return [p, rec, account]
+  return [p, rec, await loadAccount(p.graduated)]
 }
+
+// 프로필 응답 → 수료 화면(SCR-05-E01) 데이터
+const toGraduation = (p) => ({
+  graduated: p.graduated,
+  completedOn: p.completed_on,
+  studyDays: p.study_days,
+  badgesEarned: p.badges_earned,
+})
+
+// 예시 데이터(개발 서버) → 수료 화면 데이터. 수료 여부는 계정 화면 학습 상태 미리보기를 따름
+const sampleGraduation = (sample) => ({
+  graduated: sample.graduated,
+  ...SAMPLE_GRADUATION,
+  badgesEarned: sample.profile.badges.earned,
+})
 
 // 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 탭 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
@@ -118,8 +145,9 @@ export function toProfileData([p, rec, account], sample) {
 // API 응답을 불러와 화면 데이터로 바꾸는 공통 훅
 // - enabled: 로그인 사용자일 때만 불러옴 (체험 모드는 예시 데이터)
 // - API가 없으면(notImplemented) 예시 데이터, 그 밖의 오류는 error
+// - fromSample: 예시 데이터를 화면 데이터 모양으로 바꿈 (기본은 그대로 사용)
 // - 반환: { data, loading, error, reload }
-function useSampleBacked(enabled, load, toData) {
+function useSampleBacked(enabled, load, toData, fromSample = (s) => s) {
   const { data: sample } = useLearnPreview()
   const [state, setState] = useState({ data: null, dev: false, error: null })
   const [tick, setTick] = useState(0)
@@ -145,16 +173,20 @@ function useSampleBacked(enabled, load, toData) {
   }, [enabled, tick]) // load·toData는 화면마다 고정이라 의존성에서 제외
 
   const reload = () => setTick((n) => n + 1)
-  if (!enabled || state.dev) return { data: sample, loading: false, error: null, reload }
+  if (!enabled || state.dev) return { data: fromSample(sample), loading: false, error: null, reload }
   if (state.error) return { data: null, loading: false, error: state.error, reload }
   if (!state.data) return { data: null, loading: true, error: null, reload }
   return { data: toData(state.data, sample), loading: false, error: null, reload }
 }
 
 export function useLearnHome(enabled) {
-  return useSampleBacked(enabled, api.learnToday, toHomeData)
+  return useSampleBacked(enabled, loadHome, toHomeData)
 }
 
 export function useProfileData(enabled) {
   return useSampleBacked(enabled, loadProfile, toProfileData)
+}
+
+export function useGraduation(enabled) {
+  return useSampleBacked(enabled, api.profile, toGraduation, sampleGraduation)
 }
