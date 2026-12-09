@@ -1,6 +1,6 @@
 // 진행 막대 2종
 // - GoalBar: 주간 목표 "N/5일" (SCR-01-E04). 목표 칸 수만큼 점을 찍고, 완료한 날까지 채움
-// - ProgressBar: 챕터 진도 "맞힌 문제 N / 전체 M문제" (SCR-01-E05, SCR-08-E02)
+// - ProgressBar: 챕터 진도 "맞힌 단어 N / 전체 M단어" (SCR-01-E05, SCR-08-E02)
 // - 채운 막대는 바깥 막대(position: relative) 위에 겹친 안쪽 막대(position: absolute)의 너비(%)로 표시
 
 export function GoalBar({ done, goal }) {

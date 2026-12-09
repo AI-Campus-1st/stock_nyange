@@ -1,15 +1,16 @@
 // 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
-// - 학습 API(F-34 등, B 담당) 연동 전에는 learn/sampleData.js 예시 데이터 사용.
-//   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인
+// - 학습 탭은 학습 홈 API(learn/learnHome.js). 도전·프로필 탭은 학습 API 연동 전이라 learn/sampleData.js 예시 데이터 사용
+//   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
-import { Empty, Loading, Locked } from '../components/StatusView.jsx'
+import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
+import { useLearnHome } from '../learn/learnHome.js'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
@@ -90,14 +91,14 @@ function ExtraLessonCard({ extra }) {
   )
 }
 
-// SCR-01-E05 챕터 진도: 그 장 학습 탭 전체 문항 중 맞힌 문항 수
+// SCR-01-E05 챕터 진도: 그 장 레슨 단어 중 맞힌 단어 수 (단어마다 테스트 1번)
 function ChapterProgressCard({ chapter }) {
   return (
     <article className="panel">
       <div className="row-between">
         <strong>{chapter.name}</strong>
         <span className="small">
-          맞힌 문제 {chapter.correct} / 전체 {chapter.total}문제
+          맞힌 단어 {chapter.correct} / 전체 {chapter.total}단어
         </span>
       </div>
       <ProgressBar value={chapter.correct} total={chapter.total} label={`${chapter.name} 진도`} />
@@ -129,7 +130,10 @@ function GraduatedCard({ info }) {
 
 export function LearnPage() {
   const { isLoggedIn } = useAuth()
-  const { data } = useLearnPreview()
+  const { data, loading, error, reload } = useLearnHome(isLoggedIn)
+
+  if (loading) return <section className="page"><h1 className="page-title">학습</h1><Loading lines={4} /></section>
+  if (error) return <section className="page"><h1 className="page-title">학습</h1><ErrorState message={error} onRetry={reload} /></section>
 
   // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
   if (!isLoggedIn) {
@@ -149,10 +153,14 @@ export function LearnPage() {
         <GraduatedCard info={data.afterGraduation} />
       ) : (
         <>
-          <WeeklyGoalCard week={data.week} lessonDone={data.todayLesson.completed} />
-          <TodayLessonCard lesson={data.todayLesson} />
-          {data.todayLesson.completed && <ExtraLessonCard extra={data.extra} />}
-          <ChapterProgressCard chapter={data.chapter} />
+          <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
+          {data.todayLesson ? (
+            <TodayLessonCard lesson={data.todayLesson} />
+          ) : (
+            <Empty title="모든 레슨을 마쳤어요" hint="새 레슨이 추가되면 여기에 보여요" />
+          )}
+          {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
+          {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
         </>
       )}
     </section>
@@ -302,7 +310,7 @@ function ProfileBody() {
                   {c.status === 'locked' && <IconLock />} {c.no}장 {c.name}
                 </span>
                 <span className="small">
-                  {c.status === 'locked' ? `${c.no - 1}장 레슨을 모두 완료하면 열려요` : `맞힌 문제 ${c.correct} / 전체 ${c.total}문제`}
+                  {c.status === 'locked' ? `${c.no - 1}장 레슨을 모두 완료하면 열려요` : `맞힌 단어 ${c.correct} / 전체 ${c.total}단어`}
                 </span>
               </div>
               {c.status !== 'locked' && (

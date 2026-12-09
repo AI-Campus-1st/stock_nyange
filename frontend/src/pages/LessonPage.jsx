@@ -3,8 +3,10 @@
 // - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04)
 // - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
-// - 레슨 API(시작·답안·다시 보기) 구현 전에는 개발 모드 예시 레슨(lesson/sampleLesson.js)으로 대체
+// - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
 //   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
+// - 체험 모드는 로그인 전이라 레슨 API를 쓸 수 없어 예시 레슨 사용 (서버 체험 세션 구현 전)
+// - 테스트 문제가 없는 레슨(단어 문항이 아직 없는 단어만 있음)은 카드 다음에 바로 레슨 완료
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
@@ -207,9 +209,11 @@ function LessonFlow({ mode, lessonKey }) {
   function fetchLesson() {
     setLoad({ loading: true, lesson: null, error: null })
     const call =
-      mode === 'review'
-        ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
-        : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
+      mode === 'trial'
+        ? Promise.resolve({ ...devLesson('today'), devFallback: true })
+        : mode === 'review'
+          ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
+          : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
     call
       .then((lesson) => setLoad({ loading: false, lesson, error: null }))
       .catch((e) => setLoad({ loading: false, lesson: null, error: e.message }))
@@ -229,9 +233,12 @@ function LessonFlow({ mode, lessonKey }) {
   const finished = mode !== 'review' && qIndex >= questions.length
 
   async function submitAnswer(question, answer) {
+    // 예시 채점(devGrade)은 API가 없을 때만 계산 (실제 문항은 예시 정답표에 없어 미리 계산하면 오류)
     const graded1 = lesson.devFallback
       ? devGrade(question.question_id, answer)
-      : await withDevFallback(() => api.answerQuestion(lesson.lesson_id, question.question_id, answer), devGrade(question.question_id, answer))
+      : await withDevFallback(() => api.answerQuestion(lesson.lesson_id, question.question_id, answer), {}).then((r) =>
+          r.devFallback ? devGrade(question.question_id, answer) : r,
+        )
     setGraded((list) => [...list, { ...graded1, term: question.term }])
     return graded1
   }
@@ -266,7 +273,7 @@ function LessonFlow({ mode, lessonKey }) {
         <span className="tag">{kindLabel(mode, lesson)}</span>
         {lesson.chapter_no}장 {lesson.chapter_title} · 레슨 {lesson.seq} {lesson.title}
       </p>
-      {lesson.devFallback && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
+      {lesson.devFallback && mode !== 'trial' && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
 
       {!finished && (
         <div className="lesson-progress">
@@ -288,8 +295,8 @@ function LessonFlow({ mode, lessonKey }) {
               </button>
             )}
             {step === cards - 1 && mode !== 'review' && (
-              <button type="button" className="primary" onClick={() => setStep(step + 1)}>
-                테스트 시작
+              <button type="button" className="primary" onClick={questions.length > 0 ? () => setStep(step + 1) : finish}>
+                {questions.length > 0 ? '테스트 시작' : '레슨 마치기'}
               </button>
             )}
             {step === cards - 1 && mode === 'review' && (

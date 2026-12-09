@@ -18,6 +18,7 @@ from app.db import Base, get_db, get_engine
 from app.errors import register_error_handlers
 from app.glossary import router as glossary_router
 from app.learn import router as learn_router
+from app.lessons import router as lessons_router
 from app.peers import router as peers_router
 from app.rewards import router as rewards_router
 from app.store import catalog
@@ -45,6 +46,7 @@ app.include_router(chat_router)
 app.include_router(data_status_router)
 app.include_router(analyst_router)
 app.include_router(learn_router)
+app.include_router(lessons_router)
 app.include_router(rewards_router)
 app.include_router(glossary_router)
 app.include_router(peers_router)
