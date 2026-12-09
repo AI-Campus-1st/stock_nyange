@@ -21,6 +21,11 @@
   - Vite 개발 서버와 nginx는 /api를 넘길 때 Host 헤더를 backend 주소로 바꾸므로 Host 비교 대신 허용 주소 목록 사용
   - ALLOWED_ORIGINS를 비우면 개발 환경에서만 Vite 개발 서버 주소(localhost:5173) 허용. 배포 시 서비스 주소 설정 필요
 
+체험 세션 (비로그인 체험 레슨, app/trial.py)
+- 비로그인 사용자가 체험 레슨을 시작하면 user_id 없는 세션을 만들고 기록은 세션 데이터(data.trial)에 보관
+- 쿠키는 만료 시각 없이 보냄 (창을 닫으면 브라우저가 지움). 서버의 만료 시각은 마지막 요청 후 24시간
+- 로그인·가입하면 start_session이 체험 세션을 지우므로 data.trial은 새 로그인 세션으로 옮김 (이관 여부는 POP-02에서 결정)
+
 - 사용자를 확인할 때마다 활동일 기록 (app/activity.py)
 '''
 
@@ -47,6 +52,7 @@ DEV_PASSWORD_PLACEHOLDER = '!dev-user-no-password'  # 해시가 아닌 표식. �
 
 SESSION_COOKIE = 'sn_session'
 SESSION_DAYS = 30
+TRIAL_HOURS = 24
 EXTEND_AFTER = timedelta(hours=1)
 UNSAFE_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
 
@@ -64,9 +70,10 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def set_session_cookie(response: Response, token: str) -> None:
-    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 24 * 3600, path='/', httponly=True,
-                        samesite='lax', secure=get_settings().app_env == 'production')
+def set_session_cookie(response: Response, token: str, persistent: bool = True) -> None:
+    '''persistent=False면 만료 시각 없는 쿠키 (체험 세션: 창을 닫으면 브라우저가 지움)'''
+    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 24 * 3600 if persistent else None, path='/',
+                        httponly=True, samesite='lax', secure=get_settings().app_env == 'production')
 
 
 def clear_session_cookie(response: Response) -> None:
@@ -83,13 +90,36 @@ def current_session(request: Request, db: Session) -> ServerSession | None:
 def start_session(db: Session, request: Request, response: Response, user_id: int) -> None:
     '''로그인 세션 시작. 요청에 있던 이전 세션은 지우고 새 ID 발급 (커밋은 호출한 쪽에서)'''
     old = current_session(request, db)
+    data = {}
     if old is not None:
+        if old.user_id is None and aware(old.expires_at) > now_utc() and 'trial' in (old.data or {}):
+            data = {'trial': old.data['trial']}  # 체험 기록은 새 세션으로 옮김 (POP-02에서 이관 여부 결정)
         db.delete(old)
     token = secrets.token_urlsafe(32)
     now = now_utc()
-    db.add(ServerSession(session_id=token_hash(token), user_id=user_id, data={}, created_at=now, last_seen_at=now,
+    db.add(ServerSession(session_id=token_hash(token), user_id=user_id, data=data, created_at=now, last_seen_at=now,
                          expires_at=now + timedelta(days=SESSION_DAYS)))
     set_session_cookie(response, token)
+
+
+def guest_session(request: Request, response: Response, db: Session, create: bool) -> ServerSession | None:
+    '''요청의 체험 세션 (마지막 요청 후 24시간 연장). 없거나 만료됐으면 create일 때 새로 만들고 아니면 None'''
+    row = current_session(request, db)
+    now = now_utc()
+    if row is not None and row.user_id is None:
+        if aware(row.expires_at) > now:
+            row.last_seen_at, row.expires_at = now, now + timedelta(hours=TRIAL_HOURS)
+            return row
+        db.delete(row)
+        db.flush()
+    if not create:
+        return None
+    token = secrets.token_urlsafe(32)
+    row = ServerSession(session_id=token_hash(token), user_id=None, data={}, created_at=now, last_seen_at=now,
+                        expires_at=now + timedelta(hours=TRIAL_HOURS))
+    db.add(row)
+    set_session_cookie(response, token, persistent=False)
+    return row
 
 
 def _dev_allowed() -> bool:
@@ -161,6 +191,17 @@ def get_current_user_id(request: Request, response: Response, db: Session = Depe
 def get_pending_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int:
     '''비밀번호 변경 API 전용: 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전에도 허용'''
     return _resolve_user_id(request, response, db, allow_pending=True)
+
+
+def get_member_or_guest(request: Request, response: Response, db: Session = Depends(get_db)) -> int | None:
+    '''회원이면 user_id, 비로그인(쿠키 없음·체험 세션)이면 None (체험 레슨을 함께 받는 레슨 API)
+    - get_optional_user_id와 달리 로그인 세션 만료(401)·정지(403)·새 비밀번호 필요(403)는 그대로 오류
+    '''
+    if request.headers.get('X-Dev-User') is None or not _dev_allowed():
+        row = current_session(request, db)
+        if row is None or row.user_id is None:
+            return None
+    return _resolve_user_id(request, response, db, allow_pending=False)
 
 
 def get_optional_user_id(request: Request, response: Response, db: Session = Depends(get_db)) -> int | None:

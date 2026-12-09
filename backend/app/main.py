@@ -28,6 +28,7 @@ from app.peers import router as peers_router
 from app.rewards import router as rewards_router
 from app.store import catalog
 from app.store.router import router as store_router
+from app.trial import router as trial_router
 from app.watchlist import router as watchlist_router
 
 
@@ -62,6 +63,7 @@ app.include_router(peers_router)
 app.include_router(watchlist_router)
 app.include_router(bug_reports_router)
 app.include_router(accounts_router)
+app.include_router(trial_router)
 
 
 @app.get('/api/health')

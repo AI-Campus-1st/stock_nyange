@@ -102,6 +102,7 @@ export const api = {
     request('/api/auth/login', { method: 'POST', body: JSON.stringify({ nickname, password }) }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   account: () => request('/api/me/account'),
+  trial: () => request('/api/learn/trial'),
   changePassword: (currentPassword, newPassword) =>
     request('/api/me/password', {
       method: 'PUT',

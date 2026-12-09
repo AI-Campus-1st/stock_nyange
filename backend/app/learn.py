@@ -15,17 +15,17 @@
 - 수료 후 기능은 `get_graduated_user_id` 의존성으로 막음 (수료 전이면 403 COURSE_NOT_COMPLETED)
 
 - 날짜는 한국 시간 기준
-- 로그인 사용자만. 체험 모드(세션 보관) 레슨 완료는 레슨 시작 API와 함께 구현
+- 로그인 사용자만. 비로그인이면 체험 레슨 완료로 처리 (app/trial.py, 보상 없음)
 '''
 
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user_id
+from app.auth import get_current_user_id, get_member_or_guest
 from app.db import get_db
 from app.errors import AppError
 from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress, UserWordAnswer
@@ -140,5 +140,9 @@ def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Sessi
 
 
 @router.post('/learn/lessons/{lesson_id}/complete', response_model=LessonComplete)
-def post_lesson_complete(lesson_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+def post_lesson_complete(lesson_id: int, request: Request, response: Response,
+                         user_id: int | None = Depends(get_member_or_guest), db: Session = Depends(get_db)):
+    if user_id is None:
+        from app.trial import trial_complete  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴
+        return trial_complete(db, request, response, lesson_id)
     return complete_lesson(db, user_id, lesson_id, today_kst())
