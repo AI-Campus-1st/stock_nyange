@@ -5,7 +5,7 @@
     공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
-    (관리종목 지정 공시, 상장폐지사유 감사의견, 한국거래소 보도자료)
+    (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
 - 중복 실행 방지: 같은 schedule이 이미 실행 중이면(`data/logs/run_all_<schedule>.lock` 잠금) 바로 종료 코드 2로 끝냄
   - 운영체제 파일 잠금이라 프로세스가 비정상 종료되어도 잠금이 자동으로 풀림
@@ -43,6 +43,7 @@ import extract_term_examples  # noqa: E402
 import fsc_corp_info  # noqa: E402
 import fss_press  # noqa: E402
 import kind_managed_disclosures  # noqa: E402
+import kind_market_actions  # noqa: E402
 import krx_daily_prices  # noqa: E402
 import load_raw  # noqa: E402
 import mirae_analyst  # noqa: E402
@@ -83,6 +84,7 @@ STEPS = {
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),
+        ('collect_kind_managed_list', kind_market_actions.run),  # 관리종목 현재 목록 스냅샷 (실데이터 문항 출제 대상 제외)
         ('collect_delisting_audit', dart_audit_opinions.run),
         ('collect_press_krx', partial(press_collect.run, ['krx'])),
     ],

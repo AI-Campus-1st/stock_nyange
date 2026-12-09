@@ -94,6 +94,7 @@ CREATE TABLE raw_disclosures (
     stock_code      VARCHAR(12),
     report_nm       TEXT         NOT NULL,
     rcept_dt        DATE         NOT NULL,
+    rcept_time      TIME,                             -- KIND 접수 시각 (분 단위, 급변일 구간 공시만. kind_disclosure_times.py)
     pblntf_ty       CHAR(1),                          -- 조회한 공시 유형 (A 정기, B 주요사항, I 거래소 등)
     flr_nm          TEXT,                             -- 공시 제출인
     rm              TEXT,                             -- 비고 (유: 유가증권 소관, 코: 코스닥 소관, 정: 정정 등)
@@ -322,7 +323,27 @@ CREATE TABLE mart_disclosure_labels (
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE, -- 사람 검수 완료 여부. TRUE인 라벨만 3장 risk_type 문항 정답 근거
     reviewed_by     VARCHAR(30),
-    reviewed_at     TIMESTAMPTZ
+    reviewed_at     TIMESTAMPTZ,
+    -- 급변일 원인 후보·jump_cause 오답 보기 선정 구분 (규칙 판정 라벨만, LLM 라벨은 NULL)
+    -- risk 원인 후보 / distractor 오답 가능 / no_distractor 오답 제외 / excluded 후속·반응 공시
+    -- 규칙 라벨은 llm_model이 rule:keyword(보고서명) / rule:body(본문), disclosure_rule_labels.py
+    use_type        VARCHAR(20),
+    CONSTRAINT ck_mart_disclosure_labels_use_type
+        CHECK (use_type IN ('risk', 'distractor', 'no_distractor', 'excluded'))
+);
+
+-- 수정주가 이벤트일 (분할·병합·권리락 등). 급변일 탐지 제외 조건
+-- - pykrx 수정 시가 ÷ KRX 원 시가 비율이 바뀐 날 (price_adjust_events.py)
+-- - factor: 이벤트 전후 비율 변화, shares_ratio: 상장주식수 변화 (분할·병합 구분)
+CREATE TABLE mart_price_adjust_events (
+    stock_code      VARCHAR(12)  NOT NULL,
+    event_date      DATE         NOT NULL,
+    kind            VARCHAR(10)  NOT NULL CHECK (kind IN ('split', 'merge', 'rights', 'other')),
+    factor          NUMERIC(14, 6) NOT NULL,
+    shares_ratio    NUMERIC(14, 6),
+    raw_return      NUMERIC(10, 6),
+    computed_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (stock_code, event_date)
 );
 
 -- 주가 급변일과 원인 후보 공시 (F-36, 3장 "원인 공시 고르기" 문항)
