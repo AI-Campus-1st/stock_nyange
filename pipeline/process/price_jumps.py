@@ -33,7 +33,9 @@
   - `distractor_count`: 급변일 전후 20거래일 안 같은 종목의 `use = distractor` 공시 수 (원인 후보 구간 공시 제외)
   - `usable_rule`: 후보 1건, 판정 남은 공시 0건, 오답 공시 3건 이상. 규칙 판정 기준의 미리보기이며,
     `mart_price_jumps.usable`은 사람이 검수한 라벨로 다시 판정
-  - 결과: `data/processed/price_jumps_candidates.csv`
+  - 판정표: 보고서명 규칙 판정 위에 본문 판정(`disclosure_body_labels.csv`), 사람 검수(`needs_body_review.csv`의 use와 reviewer를 채운 행) 순으로 덮어씀
+  - 결과: `data/processed/price_jumps_candidates.csv`, 본문 판정 대상 `body_targets.csv`
+  - 실행 순서: `disclosure_rule_labels.py` → `price_jumps.py --link` → `disclosure_rule_labels.py --body` → `price_jumps.py --link`
 '''
 import argparse
 import sys
@@ -50,6 +52,9 @@ OUT_PATH = ROOT / 'data' / 'processed' / 'price_jumps_dates.csv'
 TIMES_PATH = ROOT / 'data' / 'processed' / 'disclosure_times.csv'
 LABELS_PATH = ROOT / 'data' / 'processed' / 'disclosure_rule_labels.csv'
 CANDIDATES_PATH = ROOT / 'data' / 'processed' / 'price_jumps_candidates.csv'
+BODY_TARGETS_PATH = ROOT / 'data' / 'processed' / 'body_targets.csv'
+BODY_LABELS_PATH = ROOT / 'data' / 'processed' / 'disclosure_body_labels.csv'
+REVIEW_PATH = ROOT / 'data' / 'processed' / 'needs_body_review.csv'
 MARKET_CLOSE = pd.Timedelta(hours=15, minutes=30)
 DISTRACTOR_DAYS = 20  # 오답 공시를 찾는 급변일 전후 거래일 수
 MIN_DISTRACTORS = 3
@@ -184,6 +189,7 @@ def link_candidates(jumps, disclosures, calendar):
     cal = pd.DatetimeIndex(calendar)
     by_stock = dict(tuple(disclosures.groupby('stock_code')))
     empty = disclosures.iloc[0:0]
+    rule_col = 'rule_use' if 'rule_use' in disclosures else 'use'
     rows = []
     for j in jumps.itertuples(index=False):
         d = by_stock.get(j.stock_code, empty)
@@ -204,6 +210,8 @@ def link_candidates(jumps, disclosures, calendar):
             'cause_risk_type': cands['risk_type'].iloc[0] if one else '',
             'unresolved_count': int(unresolved.sum()), 'distractor_count': len(distractors),
             'usable_rule': one and not unresolved.any() and len(distractors) >= MIN_DISTRACTORS,
+            # 본문 판정 대상: 보고서명 규칙에서 needs_body인 구간 공시 (본문 판정 후에도 대상 목록이 줄지 않게 규칙 판정 기준)
+            'body_targets': ';'.join(d.loc[(in_window | edge_unknown) & (d[rule_col] == 'needs_body'), 'rcept_no']),
         })
     return pd.DataFrame(rows)
 
@@ -221,16 +229,37 @@ def load_link_inputs(dates_path=OUT_PATH):
         calendar = [r[0] for r in conn.execute(KOSPI_QUERY).fetchall()]
     disclosures['rcept_dt'] = pd.to_datetime(disclosures['rcept_dt'])
     times = pd.read_csv(TIMES_PATH, dtype=str)[['rcept_no', 'rcept_time']]
-    labels = pd.read_csv(LABELS_PATH, dtype=str)[['rcept_no', 'risk_type', 'use']]
-    disclosures = disclosures.merge(labels, on='rcept_no', how='left').merge(times, on='rcept_no', how='left')
+    disclosures = disclosures.merge(load_labels(), on='rcept_no', how='left').merge(times, on='rcept_no', how='left')
     return jumps, disclosures, pd.to_datetime(calendar)
+
+
+def load_labels():
+    '''보고서명 규칙 판정 위에 본문 판정, 사람 검수 결과(use와 reviewer를 채운 행) 순서로 덮어쓴 판정표'''
+    cols = ['rcept_no', 'risk_type', 'use']
+    labels = pd.read_csv(LABELS_PATH, dtype=str)[cols]
+    rule_use = labels.set_index('rcept_no')['use']
+    overrides = []
+    if BODY_LABELS_PATH.exists():
+        overrides.append(pd.read_csv(BODY_LABELS_PATH, dtype=str)[cols])
+    if REVIEW_PATH.exists():
+        review = pd.read_csv(REVIEW_PATH, dtype=str)
+        if not review['rcept_no'].str.fullmatch(r'\d{14}').all():
+            raise ValueError(f'{REVIEW_PATH}의 rcept_no가 14자리 숫자가 아님. Excel로 저장하면 공시번호가 지수 표기(2.02E+13)로 바뀌므로 메모장 등 텍스트 편집기로 수정')
+        overrides.append(review.loc[review['reviewer'].fillna('') != '', cols])  # 초안(검수자 미기재)은 반영하지 않음
+    for o in overrides:
+        o = o[o['use'].notna() & (o['use'] != '')]
+        labels = pd.concat([labels[~labels['rcept_no'].isin(o['rcept_no'])], o], ignore_index=True)
+    labels['rule_use'] = labels['rcept_no'].map(rule_use)  # 덮어쓰기 전 보고서명 규칙 판정
+    return labels
 
 
 def run_link(out_path=CANDIDATES_PATH):
     jumps, disclosures, calendar = load_link_inputs()
     linked = link_candidates(jumps, disclosures, calendar)
     linked.to_csv(out_path, index=False, encoding='utf-8-sig')
-    print(f'저장: {out_path} (급변일 {len(linked):,}건)')
+    targets = sorted({no for s in linked['body_targets'] if s for no in s.split(';')})
+    pd.DataFrame({'rcept_no': targets}).to_csv(BODY_TARGETS_PATH, index=False, encoding='utf-8-sig')
+    print(f'저장: {out_path} (급변일 {len(linked):,}건), 본문 판정 대상 {len(targets):,}건 -> {BODY_TARGETS_PATH}')
     print('원인 후보 수:', linked['candidate_count'].clip(upper=3).value_counts().sort_index().to_dict(), '(3은 3건 이상)')
     one = linked[linked['candidate_count'] == 1]
     print(f'후보 1건 {len(one):,}건 중 판정 남은 공시 없음 {int((one["unresolved_count"] == 0).sum()):,}건, '
