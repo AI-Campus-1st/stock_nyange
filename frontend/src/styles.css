@@ -349,7 +349,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .section.is-dim .progress-fill { background: #9a9a9a; }
 .section.is-dim .muted { opacity: 1; }
 .store-card { grid-template-columns: auto 1fr; align-items: center; gap: var(--space-md); }
-.store-card img { border-radius: 50%; background: rgb(255 255 255 / 0.6); }
+.store-card .mascot { display: block; border-radius: var(--radius-md); background: rgb(255 255 255 / 0.6); }
 .store-card p { margin: 2px 0 0; }
 .chapter-map, .log { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
 .chapter-row { display: grid; gap: 6px; }
