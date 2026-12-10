@@ -9,6 +9,7 @@
 - 적재(load): `learn_questions`에 question_key 기준 upsert (재적재해도 question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지
     (관리자 웹의 출제 중지·재개를 원본 재적재가 되돌리지 않게 함). 내용이 바뀌었거나 처음 적재하면 원본 값 사용
+    - 검수 참고 메모(review_notes: 출제 의도·변별력·풀이 소감·작성 모델)는 내용 비교에서 제외 (출제 상태에 영향 없음)
   - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE (사용자 풀이 기록 보존)
   - 실제 자료 용례 문항은 `source.example_id`로 용례 후보(`learn_term_examples`)와 연결
     - 적재 전 검사: 후보가 있고, 용어·출처가 같고, 탈락 후보가 아니고, 다른 문항이 쓰지 않은 후보여야 함
@@ -47,6 +48,7 @@ REQUIRED = ['question_key', 'chapter', 'category', 'subcategory', 'term', 'level
 #   AI: 모델 ID (예: claude-opus-5-5) / 관리자: admin:<관리자 아이디> / 파이프라인 자동 생성: template:<템플릿 이름>
 GENERATOR_PATTERN = re.compile(r'^(?:admin:[a-z0-9_]{3,30}|template:[a-z0-9_\-]{1,40}|[a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)$')
 GENERATOR_MAX = 50          # DB 칼럼 길이 VARCHAR(50)
+REVIEW_NOTE_KEYS = {'intent', 'discrimination', 'solver_view', 'model'}  # 선택 필드 review_notes (검수 참고용)
 
 
 def generator_error(value):
@@ -113,6 +115,11 @@ def check_one(q, glossary):
         return errors + ['정답은 1~4 정수'], warnings
     if len(set(choices)) != 4:
         errors.append('중복 선택지')
+
+    notes = q.get('review_notes')
+    if notes is not None and not (isinstance(notes, dict) and set(notes) == REVIEW_NOTE_KEYS
+                                  and all(isinstance(v, str) and v.strip() for v in notes.values())):
+        errors.append(f'review_notes는 {sorted(REVIEW_NOTE_KEYS)}에 빈 값 없는 문자열')
 
     # 질문문: 하수는 질문문 없이 지문만 제시 (뜻 맞추기는 밑줄, 빈 칸 채우기는 빈칸), 중수는 질문문 필수
     if q['level'] == '하수':
@@ -289,7 +296,9 @@ def row_of(q, auto_check):
         'qtype': q['qtype'], 'prompt': q['prompt'] if q['level'] == '중수' else q['sentence'],
         'materials': json.dumps(materials, ensure_ascii=False),
         'choices': json.dumps(q['choices'], ensure_ascii=False), 'answer': str(q['answer']),
-        'explanation': q['explanation'], 'evidence': json.dumps({'choice_notes': q['choice_notes']}, ensure_ascii=False),
+        'explanation': q['explanation'], 'evidence': json.dumps({'choice_notes': q['choice_notes'], **({'review_notes': q['review_notes']}
+                                                                   if q.get('review_notes') else {})},
+                               ensure_ascii=False),
         'generator': q['generator'], 'rule_version': RULE_VERSION, 'auto_check': json.dumps(auto_check, ensure_ascii=False),
         'reviewed': bool(q['reviewed']), 'reviewed_by': q.get('reviewed_by'), 'reviewed_at': q.get('reviewed_at'),
     }
@@ -303,7 +312,10 @@ COLUMNS = ['question_key', *CONTENT, 'generator', 'rule_version', 'auto_check', 
 
 def upsert_sql():
     values = ', '.join(f'%({c})s::jsonb' if c in JSON_COLUMNS else f'%({c})s' for c in COLUMNS)
-    same = ' AND '.join(f'learn_questions.{c} IS NOT DISTINCT FROM EXCLUDED.{c}' for c in CONTENT)
+    # evidence의 review_notes는 검수 참고 메모라 내용 비교에서 제외
+    same = ' AND '.join(f"(learn_questions.{c} - 'review_notes') IS NOT DISTINCT FROM (EXCLUDED.{c} - 'review_notes')"
+                        if c == 'evidence' else f'learn_questions.{c} IS NOT DISTINCT FROM EXCLUDED.{c}'
+                        for c in CONTENT)
     keep = f'({same}) AND learn_questions.reviewed_at IS NOT NULL'
     updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in [*CONTENT, 'generator', 'rule_version', 'auto_check'])
     reviews = ', '.join(f'{c} = CASE WHEN {keep} THEN learn_questions.{c} ELSE EXCLUDED.{c} END'

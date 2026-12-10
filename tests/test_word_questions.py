@@ -154,6 +154,16 @@ def test_row_of_maps_columns():
     assert json.loads(row['materials'])['sentence'] == BASE['sentence']
     assert set(json.loads(row['evidence'])['choice_notes']) == {'1', '2', '3'}
     assert set(row) == set(wq.COLUMNS)
+    assert 'review_notes' not in json.loads(row['evidence'])
+
+
+def test_review_notes():
+    notes = {'intent': 'i', 'discrimination': 'd', 'solver_view': 's', 'model': 'claude-sonnet-5-5'}
+    q = dict(copy.deepcopy(BASE), review_notes=notes)
+    assert json.loads(wq.row_of(q, {'warnings': []})['evidence'])['review_notes'] == notes
+    assert not any('review_notes' in e for e in wq.check_one(q, GLOSSARY)[0])
+    q['review_notes'] = dict(notes, intent=' ')
+    assert any('review_notes' in e for e in wq.check_one(q, GLOSSARY)[0])
 
 
 def test_upsert_keeps_review_state_only_when_content_same():
@@ -161,7 +171,10 @@ def test_upsert_keeps_review_state_only_when_content_same():
     assert 'ON CONFLICT (question_key)' in sql
     assert 'learn_questions.reviewed_at IS NOT NULL' in sql
     for column in wq.CONTENT:
-        assert f'learn_questions.{column} IS NOT DISTINCT FROM EXCLUDED.{column}' in sql
+        if column == 'evidence':  # 검수 참고 메모(review_notes)는 비교에서 제외
+            assert "(learn_questions.evidence - 'review_notes') IS NOT DISTINCT FROM (EXCLUDED.evidence - 'review_notes')" in sql
+        else:
+            assert f'learn_questions.{column} IS NOT DISTINCT FROM EXCLUDED.{column}' in sql
 
 
 def test_shared_question_files_pass():

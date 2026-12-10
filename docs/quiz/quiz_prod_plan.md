@@ -153,6 +153,7 @@ public_docs (pgvector)
 | `answer` | `answer` | `'1'` ~ `'4'` |
 | `explanation` | `explanation` | 정답 해설 + 오답 해설을 합친 화면 표시용 텍스트 |
 | `choice_notes` | `evidence` | `{"choice_notes": {"2": {"term": "신고가", "note": ...}, ...}}` |
+| `review_notes` (선택) | `evidence` | `{"review_notes": {"intent": 출제 의도, "discrimination": 변별력, "solver_view": 풀이 소감, "model": 작성 모델 ID}}`. 사람 검수 참고용, 적재 시 내용 비교(출제 상태 유지 판정)에서 제외 |
 | `generator` | `generator` | 작성자: AI 모델 ID 또는 `admin:<관리자 아이디>` (내부 관리용) |
 
 ### ⑥ RAG 임베딩
