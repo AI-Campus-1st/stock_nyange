@@ -478,6 +478,7 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
+    paused          BOOLEAN      NOT NULL DEFAULT FALSE, -- 관리자 출제 중지. TRUE면 검수 여부와 관계없이 출제하지 않음 (재적재가 바꾸지 않음)
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     FOREIGN KEY (term, term_category) REFERENCES glossary (term, category),
     CONSTRAINT ck_learn_questions_level_stage CHECK (  -- 난이도와 인지 단계 대응
@@ -965,7 +966,7 @@ CREATE INDEX idx_bug_reports_status ON bug_reports (status, created_at DESC);
 
 -- 문항 신고: 문항 카드(CMP-03-E05) "문제가 이상해요"에서 등록, 관리자 웹 버그 제보 화면의 [문항 신고] 탭에서 처리
 -- - 같은 회원은 같은 문항을 1번만 신고 (UNIQUE). 회원 데이터 삭제 시 신고는 남기고 작성자만 NULL
--- - 관리자가 출제 중지하면 learn_questions.reviewed = FALSE (재검수 전까지 출제·재출제 제외)
+-- - 관리자가 출제 중지하면 learn_questions.paused = TRUE (재개 전까지 출제·재출제 제외)
 CREATE TABLE question_reports (
     report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,

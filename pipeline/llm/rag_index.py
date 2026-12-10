@@ -9,7 +9,7 @@
 - 바뀐 문서만 다시 임베딩: 문서 내용·임베딩 모델의 해시를 metadata.content_hash에 저장하고, 같으면 건너뜀
 - 자료에서 빠진 문서는 public_docs에서도 삭제 (예: 관리자가 출제 중지한 문항, 기간이 지난 공시)
 - 대상 범위 (tech_spec 6-2)
-  - 학습 문항: 검수 완료(reviewed = TRUE)만
+  - 학습 문항: 검수 완료(reviewed = TRUE)이고 관리자 출제 중지(paused)가 아닌 것만
   - 공시: 본문이 추출된 최근 N년 (--disclosure-years, 기본 3)
   - 보도자료: 본문이 있는 최근 N년 (--press-years, 기본 5). 수집 스크립트는 별도 작업
 '''
@@ -60,7 +60,7 @@ def load_docs(conn, kind, args, today):
         rows = cur.execute(
             '''SELECT q.*, s.passage, s.title AS set_title FROM learn_questions q
                LEFT JOIN learn_challenge_sets s ON s.set_id = q.set_id
-               WHERE q.reviewed ORDER BY q.question_id''' + limit).fetchall()
+               WHERE q.reviewed AND NOT q.paused ORDER BY q.question_id''' + limit).fetchall()
         return [question_doc(r, today) for r in rows]
     if kind in ('disclosures', 'disclosure_tables'):
         rows = cur.execute(
