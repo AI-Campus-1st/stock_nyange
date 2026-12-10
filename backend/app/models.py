@@ -642,6 +642,19 @@ class CommunityLike(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class CommunityReport(Base):
+    '''글·댓글 신고 1건. 같은 회원은 같은 대상을 1회만 (DB 부분 UNIQUE 인덱스, 마이그레이션 0001)'''
+
+    __tablename__ = 'community_reports'
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'))
+    comment_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_comments.comment_id', ondelete='CASCADE'))
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)  # 신고자
+    reason: Mapped[str] = mapped_column(String(10), nullable=False)  # advice / spam / abuse / privacy / other
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class CommunityModeration(Base):
     '''글·댓글 판별 기록 1건 (등록·수정·주기 DB 스캔마다 1행)'''
 
