@@ -8,6 +8,7 @@
   - 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위 (문항 없는 단어는 건너뜀)
 - 채점: 회원과 같은 응답. 같은 문항은 처음 제출한 결과만 기록
 - 완료: completed 표시. 경험치·코인·배지는 없으므로 0으로 응답
+  - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING. 삭제된 문항은 제외
 - 요약(GET /api/learn/trial): 마친 체험 기록 (레슨, 맞힌 수, 단어). 로그인 직후 POP-02가 같은 기록을 보여 주도록 로그인 세션에서도 응답
 - 버리기(DELETE /api/learn/trial): 세션의 체험 기록 삭제 (POP-02 [저장하지 않기])
 
@@ -119,6 +120,10 @@ def trial_grade(db: Session, request: Request, response: Response, body: AnswerI
 def trial_complete(db: Session, request: Request, response: Response, lesson_id: int) -> LessonComplete:
     row, trial = _started(db, request, response, lesson_id)
     if not trial.get('completed'):
+        alive = db.scalars(select(LearnQuestion.question_id)
+                           .where(LearnQuestion.question_id.in_(trial['question_ids']))).all()  # 삭제된 문항 제외
+        if any(str(qid) not in trial['answers'] for qid in alive):
+            raise AppError(409, 'QUESTIONS_REMAINING', '테스트 문제를 모두 풀어 주세요')
         _save(row, {**trial, 'completed': True, 'completed_at': now_utc().isoformat()})
     db.commit()
     return LessonComplete(lesson_id=lesson_id, remaining_extra=0, chapter_completed=False, unlocked_chapter=None,

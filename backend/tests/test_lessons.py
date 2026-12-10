@@ -178,10 +178,22 @@ def test_learn_today_and_chapters(user, db_session):
         assert status == [('open', ['done', 'open']), ('locked', ['locked'])]
 
 
-def test_complete_after_start_through_api(client, user, db_session):
-    with db_session() as db:
-        lesson = start(db, user, day=date.today())
-    assert client.post(f'/api/learn/lessons/{lesson.lesson_id}/complete').status_code == 200
+def answer_api(client, body, skip_last=False):
+    qs = body['questions'][:-1] if skip_last else body['questions']
+    for q in qs:
+        client.post('/api/learn/answers', json={'lesson_id': body['lesson_id'], 'question_id': q['question_id'], 'answer': None})
+
+
+def test_complete_requires_all_answered(client, user):
+    body = client.post('/api/learn/lessons/today/start', json={'kind': 'today'}).json()
+    complete = lambda: client.post(f"/api/learn/lessons/{body['lesson_id']}/complete")
+    r = complete()
+    assert r.status_code == 409 and r.json()['error']['code'] == 'QUESTIONS_REMAINING'
+    answer_api(client, body, skip_last=True)  # 1문제 남김
+    assert complete().json()['error']['code'] == 'QUESTIONS_REMAINING'
+    answer_api(client, body)  # 건너뛰기도 답으로 셈
+    assert complete().status_code == 200
+    assert complete().status_code == 200  # 이미 완료한 레슨은 현재 상태만 응답
 
 
 def test_api_routes(client, user):
@@ -227,5 +239,6 @@ def test_lesson_locks_chat_until_complete(client, db_session, user):
     assert locked()
     client.post('/api/learn/lessons/today/start', json={'kind': 'today'})  # 이어서 하기도 잠금 유지
     assert locked()
+    answer_api(client, body)
     assert client.post(f"/api/learn/lessons/{body['lesson_id']}/complete").status_code == 200
     assert not locked()
