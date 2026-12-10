@@ -408,6 +408,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .wallet button { margin-left: auto; }
 .coin { width: 18px; height: 18px; border-radius: 50%; background: var(--coin); display: inline-block; }
 .store { display: grid; grid-template-columns: 1fr; gap: var(--space-lg); }
+.store .notice { position: sticky; top: 57px; z-index: 10; }  /* 아래쪽 아이템을 눌러도 결과 안내가 보이게 헤더 아래에 고정 */
 .stage { background: var(--surface-soft); border-radius: var(--radius-lg); padding: var(--space-md); text-align: center; }
 .mascot { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 .preview-bar { display: flex; justify-content: center; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); font-size: 0.9375rem; font-weight: 500; }
