@@ -16,6 +16,7 @@
 
 - 날짜는 한국 시간 기준
 - 로그인 사용자만. 비로그인이면 체험 레슨 완료로 처리 (app/trial.py, 보상 없음)
+- 회원이 레슨을 완료하면 레슨 시작 때 건 챗봇 잠금 해제 (app.chat.state.unlock_quiz)
 '''
 
 from datetime import date, datetime, timedelta, timezone
@@ -26,6 +27,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user_id, get_member_or_guest
+from app.chat.state import unlock_quiz
 from app.db import get_db
 from app.errors import AppError
 from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress, UserWordAnswer
@@ -145,4 +147,6 @@ def post_lesson_complete(lesson_id: int, request: Request, response: Response,
     if user_id is None:
         from app.trial import trial_complete  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴
         return trial_complete(db, request, response, lesson_id)
-    return complete_lesson(db, user_id, lesson_id, today_kst())
+    result = complete_lesson(db, user_id, lesson_id, today_kst())
+    unlock_quiz(db, user_id)  # 체험 이관도 complete_lesson을 쓰므로 잠금 해제는 라우터에서만
+    return result
