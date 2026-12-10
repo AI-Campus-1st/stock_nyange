@@ -18,6 +18,11 @@ import { relativeTime } from './sort.js'
 
 const COMMENT_MAX = 500
 
+// 댓글 수(comment_count)에 포함되는 댓글이면 1, 숨김이면 0
+function shown(comment) {
+  return comment.status === 'hidden' ? 0 : 1
+}
+
 function edited(item) {
   return new Date(item.updated_at) - new Date(item.created_at) > 1000
 }
@@ -180,10 +185,9 @@ function PostBody({ postId }) {
     setMessage(null)
     try {
       await api.deleteComment(comment.comment_id)
-      const hiddenBefore = comment.status === 'hidden'
       setPost({
         comments: post.comments.filter((c) => c.comment_id !== comment.comment_id),
-        comment_count: post.comment_count - (hiddenBefore ? 0 : 1),
+        comment_count: post.comment_count - shown(comment),
       })
     } catch (e) {
       setMessage(e.message)
@@ -242,14 +246,20 @@ function PostBody({ postId }) {
             <Comment
               key={c.comment_id}
               comment={c}
-              onChange={(next) => setPost({ comments: post.comments.map((x) => (x.comment_id === next.comment_id ? next : x)) })}
+              onChange={(next) =>
+                setPost({
+                  comments: post.comments.map((x) => (x.comment_id === next.comment_id ? next : x)),
+                  // 수정 후 다시 판별: 게시 중 <-> 숨김이 바뀐 만큼 댓글 수 조정
+                  comment_count: post.comment_count + shown(next) - shown(c),
+                })
+              }
               onRemove={removeComment}
             />
           ))}
         </ul>
         <CommentForm
           postId={post.post_id}
-          onAdded={(c) => setPost({ comments: [...post.comments, c], comment_count: post.comment_count + 1 })}
+          onAdded={(c) => setPost({ comments: [...post.comments, c], comment_count: post.comment_count + shown(c) })}
         />
       </section>
 

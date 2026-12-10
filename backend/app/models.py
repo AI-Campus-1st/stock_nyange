@@ -642,6 +642,23 @@ class CommunityLike(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
+class CommunityModeration(Base):
+    '''글·댓글 판별 기록 1건 (등록·수정·주기 DB 스캔마다 1행)'''
+
+    __tablename__ = 'community_moderations'
+
+    moderation_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'))
+    comment_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_comments.comment_id', ondelete='CASCADE'))
+    trigger_type: Mapped[str] = mapped_column(String(10), nullable=False)  # create / edit / scan
+    method: Mapped[str] = mapped_column(String(10), nullable=False)  # llm / keyword
+    verdict: Mapped[str] = mapped_column(String(10), nullable=False)  # ok / advice / spam / abuse / privacy / pending
+    reason: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(50))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class CommunityRestriction(Base):
     '''관리자가 내린 커뮤니티 조치 (경고 / 작성 횟수 제한 / 작성 금지). 백엔드는 작성 제한 확인에만 조회'''
 

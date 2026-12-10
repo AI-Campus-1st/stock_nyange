@@ -234,7 +234,7 @@ Nov 30, 2026 · @안현우
 | 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
 | 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
 | 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
-| 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (제안, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
+| 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (`run_all.py --schedule community`, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
 
 공통 규칙
 
@@ -407,11 +407,11 @@ Nov 30, 2026 · @안현우
 | 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 최신 업종표(`stock_sectors`, 종목 검색과 같은 기준)에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`). 커서는 마지막 글의 정렬 값(인기순 `좋아요 수|작성 시각|글 ID`, 최신순 `작성 시각|글 ID`)이고 응답의 `next_cursor`를 그대로 보냄(마지막 페이지면 `null`). 구현: `backend/app/community.py` |
 | 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 수료 사용자만. 비로그인 `401 UNAUTHORIZED`, 수료 전 `403 COURSE_NOT_COMPLETED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
 | 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
-| 판별 전 게시 (1차 구현) | LLM 판별 연결 전에는 새 글·댓글과 수정한 글·댓글을 `status = 'pending'`으로 게시(목록에 표시, 작성자에게 "확인 중이에요"). 판별을 연결하면 아래 흐름으로 바뀌고 남은 `pending`은 DB 스캔 ① 대상 |
+| 판별 구현 | 프롬프트·판별 유형·금칙어(정규식)·프롬프트 버전은 `shared/community_moderation.json` 한 파일에 두고 backend(`backend/app/moderation.py`, 등록·수정 판별)와 스캔 배치(`pipeline/llm/scan_community.py`)가 함께 읽음. 모델은 챗봇과 같은 `LLM_CHAT_MODEL`. 등록·수정 판별은 재시도 없이 `LLM_MODERATION_TIMEOUT_SECONDS`(기본 5초)만 기다리고, LLM 호출을 DB 쓰기 전에 끝내 트랜잭션을 열어 둔 채 기다리지 않음. 숨긴 댓글은 `comment_count`에서 빠지고 수정·재판별로 상태가 바뀌면 그만큼 조정. 판별 품질은 `backend/eval/moderation_eval.py`로 측정(`docs/experiments.md`) |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
 | 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
-| LLM 실패 대응 | 시간 초과(제안 5초)·오류 시 `shared/`의 금칙어 필터로 1차 판단: 걸리면 `hidden`(`method = 'keyword'`), 아니면 `pending`으로 게시(`verdict = 'pending'`). 다음 DB 스캔에서 다시 판별 |
-| 주기 DB 스캔 (F-48) | `pipeline/llm`의 스캔 배치(EC2 cron, 제안 30분 간격)가 글·댓글 테이블을 스캔해 재판별 대상을 고름. 대상과 처리 순서: ① `status = 'pending'` ② `last_reported_at > moderated_at`(마지막 판별 이후 신고 접수) ③ `prompt_version IS DISTINCT FROM 현재 버전`(판별 기준 변경 시 전체 재판별, 금칙어로만 판단해 버전이 비어 있는 글 포함, 최근 글부터). 1회 실행 처리 한도(제안 500건)를 두고 남은 대상은 다음 실행으로 넘김. 판별 결과로 `status`·`hidden_reason`·`moderated_at`·`prompt_version`을 갱신하고 `community_moderations`에 `trigger_type = 'scan'`으로 기록. 숨김 여부는 판별 결과로만 정함 |
+| LLM 실패 대응 | 시간 초과(5초)·오류·판별 유형이 아닌 응답 시 `shared/`의 금칙어 필터로 1차 판단: 걸리면 `hidden`(`method = 'keyword'`), 아니면 `pending`으로 게시(`verdict = 'pending'`). 금칙어 판단은 `prompt_version`을 비워 다음 DB 스캔 ③에서 LLM으로 다시 판별 |
+| 주기 DB 스캔 (F-48) | `pipeline/llm`의 스캔 배치(EC2 cron, 제안 30분 간격)가 글·댓글 테이블을 스캔해 재판별 대상을 고름. 대상과 처리 순서: ① `status = 'pending'` ② `last_reported_at > moderated_at`(마지막 판별 이후 신고 접수) ③ `prompt_version IS DISTINCT FROM 현재 버전`(판별 기준 변경 시 전체 재판별, 금칙어로만 판단해 버전이 비어 있는 글 포함, 최근 글부터). 1회 실행 처리 한도는 글·댓글 각각 250건(합계 500건)이고 남은 대상은 다음 실행으로 넘김. 판별하는 동안 작성자가 고치거나 지운 글·댓글(`updated_at` 변경)은 반영하지 않음(수정 때 이미 재판별). LLM 실패 건은 건너뛰고 다음 실행에서 다시 판별하며, 실패가 있으면 `pipeline_runs`에 실패로 기록. 판별 결과로 `status`·`hidden_reason`·`moderated_at`·`prompt_version`을 갱신하고 `community_moderations`에 `trigger_type = 'scan'`으로 기록. 숨김 여부는 판별 결과로만 정함 |
 | 신고 | 같은 사용자는 같은 대상을 1회만 신고(`409 ALREADY_REPORTED`), 본인 글 신고 불가. 신고는 `community_reports`에 기록하고 대상의 `report_count`, `last_reported_at`만 갱신하며 게시 상태는 바꾸지 않음. 다음 DB 스캔의 ② 대상이 됨 |
 | 숨김 이후 | 작성자는 "숨김 처리됨: 사유"를 보고 글을 수정할 수 있으며, 수정하면 다시 판별(`trigger_type = 'edit'`). DB 스캔 재판별이 `ok`면 다시 `visible` |
 | 집계 값 | `like_count`, `comment_count`, `report_count`는 해당 행 추가·삭제와 같은 트랜잭션에서 갱신 |
@@ -1194,6 +1194,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `LLM_CHAT_MODEL` | 챗봇 답변, 애널리스트 업계 분석 요약본 모델 ID | backend, pipeline | 현재 `gpt-6-luna`. 비어 있으면 챗봇 `503`, 요약본 배치 실패 |
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
 | `RAG_MIN_SCORE`, `LLM_TIMEOUT_SECONDS` | 근거 인정 최소 코사인 유사도, LLM 응답 대기 시간 | backend | 기본 `0.35`, `30` |
+| `LLM_MODERATION_TIMEOUT_SECONDS` | 커뮤니티 글·댓글 등록·수정 판별 대기 시간 (넘으면 금칙어 판단) | backend | 기본 `5` (심화) |
 | `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
 | `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, 세션 쿠키 + `X-Dev-User` 헤더) / `session`(세션 쿠키만). `APP_ENV=production`이면 `dev`여도 헤더 인증 막음 |
 | `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
