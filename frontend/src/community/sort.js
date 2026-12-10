@@ -1,27 +1,12 @@
-// 커뮤니티 글 정렬과 시간 표시 (tech_spec 6-8)
-// - 커뮤니티 글 API(F-46) 연동 전 예시 데이터에 서버와 같은 규칙을 적용하기 위한 함수
-// - 연동 후에는 서버가 정렬해서 보내므로 sortPosts는 쓰지 않고 relativeTime만 사용
+// 커뮤니티 글 시간 표시와 상태 문구 (tech_spec 6-8)
+// - 정렬은 서버(GET /api/community/posts)가 처리
 
-// 1개월 전 날짜 (달력 기준). 1개월 전 같은 날짜가 없으면 그 달의 마지막 날
-// - 예: 3월 31일 → 2월 28일(또는 29일), 12월 8일 → 11월 8일
-export function oneMonthBefore(date) {
-  const y = date.getFullYear()
-  const m = date.getMonth() - 1
-  // new Date(연, 월 + 1, 0): 그 달의 0일 = 지난달 마지막 날 → 그 달의 날짜 수
-  const lastDay = new Date(y, m + 1, 0).getDate()
-  return new Date(y, m, Math.min(date.getDate(), lastDay))
-}
-
-// 인기순: 최근 1개월(경계일 포함) 안에 작성된 글만, 좋아요 많은 순, 같으면 최신순
-// 최신순: 기간 제한 없이 작성 시각 최신순
-export function sortPosts(posts, sort, now = new Date()) {
-  const byLatest = (a, b) => new Date(b.created_at) - new Date(a.created_at)
-  if (sort === 'latest') return [...posts].sort(byLatest)
-
-  const start = oneMonthBefore(new Date(now.getFullYear(), now.getMonth(), now.getDate()))
-  return posts
-    .filter((p) => new Date(p.created_at) >= start)
-    .sort((a, b) => b.like_count - a.like_count || byLatest(a, b))
+// 숨김 사유 (판별 유형)
+export const HIDDEN_REASONS = {
+  advice: '투자 권유로 판단됐어요',
+  spam: '홍보·스팸으로 판단됐어요',
+  abuse: '욕설·비방으로 판단됐어요',
+  privacy: '개인정보가 담겨 있어요',
 }
 
 // 작성 시각을 상대 시간으로: 방금 / N분 전 / N시간 전 / N일 전 / 7일 넘으면 날짜(M월 D일)

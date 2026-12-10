@@ -133,6 +133,21 @@ export const api = {
   wordDetail: (term, category) =>
     request(`/api/me/words/${encodeURIComponent(term)}?${new URLSearchParams({ category })}`),
   // 도전 자료 세트 (SCR-04-E06, F-44). 답안 answer는 보기 번호 문자열('1'부터)
+  // 커뮤니티 게시판 (F-46, F-47). 목록은 next_cursor를 cursor로 보내 다음 20개
+  communityPosts: ({ stock, sort, cursor }) =>
+    request(`/api/community/posts?${new URLSearchParams({ sort, ...(stock && { stock }), ...(cursor && { cursor }) })}`),
+  myCommunityPosts: (cursor) => request(`/api/me/community/posts${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`),
+  communityPost: (postId) => request(`/api/community/posts/${postId}`),
+  createPost: (post) => request('/api/community/posts', { method: 'POST', body: JSON.stringify(post) }),
+  updatePost: (postId, post) => request(`/api/community/posts/${postId}`, { method: 'PATCH', body: JSON.stringify(post) }),
+  deletePost: (postId) => request(`/api/community/posts/${postId}`, { method: 'DELETE' }),
+  addComment: (postId, body) =>
+    request(`/api/community/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
+  updateComment: (commentId, body) =>
+    request(`/api/community/comments/${commentId}`, { method: 'PATCH', body: JSON.stringify({ body }) }),
+  deleteComment: (commentId) => request(`/api/community/comments/${commentId}`, { method: 'DELETE' }),
+  toggleLike: (postId) => request(`/api/community/posts/${postId}/like`, { method: 'POST' }),
+
   challengeTypes: () => request('/api/challenge/types'),
   challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),
   challengeAnswer: (questionId, answer) =>

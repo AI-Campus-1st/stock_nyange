@@ -403,9 +403,10 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 명세 |
 | --- | --- |
-| 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 `corp_master`에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`) |
+| 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 최신 업종표(`stock_sectors`, 종목 검색과 같은 기준)에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`). 커서는 마지막 글의 정렬 값(인기순 `좋아요 수|작성 시각|글 ID`, 최신순 `작성 시각|글 ID`)이고 응답의 `next_cursor`를 그대로 보냄(마지막 페이지면 `null`). 구현: `backend/app/community.py` |
 | 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 수료 사용자만. 비로그인 `401 UNAUTHORIZED`, 수료 전 `403 COURSE_NOT_COMPLETED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
-| 작성 제한 | 사용자별 1분 1건, 하루 20건(글·댓글 합산, 초안). 초과 시 `429 RATE_LIMITED`. 제목 50자, 본문 2,000자, 댓글 500자 초과는 `422` |
+| 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
+| 판별 전 게시 (1차 구현) | LLM 판별 연결 전에는 새 글·댓글과 수정한 글·댓글을 `status = 'pending'`으로 게시(목록에 표시, 작성자에게 "확인 중이에요"). 판별을 연결하면 아래 흐름으로 바뀌고 남은 `pending`은 DB 스캔 ① 대상 |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
 | 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
 | LLM 실패 대응 | 시간 초과(제안 5초)·오류 시 `shared/`의 금칙어 필터로 1차 판단: 걸리면 `hidden`(`method = 'keyword'`), 아니면 `pending`으로 게시(`verdict = 'pending'`). 다음 DB 스캔에서 다시 판별 |
@@ -1153,6 +1154,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `QUESTIONS_REMAINING` | 409 | 테스트 문제에 모두 답하기 전의 레슨 완료 요청 (회원·체험) |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
 | `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |
+| `COMMENT_NOT_FOUND` | 404 | 없는 댓글이거나 다른 사용자의 숨긴 댓글 (심화) |
+| `WRITE_BANNED` | 403 | 관리자 작성 금지 조치 중인 회원의 글·댓글 작성 (심화) |
+| `INVALID_CURSOR` | 422 | 커뮤니티 목록의 `cursor` 형식이 잘못됨 (심화) |
 | `ALREADY_REPORTED` | 409 | 같은 대상 중복 신고 또는 본인 글 신고 (심화) |
 | `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
 | `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
