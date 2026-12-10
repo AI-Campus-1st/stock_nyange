@@ -25,6 +25,9 @@
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
 - 기록에 반영한 정답은 경험치 지급 (app.xp)
 
+챗봇 잠금: 회원이 레슨을 시작하면(이어서 하기 포함) 챗봇 잠금(app.chat.state.lock_for_quiz), 레슨 완료 API가 해제
+- 중간에 나가면 30분 뒤 자동 해제. 체험 레슨은 잠금 없음
+
 다시 보기 (GET /api/learn/lessons/{id}): 완료한 레슨의 단어 카드만. 기록을 바꾸지 않음
 학습 홈 (GET /api/learn/today), 챕터 목록 (GET /api/learn/chapters)
 
@@ -44,6 +47,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user_id, get_member_or_guest
+from app.chat.state import lock_for_quiz
 from app.db import get_db
 from app.errors import AppError
 from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
@@ -459,7 +463,9 @@ def post_start(key: str, body: StartIn, request: Request, response: Response,
             raise AppError(401, 'UNAUTHORIZED', '로그인이 필요해요')
         from app.trial import trial_start  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴 (순환 import 방지)
         return trial_start(db, request, response)
-    return start_lesson(db, user_id, key, body.kind, today_kst())
+    result = start_lesson(db, user_id, key, body.kind, today_kst())
+    lock_for_quiz(db, user_id)
+    return result
 
 
 @router.get('/learn/lessons/{lesson_id}', response_model=LessonCards)

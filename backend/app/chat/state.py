@@ -2,7 +2,7 @@
 
 - 대화와 잠금은 서버 세션(sessions.data)에 보관. 세션이 만료되면 함께 사라짐
 - 세션 로그인(F-03) 전이라 개발 모드에서는 회원별 고정 개발용 세션을 사용. 세션 인증 구현 시 session_key_for만 교체
-- 문제 풀이 잠금: 오늘의 테스트·도전 문제를 시작할 때 lock_for_quiz, 끝낼 때 unlock_quiz 호출 (레슨·도전 API 구현 시 연결).
+- 문제 풀이 잠금: 레슨 시작·도전 세트 조회 때 lock_for_quiz, 레슨 완료·세트 마지막 문항 답안 때 unlock_quiz 호출 (app/lessons.py, app/learn.py, app/challenge.py).
   잠금은 QUIZ_LOCK_MINUTES 뒤 자동으로 풀려, 중간에 나간 경우에도 계속 막히지 않음
 '''
 

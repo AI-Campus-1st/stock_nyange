@@ -214,3 +214,18 @@ def test_concurrent_start_resumes(user, db_session, monkeypatch):
         monkeypatch.setattr(lessons.Session, 'get', lambda self, model, key, **k: None)  # 단어 기록이 없다고 판단
         again = start(db, user)
     assert again.lesson_id == first.lesson_id
+
+
+def test_lesson_locks_chat_until_complete(client, db_session, user):
+    from app.chat import state
+
+    def locked():
+        with db_session() as db:
+            return state.quiz_locked(state.load_session(db, user))
+
+    body = client.post('/api/learn/lessons/today/start', json={'kind': 'today'}).json()
+    assert locked()
+    client.post('/api/learn/lessons/today/start', json={'kind': 'today'})  # 이어서 하기도 잠금 유지
+    assert locked()
+    assert client.post(f"/api/learn/lessons/{body['lesson_id']}/complete").status_code == 200
+    assert not locked()
