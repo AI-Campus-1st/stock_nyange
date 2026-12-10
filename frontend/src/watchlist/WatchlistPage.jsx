@@ -19,7 +19,8 @@ const NO_MATCH = '일치하는 종목이 없어요. 종목명이나 6자리 코�
 
 /* ---------- E01 종목 검색 ---------- */
 
-function StockSearch({ inputRef, registered, full, search, onPick }) {
+// 커뮤니티 글쓰기·종목별 게시판(community/)에서도 사용
+export function StockSearch({ inputRef, registered, full, search, onPick }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null) // null: 검색 전, []: 일치 없음
   const q = useDebounced(query.trim(), SEARCH_DELAY_MS)

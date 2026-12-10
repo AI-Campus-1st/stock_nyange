@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·로그인 시도·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -582,3 +582,77 @@ class UserActivityDay(Base):
     activity_date: Mapped[date] = mapped_column(Date, primary_key=True)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+# ---------- 커뮤니티 (F-46~F-49, 테이블은 마이그레이션 0001·0002) ----------
+# 글을 지우면 댓글·좋아요·신고·판별 기록은 DB의 ON DELETE CASCADE로 함께 삭제
+
+class CommunityPost(Base):
+    '''커뮤니티 글. 종목을 지정하면 종목별 게시판에도 표시'''
+
+    __tablename__ = 'community_posts'
+    __table_args__ = (Index('idx_community_posts_list', 'status', 'created_at'),
+                      Index('idx_community_posts_user', 'user_id', 'created_at'))
+
+    post_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    title: Mapped[str] = mapped_column(String(50), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)  # visible / pending / hidden
+    hidden_reason: Mapped[str | None] = mapped_column(String(10))  # advice / spam / abuse / privacy
+    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    last_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityComment(Base):
+    '''커뮤니티 댓글 (1단계 댓글만)'''
+
+    __tablename__ = 'community_comments'
+    __table_args__ = (Index('idx_community_comments_post', 'post_id', 'created_at'),)
+
+    comment_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'), nullable=False)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)
+    hidden_reason: Mapped[str | None] = mapped_column(String(10))
+    report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    last_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityLike(Base):
+    '''좋아요: 글 1개당 회원 1회, 다시 누르면 행 삭제(취소)'''
+
+    __tablename__ = 'community_likes'
+
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'),
+                                         primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityRestriction(Base):
+    '''관리자가 내린 커뮤니티 조치 (경고 / 작성 횟수 제한 / 작성 금지). 백엔드는 작성 제한 확인에만 조회'''
+
+    __tablename__ = 'community_restrictions'
+
+    restriction_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    kind: Mapped[str] = mapped_column(String(15), nullable=False)  # warning / write_limit / write_ban
+    daily_limit: Mapped[int | None] = mapped_column(SmallInteger)  # write_limit일 때 하루 작성 수
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
