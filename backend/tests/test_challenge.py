@@ -56,7 +56,7 @@ def finish_chapter(db_session, ids, no):
 
 def locked(db_session, user_id):
     with db_session() as db:
-        return state.quiz_locked(state.load_session(db, user_id))
+        return state.quiz_locked(state.load_session(db, None, user_id))
 
 
 def test_locked_before_chapter_done(client, seeded):

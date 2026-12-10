@@ -165,5 +165,5 @@ def post_lesson_complete(lesson_id: int, request: Request, response: Response,
         return trial_complete(db, request, response, lesson_id)
     require_answered(db, user_id, lesson_id)
     result = complete_lesson(db, user_id, lesson_id, today_kst())
-    unlock_quiz(db, user_id)  # 체험 이관도 complete_lesson을 쓰므로 잠금 해제는 라우터에서만
+    unlock_quiz(db, request, user_id)  # 체험 이관도 complete_lesson을 쓰므로 잠금 해제는 라우터에서만
     return result

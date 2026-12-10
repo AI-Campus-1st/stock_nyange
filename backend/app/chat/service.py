@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from fastapi import Request
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
@@ -43,7 +44,7 @@ class ChatResult:
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
 
 
-def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
+def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
         web_search: bool = False) -> ChatResult:
     question = question.strip()
     if not question:
@@ -51,7 +52,7 @@ def ask(db: Session, user_id: int, question: str, llm: LLMClient, retriever: Ret
     if len(question) > MAX_QUESTION_CHARS:
         raise AppError(422, 'QUESTION_TOO_LONG', f'질문은 {MAX_QUESTION_CHARS}자 이내로 입력해 주세요')
     settings = get_settings()
-    session_row = state.load_session(db, user_id)
+    session_row = state.load_session(db, request, user_id)
     if state.quiz_locked(session_row):
         db.commit()
         raise AppError(409, 'QUIZ_IN_PROGRESS', '문제를 푸는 동안에는 챗봇을 쓸 수 없어요. 다 풀고 나서 물어봐 주세요')

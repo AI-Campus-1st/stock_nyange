@@ -22,7 +22,7 @@
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -184,7 +184,7 @@ def prereq_of(db: Session, questions: list[LearnQuestion]) -> dict[str, str]:
     return dict(rows)
 
 
-def challenge_set(db: Session, user_id: int, set_id: int) -> ChallengeSet:
+def challenge_set(db: Session, request: Request, user_id: int, set_id: int) -> ChallengeSet:
     s = db.get(LearnChallengeSet, set_id)
     if s is None or not s.reviewed:
         raise AppError(404, 'SET_NOT_FOUND', '자료 세트를 찾을 수 없어요')
@@ -196,7 +196,7 @@ def challenge_set(db: Session, user_id: int, set_id: int) -> ChallengeSet:
     if not questions:
         raise AppError(404, 'SET_NOT_FOUND', '자료 세트를 찾을 수 없어요')
     categories = prereq_of(db, questions)
-    lock_for_quiz(db, user_id)
+    lock_for_quiz(db, request, user_id)
     return ChallengeSet(
         set_id=s.set_id, chapter_no=s.chapter_no, title=s.title, passage=s.passage, passage_format=s.passage_format,
         source=Source(type=s.source_type, title=s.source_title, publisher=s.publisher, published_at=s.published_at,
@@ -207,7 +207,7 @@ def challenge_set(db: Session, user_id: int, set_id: int) -> ChallengeSet:
                    for q in questions])
 
 
-def grade_challenge(db: Session, user_id: int, body: ChallengeAnswerIn) -> ChallengeAnswerOut:
+def grade_challenge(db: Session, request: Request, user_id: int, body: ChallengeAnswerIn) -> ChallengeAnswerOut:
     q = db.get(LearnQuestion, body.question_id)
     if q is None or q.purpose != 'challenge' or not q.reviewed:
         raise AppError(404, 'QUESTION_NOT_FOUND', '문제를 찾을 수 없어요')
@@ -221,7 +221,7 @@ def grade_challenge(db: Session, user_id: int, body: ChallengeAnswerIn) -> Chall
         last_seq = db.scalar(select(func.max(LearnQuestion.set_seq))
                              .where(LearnQuestion.set_id == q.set_id, LearnQuestion.reviewed.is_(True)))
         if q.set_seq == last_seq:  # 세트 마지막 문항을 풀면 챗봇 잠금 해제
-            unlock_quiz(db, user_id)
+            unlock_quiz(db, request, user_id)
     return ChallengeAnswerOut(question_id=q.question_id, result='correct' if correct else 'wrong', answer=q.answer,
                               explanation=q.explanation, evidence=q.evidence)
 
@@ -234,10 +234,11 @@ def get_types(user_id: int = Depends(get_current_user_id), db: Session = Depends
 
 
 @router.get('/sets/{set_id}', response_model=ChallengeSet)
-def get_set(set_id: int, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return challenge_set(db, user_id, set_id)
+def get_set(set_id: int, request: Request, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+    return challenge_set(db, request, user_id, set_id)
 
 
 @router.post('/answers', response_model=ChallengeAnswerOut)
-def post_answer(body: ChallengeAnswerIn, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return grade_challenge(db, user_id, body)
+def post_answer(body: ChallengeAnswerIn, request: Request, user_id: int = Depends(get_current_user_id),
+                db: Session = Depends(get_db)):
+    return grade_challenge(db, request, user_id, body)
