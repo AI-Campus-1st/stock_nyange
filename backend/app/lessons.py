@@ -464,7 +464,7 @@ def post_start(key: str, body: StartIn, request: Request, response: Response,
         from app.trial import trial_start  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴 (순환 import 방지)
         return trial_start(db, request, response)
     result = start_lesson(db, user_id, key, body.kind, today_kst())
-    lock_for_quiz(db, user_id)
+    lock_for_quiz(db, request, user_id)
     return result
 
 

@@ -1,7 +1,9 @@
 '''챗봇 상태: 세션 대화 맥락(F-19, F-25), 문제 풀이 중 잠금, 하루 요청 수
 
-- 대화와 잠금은 서버 세션(sessions.data)에 보관. 세션이 만료되면 함께 사라짐
-- 세션 로그인(F-03) 전이라 개발 모드에서는 회원별 고정 개발용 세션을 사용. 세션 인증 구현 시 session_key_for만 교체
+- 대화와 잠금은 요청 쿠키의 로그인 세션(sessions.data)에 보관. 로그아웃하거나 세션이 만료되면 함께 사라짐
+  - 기기(브라우저)마다 로그인 세션이 따로라 대화와 잠금도 기기별
+  - 로그인 세션의 만료 시각 연장은 app/auth.py가 처리
+- 로그인 세션이 없는 요청(개발 모드 X-Dev-User 헤더, 테스트)은 회원별 고정 개발용 세션 사용
 - 문제 풀이 잠금: 레슨 시작·도전 세트 조회 때 lock_for_quiz, 레슨 완료·세트 마지막 문항 답안 때 unlock_quiz 호출 (app/lessons.py, app/learn.py, app/challenge.py).
   잠금은 QUIZ_LOCK_MINUTES 뒤 자동으로 풀려, 중간에 나간 경우에도 계속 막히지 않음
 '''
@@ -9,10 +11,12 @@
 import hashlib
 from datetime import datetime, timedelta, timezone
 
+from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import current_session
 from app.models import LlmUsage, ServerSession
 
 KST = timezone(timedelta(hours=9))
@@ -32,12 +36,17 @@ def _aware(value: datetime) -> datetime:
 
 
 def session_key_for(user_id: int) -> str:
-    '''개발 모드 전용 세션 ID (회원별 고정값의 SHA-256). 세션 인증 구현 시 쿠키 토큰의 해시로 교체'''
+    '''개발용 세션 ID (회원별 고정값의 SHA-256). 로그인 세션이 없는 요청에서만 사용'''
     return hashlib.sha256(f'dev-user-session:{user_id}'.encode()).hexdigest()
 
 
-def load_session(db: Session, user_id: int) -> ServerSession:
-    '''세션을 찾거나 새로 만들고 만료 시각을 연장. 만료된 세션은 대화를 비우고 다시 시작'''
+def load_session(db: Session, request: Request | None, user_id: int) -> ServerSession:
+    '''이 회원의 로그인 세션. 없으면 개발용 세션을 찾거나 만들고 만료 시각 연장 (만료됐으면 대화를 비우고 다시 시작)
+    - 로그인 세션의 유효성(만료·정지)은 같은 요청의 인증 의존성이 이미 확인
+    '''
+    row = current_session(request, db) if request is not None else None
+    if row is not None and row.user_id == user_id:
+        return row
     key = session_key_for(user_id)
     now = now_utc()
     row = db.get(ServerSession, key)
@@ -79,14 +88,14 @@ def quiz_locked(row: ServerSession) -> bool:
     return bool(until) and datetime.fromisoformat(until) > now_utc()
 
 
-def lock_for_quiz(db: Session, user_id: int, minutes: int = QUIZ_LOCK_MINUTES) -> None:
-    row = load_session(db, user_id)
+def lock_for_quiz(db: Session, request: Request | None, user_id: int, minutes: int = QUIZ_LOCK_MINUTES) -> None:
+    row = load_session(db, request, user_id)
     row.data = {**row.data, 'quiz_lock_until': (now_utc() + timedelta(minutes=minutes)).isoformat()}
     db.commit()
 
 
-def unlock_quiz(db: Session, user_id: int) -> None:
-    row = load_session(db, user_id)
+def unlock_quiz(db: Session, request: Request | None, user_id: int) -> None:
+    row = load_session(db, request, user_id)
     row.data = {k: v for k, v in row.data.items() if k != 'quiz_lock_until'}
     db.commit()
 

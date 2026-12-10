@@ -6,6 +6,8 @@
 from datetime import date, datetime
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
@@ -13,7 +15,9 @@ from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, web_source_cards
 from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
+from app.models import ServerSession, User
 from tests.conftest import user_id_of
+from tests.test_accounts import login, signup, web  # noqa: F401 (web은 픽스처)
 
 
 def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None, official=False):
@@ -167,16 +171,33 @@ def test_advice_without_evidence_only_refuses(client, use):
     assert body['answer_type'] == 'advice' and body['answer'] == apply_nyang(prompts.ADVICE_REFUSAL) and body['sources'] == []
 
 
+def test_chat_kept_in_login_session(web, use, db_session):
+    '''쿠키 로그인이면 대화가 로그인 세션(기기)별로 저장되고, 로그아웃하면 사라짐'''
+    use(FakeLLM(ROUTE_CONCEPT, general={'answer': '설명'}), FakeRetriever([]))
+    signup(web)
+    assert ask(web, '상한가가 뭐야?').status_code == 200
+    assert len(web.get('/api/chat/history').json()) == 1
+    other = TestClient(web.app)  # 같은 계정, 다른 기기
+    login(other)
+    assert other.get('/api/chat/history').json() == []
+    with db_session() as db:  # 개발용 고정 세션은 만들지 않음
+        uid = db.scalar(select(User.user_id).where(User.nickname == '냥이1'))
+        assert db.get(ServerSession, state.session_key_for(uid)) is None
+    web.post('/api/auth/logout')
+    login(web)
+    assert web.get('/api/chat/history').json() == []
+
+
 def test_quiz_lock_blocks_chat_and_unlocks(client, use, db_session):
     llm, _ = use(FakeLLM(ROUTE_CONCEPT, general={'answer': '설명'}), FakeRetriever([]))
     uid = user_id_of(client, db_session)
     with db_session() as db:
-        state.lock_for_quiz(db, uid)
+        state.lock_for_quiz(db, None, uid)
     response = ask(client, '상한가가 뭐야?')
     assert response.status_code == 409 and response.json()['error']['code'] == 'QUIZ_IN_PROGRESS'
     assert llm.calls == []  # 잠금 중에는 LLM 호출·요청 수 차감 없음
     with db_session() as db:
-        state.unlock_quiz(db, uid)
+        state.unlock_quiz(db, None, uid)
     assert ask(client, '상한가가 뭐야?').status_code == 200
 
 

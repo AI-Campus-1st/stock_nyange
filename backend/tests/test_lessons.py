@@ -233,7 +233,7 @@ def test_lesson_locks_chat_until_complete(client, db_session, user):
 
     def locked():
         with db_session() as db:
-            return state.quiz_locked(state.load_session(db, user))
+            return state.quiz_locked(state.load_session(db, None, user))
 
     body = client.post('/api/learn/lessons/today/start', json={'kind': 'today'}).json()
     assert locked()
