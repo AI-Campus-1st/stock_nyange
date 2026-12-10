@@ -34,6 +34,19 @@ def test_first_lesson_and_chapter_badges(user, db_session):
         assert status['chapter_1'] == DAY and status['course'] is None
 
 
+def test_award_reads_badges_saved_by_other_request(user, db_session):
+    '''세션에 불러온 행이 낡았어도 다른 요청이 저장한 배지를 덮어쓰지 않음'''
+    with db_session() as db, db_session() as other:
+        lesson = start(db, user)
+        answer(db, user, lesson)
+        stale = db.get(UserLearning, user)  # 이 세션에 행을 미리 불러 둠 (배지 없음). 변수에 두지 않으면 세션이 버림
+        row = other.get(UserLearning, user)
+        row.badges = [{'code': 'streak_4', 'earned_on': DAY.isoformat()}]  # 다른 요청이 먼저 지급
+        other.commit()
+        assert codes(complete_lesson(db, user, lesson.lesson_id, DAY).new_badges) == ['first_lesson']
+        assert [b['code'] for b in stale.badges] == ['streak_4', 'first_lesson']
+
+
 def test_course_and_streak_badges(user, db_session):
     '''조건을 채운 기록이 이미 있으면 다음 확인 때 한꺼번에 지급 (기능 전에 조건을 채운 회원 포함)'''
     with db_session() as db:
