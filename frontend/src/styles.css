@@ -583,7 +583,8 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .answer-box p { margin: 0; }
 
 /* SCR-04-E06 도전 자료 세트 풀이: 자료는 헤더 아래에 고정, 본문은 화면 높이의 25%까지만 보이고 넘치면 자료 안에서 스크롤 */
-.set-flow { display: grid; gap: var(--space-sm); }
+.set-flow { display: grid; gap: var(--space-sm); min-width: 0; }
+.set-flow > * { min-width: 0; } /* 넓은 풀이용 표가 화면 폭을 넘지 않고 표 안에서 가로 스크롤 */
 .set-passage { position: sticky; top: 57px; z-index: 10; display: grid; gap: var(--space-xs); box-shadow: var(--elev-1, none); }
 .set-passage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); }
 .set-passage-head p { margin: 0; }
@@ -674,3 +675,4 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .peers-table thead th { font-size: 0.8125rem; font-weight: 600; border-bottom-color: var(--hairline); }
 .peers-table tr.is-stock th, .peers-table tr.is-stock td { font-weight: 700; }
 .peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
+.question-table thead th { white-space: normal; word-break: keep-all; vertical-align: bottom; } /* 문항 풀이용 표: 열 이름이 길어 줄바꿈 */

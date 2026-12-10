@@ -510,7 +510,11 @@ class LearnQuestion(Base):
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     evidence: Mapped[dict | None] = mapped_column(JsonData)  # 정답 근거 (passage_quote 등)
     source_url: Mapped[str | None] = mapped_column(Text)
+    case_key: Mapped[str | None] = mapped_column(String(80))  # 같은 사례 재출제 간격 관리용
+    stock_code: Mapped[str | None] = mapped_column(String(12))  # 맞춤 문제 대상 종목
+    auto_check: Mapped[dict | None] = mapped_column(JsonData)  # 자동 검사 결과 {'errors', 'warnings'}
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class LearnChallengeSet(Base):

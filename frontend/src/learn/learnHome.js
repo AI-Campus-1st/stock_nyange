@@ -5,7 +5,7 @@
 // - API가 없으면(개발 서버) 예시 데이터 사용. 이때만 계정 화면의 학습 상태 미리보기가 적용됨
 // - 수료 화면(SCR-05): 프로필 API의 수료 여부·수료일·총 학습일·받은 배지 수
 // - 모의 계좌(프로필 탭 카드, 학습 탭 수료 후 카드)는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
-// - 이번 주 맞춤 문제 수는 아직 예시 데이터
+// - 이번 주 맞춤 문제 수는 맞춤 문제 API(GET /api/me/custom-questions, 수료 사용자만)의 문항 수
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { SAMPLE_GRADUATION } from '../graduation/sampleData.js'
@@ -23,7 +23,7 @@ const toWeek = (w) => ({
   days: WEEK_DAYS.map((label, i) => ({ label, done: w.days[i] })),
 })
 
-export function toHomeData([d, account], sample) {
+export function toHomeData([d, account, custom], sample) {
   const t = d.today_lesson
   const x = d.next_extra
   return {
@@ -48,7 +48,7 @@ export function toHomeData([d, account], sample) {
       total: d.chapter.total,
     },
     afterGraduation: {
-      weeklyQuestions: sample.afterGraduation.weeklyQuestions,
+      weeklyQuestions: custom ?? sample.afterGraduation.weeklyQuestions,
       account: toAccount(account),
     },
   }
@@ -87,14 +87,18 @@ const loadAccount = (graduated) =>
     ? api.mockAccount().catch((e) => (e.code === 'REWARD_NOT_CLAIMED' ? null : { error: e.message }))
     : Promise.resolve(null)
 
+// 맞춤 문제 수: 불러오지 못하면 0 (카드의 [풀기]로 들어가면 풀이 화면이 오류를 보여 줌)
+const loadCustomCount = (graduated) =>
+  graduated ? api.customQuestions().then((c) => c.questions.length, () => 0) : Promise.resolve(null)
+
 async function loadHome() {
   const d = await api.learnToday()
-  return [d, await loadAccount(d.graduated)]
+  return [d, ...(await Promise.all([loadAccount(d.graduated), loadCustomCount(d.graduated)]))]
 }
 
 async function loadProfile() {
   const [p, rec] = await Promise.all([api.profile(), api.learning()])
-  return [p, rec, await loadAccount(p.graduated)]
+  return [p, rec, ...(await Promise.all([loadAccount(p.graduated), loadCustomCount(p.graduated)]))]
 }
 
 // 프로필 응답 → 수료 화면(SCR-05-E01) 데이터
@@ -115,11 +119,12 @@ const sampleGraduation = (sample) => ({
 // 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 탭 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
 // - 배지: 받은 수 / 전체 수와 전체 목록(받은 날, 받지 못한 배지는 조건)
-export function toProfileData([p, rec, account], sample) {
+export function toProfileData([p, rec, account, custom], sample) {
+  const weeklyQuestions = custom ?? sample.afterGraduation.weeklyQuestions
   return {
     graduated: p.graduated,
     week: toWeek(p.week),
-    afterGraduation: sample.afterGraduation,
+    afterGraduation: { ...sample.afterGraduation, weeklyQuestions },
     profile: {
       level: p.level,
       xp: p.xp,
@@ -137,7 +142,7 @@ export function toProfileData([p, rec, account], sample) {
       lessonLog: rec.lessons.map(toLessonLog),
       lessonLogMore: rec.has_more,
       account: toAccount(account),
-      watchlist: sample.profile.watchlist,
+      watchlist: { ...sample.profile.watchlist, weeklyQuestions },
     },
   }
 }
