@@ -726,7 +726,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
-| GET | `/api/store/items` | 아이템 목록과 보유·착용 여부 | 로그인 | F-50 |
+| GET | `/api/store/items` | 아이템 목록과 보유·착용·판매 여부(`on_sale`). 판매 중인 아이템과, 판매 중지됐어도 이미 가진 아이템 | 로그인 | F-50 |
 | POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
 | GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-50 |
 | PUT | `/api/me/avatar/{slot}` | 착용 (`item_id`). `403 ITEM_NOT_OWNED`, `422 SLOT_MISMATCH` | 로그인 | F-50 |

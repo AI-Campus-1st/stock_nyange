@@ -8,7 +8,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -78,11 +78,14 @@ def coin_history(db: Session, user_id: int, limit: int = 50) -> list[dict]:
 
 
 def list_items(db: Session, user_id: int) -> list[dict]:
+    '''판매 중인 아이템 + 판매 중지됐어도 이미 가진 아이템 (옷장에서 계속 착용, screen_spec SCR-12)'''
     owned = set(db.scalars(select(UserItem.item_id).where(UserItem.user_id == user_id)))
     equipped = {e.item_id for e in db.scalars(select(UserEquipped).where(UserEquipped.user_id == user_id))}
-    items = db.scalars(select(StoreItem).where(StoreItem.is_active.is_(True)).order_by(StoreItem.sort_order))
+    items = db.scalars(select(StoreItem).where(or_(StoreItem.is_active.is_(True), StoreItem.item_id.in_(owned)))
+                       .order_by(StoreItem.sort_order))
     return [{'item_id': i.item_id, 'slot': i.slot, 'name': i.name, 'description': i.description,
-             'price': i.price, 'owned': i.item_id in owned, 'equipped': i.item_id in equipped} for i in items]
+             'price': i.price, 'owned': i.item_id in owned, 'equipped': i.item_id in equipped,
+             'on_sale': i.is_active} for i in items]
 
 
 def purchase_item(db: Session, user_id: int, item_id: str) -> dict:

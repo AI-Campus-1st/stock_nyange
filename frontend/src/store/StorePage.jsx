@@ -4,6 +4,13 @@ import { api } from '../api.js'
 import MascotAvatar from './MascotAvatar.jsx'
 import { SLOTS, SLOT_NAME } from './catalog.js'
 
+// 목적격 조사: 마지막 글자에 받침이 있으면 '을', 없으면 '를'. 한글로 끝나지 않으면 '을(를)'
+function withObject(word) {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  if (code < 0 || code > 11171) return `${word}을(를)`
+  return `${word}${code % 28 ? '을' : '를'}`
+}
+
 export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
   const [items, setItems] = useState([])
   const [equipped, setEquipped] = useState({})
@@ -29,7 +36,7 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
 
   const visible = useMemo(
     () =>
-      items.filter((i) => (tab === 'closet' ? i.owned : true)).filter((i) => slotFilter === 'all' || i.slot === slotFilter),
+      items.filter((i) => (tab === 'closet' ? i.owned : i.on_sale))  // 판매 중지 아이템은 스토어에서 숨기고 옷장에만.filter((i) => slotFilter === 'all' || i.slot === slotFilter),
     [items, tab, slotFilter],
   )
 
@@ -56,15 +63,15 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
       const res = await api.purchase(item.item_id)
       onWalletChange(res.wallet)
       setPreview(null)
-    }, `${item.name}을(를) 샀어요. 옷장에서 입혀 보세요`)
+    }, `${withObject(item.name)} 샀어요. 옷장에서 입혀 보세요`)
 
   const equip = (item) =>
     run(async () => {
       await api.equip(item.slot, item.item_id)
       setPreview(null)
-    }, `${item.name}을(를) 입혔어요`)
+    }, `${withObject(item.name)} 입혔어요`)
 
-  const unequip = (item) => run(() => api.unequip(item.slot), `${SLOT_NAME[item.slot]}을(를) 벗겼어요`)
+  const unequip = (item) => run(() => api.unequip(item.slot), `${withObject(item.name)} 벗겼어요`)
 
   return (
     <div className="store">
