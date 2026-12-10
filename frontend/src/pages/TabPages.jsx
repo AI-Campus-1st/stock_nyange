@@ -219,7 +219,7 @@ function ChallengeBody() {
           <p className="eyebrow">내 종목</p>
           <div className="row-between">
             <strong className="panel-title">이번 주 맞춤 문제 {data.afterGraduation.weeklyQuestions}개</strong>
-            <button type="button" className="primary" disabled title="도전 API 연동 후 사용할 수 있어요">
+            <button type="button" className="primary" disabled title="맞춤 문제는 준비 중이에요">
               풀기
             </button>
           </div>
@@ -254,9 +254,12 @@ function ChallengeBody() {
                         {item.correct_rate != null && ` · 정답률 ${item.correct_rate}%`}
                       </p>
                     </div>
-                    <span className="chevron" aria-hidden="true">
-                      ›
-                    </span>
+                    {/* › 는 누를 수 있는 행(자료 세트)에만 */}
+                    {item.setId && (
+                      <span className="chevron" aria-hidden="true">
+                        ›
+                      </span>
+                    )}
                   </>
                 )
                 // 자료 세트는 풀이 화면(SCR-04-E06)으로 이동. 실데이터 유형(E04)은 문항 데이터가 생긴 뒤 연결
