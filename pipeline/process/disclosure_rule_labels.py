@@ -16,7 +16,15 @@
   한정·부적정·의견거절이 하나라도 있으면 감사·회계(risk), 의견이 없거나 확인 불가면 needs_body
 - 결과: `data/processed/disclosure_rule_labels.csv` (`rcept_no`, `risk_type`, `use`, `rule`, git 미포함)
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/process/disclosure_rule_labels.py`
+- 본문 판정 (`--body`, LLM 미사용): `price_jumps.py --link`가 남긴 대상(`body_targets.csv`, 급변일 구간의 needs_body 공시)만
+  - 본문: `raw_disclosures.body`가 있으면 사용, 없으면(거래소 공시) KIND 공시 뷰어에서 받아 `data/raw/kind/bodies/`에 보관
+  - 손익구조 변동(`매출액또는손익구조`): 당해 연도 영업이익 또는 당기순이익이 음수(적자 전환·지속)면 감사·회계 risk, 아니면 no_distractor
+  - 자기주식처분결정: 처분목적이 자금 조달·교환사채 발행이면 자금조달 risk, 임직원 보상·교환청구 교부면 no_distractor
+  - 그 밖(기타경영사항, 투자판단관련주요경영사항 등)과 규칙으로 정하지 못한 공시는 사람 검수 목록으로 내보냄
+  - 결과: `disclosure_body_labels.csv`(판정된 공시), `needs_body_review.csv`(검수 목록: 제목, 본문 앞부분, 빈 검수 칸)
 '''
+import argparse
+import time
 import re
 import sys
 from pathlib import Path
@@ -26,11 +34,19 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'pipeline' / 'collect'))
 OUT_PATH = ROOT / 'data' / 'processed' / 'disclosure_rule_labels.csv'
+BODY_TARGETS_PATH = ROOT / 'data' / 'processed' / 'body_targets.csv'
+BODY_LABELS_PATH = ROOT / 'data' / 'processed' / 'disclosure_body_labels.csv'
+REVIEW_PATH = ROOT / 'data' / 'processed' / 'needs_body_review.csv'
+TIMES_PATH = ROOT / 'data' / 'processed' / 'disclosure_times.csv'
+BODY_CACHE_DIR = ROOT / 'data' / 'raw' / 'kind' / 'bodies'
+KIND_INTERVAL = 1.0  # KIND 요청 간격(초)
 
 NONE = '해당 없음'
 
 # (정규식, 위험 유형, use). 위에서부터 처음 걸린 규칙을 적용
 RULES = [
+    # 부정적 처분의 효력 정지(집행정지 인용)는 위험 해제라 위험 유형으로 보지 않음 (영업정지 규칙보다 먼저)
+    ('영업정지.*(집행정지|인용)|(집행정지|인용).*영업정지', NONE, 'no_distractor'),
     # 위험 유형: 자금조달
     ('유상증자결정', '자금조달', 'risk'),
     ('전환사채권발행결정', '자금조달', 'risk'),
@@ -215,6 +231,106 @@ def label_all(disclosures, opinions):
     return df[['rcept_no', 'risk_type', 'use', 'rule']]
 
 
+NUMBER = r'(-?[\d,]+(?:\.\d+)?)'
+FUND_PURPOSE = re.compile(r'교환사채.*발행|발행.*교환사채|자금|재원|운영|재무구조|유동성')
+PAY_PURPOSE = re.compile(r'임직원|직원|상여|보상|성과|우리사주|주식매수선택권|스톡옵션|양도제한|장려금|사외이사|교환청구|교환권|임금|단주')
+
+
+def current_profit(text, item):
+    '''손익구조 변동 표에서 항목의 당해 연도 값 (예: "- 영업이익 1,485,848,917 1,117,119,054 ...")'''
+    found = re.search(rf'-\s*{item}\s+{NUMBER}', text)
+    return float(found.group(1).replace(',', '')) if found else None
+
+
+def judge_body(rule, text):
+    '''본문 규칙 판정 -> (위험 유형, use, 규칙 이름). 정하지 못하면 None'''
+    if not text:
+        return None
+    if rule == '매출액또는손익구조':
+        values = [current_profit(text, item) for item in ('영업이익', '당기순이익')]
+        if all(v is None for v in values):
+            return None
+        if any(v is not None and v < 0 for v in values):
+            return '감사·회계', 'risk', 'body:손익 적자'
+        return NONE, 'no_distractor', 'body:손익 흑자'
+    if rule == '자기주식처분결정':
+        found = re.search(r'처분\s*목적\s*(.*?)\s*\d+\.\s*처분\s*방법', text)
+        if not found:
+            return None
+        purpose = found.group(1)
+        if PAY_PURPOSE.search(purpose):  # 보상·교환청구 교부를 먼저 봄 ('교환사채 교환청구'가 조달로 잡히지 않게)
+            return NONE, 'no_distractor', 'body:처분목적 보상·교부'
+        if FUND_PURPOSE.search(purpose):
+            return '자금조달', 'risk', 'body:처분목적 조달'
+    return None
+
+
+def fetch_kind_body(session, acpt_no, cache_dir=BODY_CACHE_DIR):
+    '''KIND 본문 (보관 파일이 있으면 재사용)'''
+    import kind_managed_disclosures as kmd
+    path = cache_dir / f'{acpt_no}.txt'
+    if path.exists():
+        return path.read_text(encoding='utf-8')
+    text = kmd.fetch_body_text(session, acpt_no)
+    time.sleep(KIND_INTERVAL)
+    if text:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    return text
+
+
+REVIEW_COLUMNS = ['rcept_no', 'stock_code', 'corp_name', 'rcept_dt', 'report_nm', 'body_excerpt', 'risk_type', 'use', 'note', 'reviewer']
+REVIEW_INPUTS = ['risk_type', 'use', 'note', 'reviewer']  # 사람이 채우는 칸
+
+
+def keep_review_input(review, old_path=REVIEW_PATH):
+    '''검수 목록을 다시 만들 때 기존 파일에서 같은 공시의 검수 칸을 옮겨 옴 (검수 내용 보존)'''
+    if not old_path.exists():
+        return review
+    old = pd.read_csv(old_path, dtype=str).reindex(columns=['rcept_no'] + REVIEW_INPUTS)
+    if not old['rcept_no'].str.fullmatch(r'\d{14}').all():  # 깨진 번호로 맞추면 검수 내용이 모두 지워짐
+        raise ValueError(f'{old_path}의 rcept_no가 14자리 숫자가 아님. Excel로 저장하면 공시번호가 지수 표기(2.02E+13)로 바뀌므로 메모장 등 텍스트 편집기로 수정')
+    old = old.set_index('rcept_no')
+    review = review.set_index('rcept_no')
+    for col in REVIEW_INPUTS:
+        review[col] = old[col].reindex(review.index).fillna('')
+    return review.reset_index()
+
+
+def run_body():
+    '''급변일 구간 needs_body 공시를 본문 규칙으로 판정하고, 남은 공시를 검수 목록으로 저장'''
+    import load_raw
+    import requests
+    targets = pd.read_csv(BODY_TARGETS_PATH, dtype=str)
+    acpt = dict(pd.read_csv(TIMES_PATH, dtype=str)[['rcept_no', 'acpt_no']].dropna().values)
+    with load_raw.connect() as conn:
+        conn.read_only = True
+        rows = pd.DataFrame(conn.execute(
+            'SELECT rcept_no, stock_code, corp_name, rcept_dt, report_nm, body FROM raw_disclosures WHERE rcept_no = ANY(%s)',
+            (list(targets['rcept_no']),)).fetchall(), columns=['rcept_no', 'stock_code', 'corp_name', 'rcept_dt', 'report_nm', 'body'])
+    session = requests.Session()
+    session.headers['User-Agent'] = 'Mozilla/5.0'
+    judged, review = [], []
+    for r in rows.itertuples(index=False):
+        has_body = isinstance(r.body, str) and r.body.strip()  # 본문이 없으면 pandas가 NaN(float)으로 채움
+        text = r.body if has_body else (fetch_kind_body(session, acpt[r.rcept_no]) if r.rcept_no in acpt else None)
+        rule = label_title(r.report_nm)[2]
+        result = judge_body(rule, text)
+        if result:
+            judged.append((r.rcept_no, *result))
+        else:
+            excerpt = re.sub(r'\s+', ' ', text or '')
+            start = excerpt.find('1. 제목')
+            review.append({'rcept_no': r.rcept_no, 'stock_code': r.stock_code, 'corp_name': r.corp_name, 'rcept_dt': r.rcept_dt,
+                           'report_nm': r.report_nm, 'body_excerpt': excerpt[max(start, 0):max(start, 0) + 400],
+                           'risk_type': '', 'use': '', 'note': '', 'reviewer': ''})
+    pd.DataFrame(judged, columns=['rcept_no', 'risk_type', 'use', 'rule']).to_csv(BODY_LABELS_PATH, index=False, encoding='utf-8-sig')
+    review = keep_review_input(pd.DataFrame(review, columns=REVIEW_COLUMNS))
+    review.to_csv(REVIEW_PATH, index=False, encoding='utf-8-sig')
+    print(f'본문 판정 대상 {len(rows):,}건: 규칙 판정 {len(judged):,}건 -> {BODY_LABELS_PATH}, 검수 목록 {len(review):,}건 -> {REVIEW_PATH}')
+    print(pd.DataFrame(judged, columns=['rcept_no', 'risk_type', 'use', 'rule'])['rule'].value_counts().to_dict())
+
+
 def load_inputs():
     import load_raw
     with load_raw.connect() as conn:
@@ -238,4 +354,9 @@ def run(out_path=OUT_PATH):
 
 
 if __name__ == '__main__':
-    run()
+    parser = argparse.ArgumentParser(description='보고서명 키워드 규칙 판정 / 급변일 구간 본문 판정')
+    parser.add_argument('--body', action='store_true', help='보고서명 판정 대신 본문 판정 실행 (price_jumps.py --link 이후)')
+    if parser.parse_args().body:
+        run_body()
+    else:
+        run()

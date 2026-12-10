@@ -29,6 +29,30 @@ def test_label_title_examples():
     assert drl.label_title('매출액또는손익구조30%(대규모법인은15%)이상변경')[1] == 'needs_body'
     assert drl.label_title('감사보고서제출')[1] == 'audit'
     assert drl.label_title('아무 데도 없는 제목')[1] == 'unmatched'
+    # 영업정지 집행정지 인용은 위험 해제
+    assert drl.label_title('기타경영사항(자율공시)(철근.콘크리트공사업 영업정지 8개월에 대한 집행정지 인용 결정)')[:2] == ('해당 없음', 'no_distractor')
+    assert drl.label_title('영업정지')[1] == 'risk'
+
+
+PNL = ('2. 매출액 또는 손익구조 변동내용(단위:천원) 당해사업연도 직전사업연도 증감금액 증감비율(%) '
+       '- 매출액(재화의 판매 및 용역의 제공에 따른 수익액에 한함) 9,016,824,391 7,606,224,079 1,410,600,312 18.5 '
+       '- 영업이익 {op} 108,918,119 1 1 - 법인세비용차감전계속사업이익 1 1 1 1 - 당기순이익 {net} -230,018,635 1 흑자전환')
+
+
+def test_judge_body_profit():
+    assert drl.judge_body('매출액또는손익구조', PNL.format(op='1,417,968,550', net='531,358,018'))[:2] == ('해당 없음', 'no_distractor')
+    assert drl.judge_body('매출액또는손익구조', PNL.format(op='-12,000', net='531,358,018'))[:2] == ('감사·회계', 'risk')
+    assert drl.judge_body('매출액또는손익구조', '표가 없는 본문') is None
+
+
+def test_judge_body_treasury_purpose():
+    body = '4. 처분예정기간 시작일 2022.05.02 5. 처분목적 {p} 6. 처분방법 시장을 통한 매도(주) -'
+    assert drl.judge_body('자기주식처분결정', body.format(p='직원에 대한 상여금 지급'))[1] == 'no_distractor'
+    assert drl.judge_body('자기주식처분결정', body.format(p='교환사채 발행에 따른 교환대상 주식'))[:2] == ('자금조달', 'risk')
+    assert drl.judge_body('자기주식처분결정', body.format(p='교환사채 교환청구에 따른 자기주식 교부'))[1] == 'no_distractor'
+    assert drl.judge_body('자기주식처분결정', body.format(p='운영자금 확보'))[1] == 'risk'
+    assert drl.judge_body('자기주식처분결정', body.format(p='주주가치 제고')) is None
+    assert drl.judge_body('기타경영사항', '1. 제목 전자투표제 도입') is None
 
 
 def test_audit_resolution():
@@ -43,3 +67,22 @@ def test_audit_resolution():
     assert out.loc['1', 'use'] == 'distractor'
     assert (out.loc['2', 'risk_type'], out.loc['2', 'use']) == ('감사·회계', 'risk')  # 하나라도 비적정이면 위험
     assert out.loc['3', 'use'] == 'needs_body'  # 감사의견 없음
+
+
+def test_keep_review_input(tmp_path):
+    old = tmp_path / 'review.csv'
+    pd.DataFrame({'rcept_no': ['20240101000001', '20240101000009'], 'risk_type': ['지배구조', '해당 없음'], 'use': ['risk', 'distractor'],
+                  'note': ['최대주주 변경', ''], 'reviewer': ['kim', '']}).to_csv(old, index=False)
+    new = pd.DataFrame([{c: '' for c in drl.REVIEW_COLUMNS} | {'rcept_no': no} for no in ['20240101000001', '20240101000002']])
+    out = drl.keep_review_input(new, old).set_index('rcept_no')
+    assert tuple(out.loc['20240101000001', ['risk_type', 'use', 'note', 'reviewer']]) == ('지배구조', 'risk', '최대주주 변경', 'kim')
+    assert out.loc['20240101000002', 'use'] == ''  # 새 공시는 빈 칸
+    assert '20240101000009' not in out.index  # 목록에서 빠진 공시는 제거
+
+
+def test_keep_review_input_rejects_excel_numbers(tmp_path):
+    import pytest
+    old = tmp_path / 'review.csv'
+    pd.DataFrame({'rcept_no': ['2.02402E+13'], 'risk_type': [''], 'use': [''], 'note': [''], 'reviewer': ['']}).to_csv(old, index=False)
+    with pytest.raises(ValueError):
+        drl.keep_review_input(pd.DataFrame(columns=drl.REVIEW_COLUMNS), old)
