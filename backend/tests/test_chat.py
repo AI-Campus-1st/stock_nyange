@@ -12,7 +12,7 @@ from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, web_source_cards
-from app.chat.retrieval import Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import KEYWORD_BOOST, RECENCY_BOOST, Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from tests.conftest import user_id_of
 
@@ -52,7 +52,8 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None):
+    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None):
+        self.by_keyword, self.keywords = by_keyword or [], None
         self.chunks, self.corp, self.searched, self.heads = chunks, corp, [], heads or []
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
@@ -62,9 +63,13 @@ class FakeRetriever:
     def completed_chapters(self, user_id):
         return set()
 
-    def search(self, vector, corp_code, limit, dates=frozenset()):
-        self.searched.append((corp_code, dates) if dates else corp_code)
-        return self.chunks
+    def search(self, vector, corp_code, limit, dates=frozenset(), no_disclosures=False):
+        self.searched.append((corp_code, dates) if dates else ('no_disclosures' if no_disclosures else corp_code))
+        return [c for c in self.chunks if c.source_type != 'disclosure'] if no_disclosures else self.chunks
+
+    def keyword_search(self, vector, keywords, limit):
+        self.keywords = keywords
+        return self.by_keyword
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -422,6 +427,51 @@ def test_dated_question_adds_date_search_for_company(client, use):
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     ask(client, '가나전자 유상증자 발행가액 알려줘')
     assert all(not isinstance(s, tuple) for s in retriever.searched)  # 날짜 없으면 추가 검색 없음
+
+
+def test_rerank_prefers_recent_official_docs_for_fact():
+    '''사실 질문은 내용이 비슷하면 최근 보도자료가 앞. 2년 지난 자료는 가중치 없음, 개념 질문은 유사도 순'''
+    today = date(2026, 12, 10)
+    old = replace(chunk(1, 'press', score=0.62), published_at=date(2024, 1, 30))
+    new = replace(chunk(2, 'press', score=0.61), published_at=date(2026, 5, 21))
+    assert [c.doc_id for c in rerank([old, new], set(), 0.3, fact=True, today=today)] == [2, 1]
+    assert [c.doc_id for c in rerank([old, new], set(), 0.3, today=today)] == [1, 2]
+    assert recency(date(2024, 1, 30), today) == 0 and recency(today, today) == RECENCY_BOOST
+
+
+def test_question_without_company_adds_search_without_disclosures(client, use):
+    '''회사 없는 질문은 공시를 뺀 검색을 더해 보도자료가 공시에 밀려 빠지지 않음'''
+    disclosures = [chunk(n, 'disclosure', score=0.70) for n in range(1, 6)]
+    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...[3]', 'citations': [3]}),
+                         FakeRetriever(disclosures + [chunk(9, 'press', score=0.60)]))
+    body = ask(client, '공매도 금지 기간 알려줘').json()
+    assert 'no_disclosures' in retriever.searched and body['answer_type'] == 'answer'
+    assert '문서 9' in str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
+                       FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    ask(client, '가나전자 최근 공시 알려줘')
+    assert 'no_disclosures' not in retriever.searched  # 회사가 정해지면 그 회사 문서만 검색
+
+
+def test_keyword_hit_ranks_above_similar_doc():
+    '''키워드 검색으로 찾은 문서는 KEYWORD_BOOST만큼 앞섬 (유사도 기준 미만은 그대로 제외)'''
+    hit, other, low = chunk(1, 'press', score=0.50), chunk(2, 'press', score=0.50 + KEYWORD_BOOST / 2), chunk(3, 'press', score=0.2)
+    ranked = rerank([hit, other, low], set(), 0.3, fact=True, keyword_ids=frozenset({1, 3}))
+    assert [c.doc_id for c in ranked] == [1, 2]
+
+
+def test_question_without_company_adds_keyword_search(client, use):
+    '''회사 없는 질문은 분류 LLM이 준 핵심 단어로 찾은 문서를 근거 후보에 넣음. 회사가 정해지면 키워드 검색 안 함'''
+    route = {**ROUTE_FACT, 'stock': None, 'keywords': ['공매도', '담보비율', 7, 'x', '담보비율', '대주', '상환']}
+    llm, retriever = use(FakeLLM(route, answer={'answer': '...', 'citations': [1]}),
+                         FakeRetriever([chunk(1, 'press', score=0.60)], by_keyword=[chunk(9, 'press', score=0.40)]))
+    ask(client, '공매도 담보비율은 어떻게 바뀌었어?')
+    assert retriever.keywords == ('공매도', '담보비율', '대주')  # 2글자 미만·문자 아닌 값·중복 제외, 최대 3개
+    assert '문서 9' in str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    _, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['공시']}, answer={'answer': '...', 'citations': [1]}),
+                       FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+    ask(client, '가나전자 최근 공시 알려줘')
+    assert retriever.keywords is None
 
 
 def test_rerank_caps_disclosures_when_no_company():

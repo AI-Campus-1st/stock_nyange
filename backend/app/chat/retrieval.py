@@ -21,7 +21,10 @@ COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료
 OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문제 가중치 (학습 자료보다 DB 원문 우선)
 MAX_DISCLOSURES_NO_CORP = 2  # 회사를 못 찾은 질문의 근거 중 공시 최대 수 (공시 청크가 많아 제도 보도자료를 밀어내는 것 방지)
 DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
-HNSW_EF_SEARCH = 200      # 벡터 검색 후보 탐색 폭 (pgvector 기본 40은 놓치는 문서가 많음)
+RECENCY_BOOST = 0.03      # 사실 질문에서 오늘 발표한 공시·보도자료 가중치. RECENCY_DAYS에 걸쳐 0까지 줄어듦
+RECENCY_DAYS = 730        # 최신 가중치가 0이 되는 경과 일수 (2년 지난 자료는 유사도로만 비교)
+KEYWORD_BOOST = 0.05     # 회사 없는 질문에서 핵심 단어를 2개 이상 담은 문서 가중치 (의미 검색이 놓친 긴 보도자료 속 단어 보완)
+HNSW_EF_SEARCH = 1000     # 벡터 검색 후보 탐색 폭. 200이면 정확 검색 1위(유사도 0.605)를 놓침, 1000은 정확 검색과 같고 검색 20ms 안팎
 MAX_GLOSSARY_TERMS = 2   # 질문에 든 사전 단어 중 근거로 넣는 최대 단어 수
 OFFICIAL_TYPES = {'disclosure', 'press'}
 SOURCE_LABELS = {'lesson': '학습 자료', 'disclosure': '공시', 'press': '보도자료', 'web': '웹 검색'}
@@ -48,7 +51,9 @@ class Retriever(Protocol):
     def completed_chapters(self, user_id: int) -> set[int]: ...
 
     def search(self, query_vector: list[float], corp_code: str | None, limit: int,
-               dates: frozenset[date] = frozenset()) -> list[Chunk]: ...
+               dates: frozenset[date] = frozenset(), no_disclosures: bool = False) -> list[Chunk]: ...
+
+    def keyword_search(self, query_vector: list[float], keywords: tuple[str, ...], limit: int) -> list[Chunk]: ...
 
     def find_term(self, candidates: list[str]) -> list[dict]: ...
 
@@ -127,19 +132,34 @@ def with_heads(chunks: list[Chunk], heads: list[Chunk]) -> list[Chunk]:
     return out
 
 
+def recency(published_at: date, today: date) -> float:
+    '''최신 가중치: 오늘 RECENCY_BOOST, RECENCY_DAYS 지나면 0 (그 사이는 직선으로 줄어듦)'''
+    age = max((today - published_at).days, 0)
+    return RECENCY_BOOST * max(0.0, 1 - age / RECENCY_DAYS)
+
+
 def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: int = TOP_K,
-           fact: bool = False, dates: frozenset[date] = frozenset(), max_disclosures: int | None = None) -> list[Chunk]:
+           fact: bool = False, dates: frozenset[date] = frozenset(), max_disclosures: int | None = None,
+           today: date | None = None, keyword_ids: frozenset[int] = frozenset()) -> list[Chunk]:
     '''유사도 기준 미만 제거(F-16) 후 가중치를 더해 상위 top_k개 선택
     - 완료한 챕터의 학습 자료: +COMPLETED_CHAPTER_BOOST
     - 사실 질문이면 공시·보도자료·심화 문제(우리 DB 원문): +OFFICIAL_BOOST
+    - 사실 질문이면 공시·보도자료의 최신 가중치(recency) 추가: 내용이 비슷하면 개정·시행 같은 최근 자료 우선
     - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST
+    - 키워드 검색으로 찾은 문서(keyword_ids): +KEYWORD_BOOST
     - max_disclosures를 주면 공시는 그 수까지만 넣고 나머지 자리는 다음 순위 문서로 채움'''
+    today = today or date.today()
+
     def adjusted(c: Chunk) -> float:
         boost = COMPLETED_CHAPTER_BOOST if c.source_type == 'lesson' and c.chapter_no in completed else 0.0
         if fact and is_official(c):
             boost += OFFICIAL_BOOST
+        if fact and c.source_type in OFFICIAL_TYPES:
+            boost += recency(c.published_at, today)
         if c.published_at in dates:
             boost += DATE_BOOST
+        if c.doc_id in keyword_ids:
+            boost += KEYWORD_BOOST
         return c.score + boost
 
     ranked = sorted((c for c in chunks if c.score >= min_score), key=adjusted, reverse=True)
@@ -217,15 +237,21 @@ class PgVectorRetriever:
         return set(rows)
 
     def search(self, query_vector: list[float], corp_code: str | None, limit: int = SEARCH_LIMIT,
-               dates: frozenset[date] = frozenset()) -> list[Chunk]:
+               dates: frozenset[date] = frozenset(), no_disclosures: bool = False) -> list[Chunk]:
         '''코사인 유사도 상위 문서. 종목이 정해지면 그 회사 문서와 학습 자료만 검색
-        - dates를 주면 그 회사의 해당 날짜 문서만 (질문에 날짜가 있을 때 추가 검색용)'''
+        - dates를 주면 그 회사의 해당 날짜 문서만 (질문에 날짜가 있을 때 추가 검색용)
+        - no_disclosures면 공시를 뺀 보도자료·학습 자료만 (회사 없는 질문에서 공시 청크가 후보를 독점하는 것 방지)'''
         where = "WHERE corp_code = :corp OR source_type = 'lesson'" if corp_code else ''
         if corp_code and dates:
             where = 'WHERE corp_code = :corp AND published_at = ANY(:dates)'
+        elif no_disclosures:
+            where = "WHERE source_type <> 'disclosure'"
         vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
-        # HNSW 기본 후보 수(40)로는 유사도 0.55 문서를 놓치고 0.47 문서를 돌려줌. 현재 트랜잭션에만 적용
+        # HNSW 기본 후보 수(40)로는 유사도가 높은 문서를 놓침 (HNSW_EF_SEARCH 참고). 현재 트랜잭션에만 적용
         self.db.execute(text(f'SET LOCAL hnsw.ef_search = {HNSW_EF_SEARCH}'))
+        if no_disclosures:
+            # 청크의 86%가 공시라 거르면 후보가 limit보다 적어짐. 모자라면 인덱스를 더 탐색 (pgvector 0.8 이상)
+            self.db.execute(text("SET LOCAL hnsw.iterative_scan = 'strict_order'"))
         rows = self.db.execute(text(
             f'''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
                        1 - (embedding <=> CAST(:q AS vector)) AS score,
@@ -233,6 +259,24 @@ class PgVectorRetriever:
                 FROM public_docs {where}
                 ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
         ), {'q': vector, 'corp': corp_code, 'limit': limit, 'dates': sorted(dates)}).mappings()
+        return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def keyword_search(self, query_vector: list[float], keywords: tuple[str, ...], limit: int = SEARCH_LIMIT) -> list[Chunk]:
+        '''핵심 단어를 2개 이상(1개뿐이면 그 단어) 본문에 담은 보도자료·학습 자료. 담은 단어 수, 유사도 순 (공시 제외)
+        - 분류 LLM이 자료에 없는 단어를 섞어도 찾도록 모든 단어를 요구하지 않음
+        shortcut: 인덱스 없이 본문을 훑음 (보도자료 4만 청크에 0.2초 안팎), 보도자료가 크게 늘면 pg_trgm GIN 인덱스 추가'''
+        if not keywords:
+            return []
+        vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
+        rows = self.db.execute(text(
+            '''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
+                      1 - (embedding <=> CAST(:q AS vector)) AS score,
+                      metadata->>'purpose' IS NOT DISTINCT FROM 'challenge' AS official
+               FROM public_docs
+               CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest(CAST(:k AS text[])) k WHERE strpos(content, k) > 0) m
+               WHERE source_type <> 'disclosure' AND m.hits >= :need
+               ORDER BY m.hits DESC, embedding <=> CAST(:q AS vector) LIMIT :limit'''
+        ), {'q': vector, 'k': list(keywords), 'need': min(2, len(keywords)), 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
     def head_chunks(self, source_keys: list[str]) -> list[Chunk]:

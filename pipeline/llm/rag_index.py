@@ -2,7 +2,7 @@
 
 - 실행 (저장소 루트, .env에 POSTGRES_*·OPENAI_API_KEY 필요)
   - 전체: python pipeline/llm/rag_index.py all
-  - 종류별: python pipeline/llm/rag_index.py glossary questions disclosures press
+  - 종류별: python pipeline/llm/rag_index.py glossary questions disclosures disclosure_tables press
   - 비용 확인만(임베딩 호출 없음): --dry-run
   - 시험 적재: --limit 50 (이때는 자료에서 빠진 문서 삭제를 하지 않음)
 - 바뀐 문서만 다시 임베딩: 문서 내용·임베딩 모델의 해시를 metadata.content_hash에 저장하고, 같으면 건너뜀
@@ -26,16 +26,17 @@ from psycopg.rows import dict_row  # noqa: E402
 from psycopg.types.json import Jsonb  # noqa: E402
 
 from load_raw import ENV, connect, log  # noqa: E402
-from rag_docs import disclosure_doc, glossary_doc, press_doc, question_doc  # noqa: E402
+from rag_docs import disclosure_doc, disclosure_table_doc, glossary_doc, press_doc, question_doc  # noqa: E402
 
 EMBED_MODEL = ENV.get('RAG_EMBED_MODEL') or os.getenv('RAG_EMBED_MODEL') or 'text-embedding-3-small'
 EMBED_DIM = 1536            # public_docs.embedding vector(1536)
 EMBED_BATCH = 100           # 임베딩 API 한 번에 보내는 청크 수
-KINDS = ['glossary', 'questions', 'disclosures', 'press']
+KINDS = ['glossary', 'questions', 'disclosures', 'disclosure_tables', 'press']
 KEY_FILTER = {  # 종류별 public_docs 행 구분 (삭제 대상 판단용)
     'glossary': "source_type = 'lesson' AND source_key LIKE 'glossary:%'",
     'questions': "source_type = 'lesson' AND source_key LIKE 'question:%'",
-    'disclosures': "source_type = 'disclosure'",
+    'disclosures': "source_type = 'disclosure' AND source_key NOT LIKE '%:table'",
+    'disclosure_tables': "source_type = 'disclosure' AND source_key LIKE '%:table'",
     'press': "source_type = 'press'",
 }
 
@@ -60,14 +61,14 @@ def load_docs(conn, kind, args, today):
                LEFT JOIN learn_challenge_sets s ON s.set_id = q.set_id
                WHERE q.reviewed ORDER BY q.question_id''' + limit).fetchall()
         return [question_doc(r, today) for r in rows]
-    if kind == 'disclosures':
+    if kind in ('disclosures', 'disclosure_tables'):
         rows = cur.execute(
             '''SELECT d.rcept_no, d.corp_code, d.corp_name, d.corp_cls, d.stock_code, d.report_nm, d.rcept_dt, d.body,
                       l.risk_type
                FROM raw_disclosures d LEFT JOIN mart_disclosure_labels l ON l.rcept_no = d.rcept_no
                WHERE d.body IS NOT NULL AND d.body <> '' AND d.rcept_dt >= %s
                ORDER BY d.rcept_dt DESC''' + limit, (years_ago(today, args.disclosure_years),)).fetchall()
-        return [doc for doc in map(disclosure_doc, rows) if doc]
+        return [doc for doc in map(disclosure_doc if kind == 'disclosures' else disclosure_table_doc, rows) if doc]
     rows = cur.execute(
         '''SELECT * FROM raw_press_releases WHERE body IS NOT NULL AND body <> '' AND published_at >= %s
            ORDER BY published_at DESC''' + limit, (years_ago(today, args.press_years),)).fetchall()
@@ -115,8 +116,16 @@ def run_kind(conn, client, kind, args, today):
     if args.dry_run:
         log(f'{kind}: 시험 실행이라 저장하지 않음 (삭제 예정 {0 if args.limit else len(stale)}개)')
         return
+    batch = []
     for n, doc in enumerate(todo, start=1):
-        save(conn, doc, embed(client, doc.chunks), doc.content_hash(EMBED_MODEL))
+        batch.append(doc)
+        # 청크가 적은 문서(항목 표·사전)는 여러 문서를 모아 한 번에 임베딩 (API 호출 수 줄임)
+        if sum(len(d.chunks) for d in batch) >= EMBED_BATCH or n == len(todo):
+            vectors = embed(client, [c for d in batch for c in d.chunks])
+            for d in batch:
+                save(conn, d, vectors[:len(d.chunks)], d.content_hash(EMBED_MODEL))
+                vectors = vectors[len(d.chunks):]
+            batch = []
         if n % 200 == 0:
             log(f'{kind}: {n}/{len(todo)}')
     if stale and not args.limit:
