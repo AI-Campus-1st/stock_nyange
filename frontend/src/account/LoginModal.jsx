@@ -79,7 +79,7 @@ export default function LoginModal({ initialTab = 'login', onClose, onDone }) {
             maxLength={NICKNAME_MAX}
             autoComplete="username"
           />
-          {isSignup && <p className="hint small muted">한글·영문·숫자 2~20자. 가입 후 바꿀 수 없어요</p>}
+          {isSignup && <p className="hint small muted">한글·영문·숫자·밑줄(_) 2~20자. 가입 후 바꿀 수 없어요</p>}
         </div>
         <PasswordInput
           label="비밀번호"

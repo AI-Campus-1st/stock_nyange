@@ -1,7 +1,7 @@
 '''비밀번호 해시와 닉네임·비밀번호 규칙 (F-03, docs/tech_spec.md 6-4)
 
 - 해시: Argon2id (argon2-cffi 기본값). 관리자 웹(admin/admin_core/security.py)과 같은 방식이라 관리자가 발급한 임시 비밀번호도 같은 함수로 검증
-- 닉네임: 2~20자 한글·영문·숫자 (공백·특수문자 불가). 중복은 영문 대소문자를 구분하지 않고 판정
+- 닉네임: 2~20자 한글·영문·숫자·밑줄(_), 밑줄만으로는 불가 (공백·다른 특수문자 불가). 중복은 영문 대소문자를 구분하지 않고 판정
 - 비밀번호: 8~64자, 조합 규칙 없음
 '''
 
@@ -12,7 +12,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 
 from app.errors import AppError
 
-NICKNAME = re.compile(r'^[0-9A-Za-z가-힣]{2,20}$')
+NICKNAME = re.compile(r'^(?=.*[0-9A-Za-z가-힣])[0-9A-Za-z가-힣_]{2,20}$')  # (?=...): 밑줄 아닌 글자 1자 이상
 PASSWORD_MIN, PASSWORD_MAX = 8, 64
 
 _hasher = PasswordHasher()
@@ -47,7 +47,7 @@ def needs_rehash(password_hash: str) -> bool:
 
 def check_nickname(nickname: str) -> None:
     if not NICKNAME.match(nickname):
-        raise AppError(422, 'INVALID_NICKNAME', '닉네임은 한글·영문·숫자 2~20자로 정해 주세요')
+        raise AppError(422, 'INVALID_NICKNAME', '닉네임은 한글·영문·숫자·밑줄(_) 2~20자로 정해 주세요')
 
 
 def check_password(password: str) -> None:

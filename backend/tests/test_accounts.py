@@ -59,7 +59,8 @@ def test_signup_logs_in_and_stores_hashes(web, db_session):
 @pytest.mark.parametrize('nickname, password, code', [
     ('a', PASSWORD, 'INVALID_NICKNAME'),             # 2자 미만
     ('냥이 1', PASSWORD, 'INVALID_NICKNAME'),         # 공백
-    ('nyang_1', PASSWORD, 'INVALID_NICKNAME'),       # 특수문자
+    ('nyang-1', PASSWORD, 'INVALID_NICKNAME'),       # 밑줄 외 특수문자
+    ('__', PASSWORD, 'INVALID_NICKNAME'),            # 밑줄만
     ('가' * 21, PASSWORD, 'INVALID_NICKNAME'),        # 20자 초과
     ('냥이1', 'short', 'INVALID_PASSWORD'),           # 8자 미만
     ('냥이1', 'x' * 65, 'INVALID_PASSWORD'),          # 64자 초과
@@ -67,6 +68,11 @@ def test_signup_logs_in_and_stores_hashes(web, db_session):
 def test_signup_rules(web, nickname, password, code):
     r = signup(web, nickname, password)
     assert r.status_code == 422 and r.json()['error']['code'] == code
+
+
+@pytest.mark.parametrize('nickname', ['nyang_1', '_냥이', '냥_'])
+def test_signup_allows_underscore(web, nickname):
+    assert signup(web, nickname).status_code == 200
 
 
 def test_nickname_duplicate_ignores_case(web):
