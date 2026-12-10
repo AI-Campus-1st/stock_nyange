@@ -497,15 +497,53 @@ class LearnQuestion(Base):
     chapter_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     term: Mapped[str | None] = mapped_column(Text)
     term_category: Mapped[str | None] = mapped_column(String(20))
+    set_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_challenge_sets.set_id', ondelete='CASCADE'))
+    set_seq: Mapped[int | None] = mapped_column(SmallInteger)  # 자료 세트 안 문항 순서
     level: Mapped[str | None] = mapped_column(String(4))
+    stage: Mapped[str | None] = mapped_column(String(10))  # 인식 / 이해 / 적용 / 해석
+    prereq_terms: Mapped[list | None] = mapped_column(JSON().with_variant(ARRAY(Text), 'postgresql'))  # 선수 용어
     qtype: Mapped[str] = mapped_column(String(30), nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     materials: Mapped[dict | None] = mapped_column(JsonData)
     choices: Mapped[list | None] = mapped_column(JsonData)
     answer: Mapped[str] = mapped_column(Text, nullable=False)  # 정답 보기 번호('1'부터)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict | None] = mapped_column(JsonData)  # 정답 근거 (passage_quote 등)
     source_url: Mapped[str | None] = mapped_column(Text)
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class LearnChallengeSet(Base):
+    '''도전 자료 세트 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 세트 문항은 learn_questions.set_id로 연결'''
+
+    __tablename__ = 'learn_challenge_sets'
+
+    set_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, ForeignKey('learn_chapters.chapter_no'), nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    passage: Mapped[str] = mapped_column(Text, nullable=False)
+    passage_format: Mapped[str] = mapped_column(String(10), default='text', nullable=False)  # text / list
+    source_type: Mapped[str] = mapped_column(String(20), nullable=False)  # disclosure / press
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_title: Mapped[str | None] = mapped_column(Text)
+    publisher: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[date | None] = mapped_column(Date)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class UserChallengeAttempt(Base):
+    '''도전 문항 풀이 기록. 횟수 제한이 없어 제출할 때마다 1행'''
+
+    __tablename__ = 'user_challenge_attempts'
+    __table_args__ = (Index('idx_user_challenge_attempts_user', 'user_id', 'answered_at'),)
+
+    attempt_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class QuestionReport(Base):
