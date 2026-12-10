@@ -7,8 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline' / 'llm'))
 
-from rag_docs import (CHUNK_CHARS, MAX_CHUNKS_PER_DOC, chunk_text, disclosure_doc, glossary_doc, press_doc,  # noqa: E402
-                      question_doc)
+from rag_docs import (CHUNK_CHARS, MAX_CHUNKS_PER_DOC, chunk_text, disclosure_doc, disclosure_table_doc, glossary_doc,  # noqa: E402
+                      press_doc, question_doc)
 
 TODAY = date(2026, 12, 2)
 
@@ -104,3 +104,19 @@ def test_content_hash_changes_with_content_and_model():
     assert base != doc.content_hash('other-model')
     doc.chunks = ['바뀐 본문']
     assert base != doc.content_hash('text-embedding-3-small')
+
+
+def test_disclosure_table_doc_keeps_item_names_with_values():
+    '''번호 항목 표만 모으고, 번호 없는 이어진 줄에 항목 이름을 붙임. 긴 조문과 ※ 부속 설명 아래 줄은 제외'''
+    body = '\n'.join([
+        '회 사 명 : | 가나전자', '유상증자 결정', '1. 신주의 종류와 수 | 보통주식 (주) | -', '기타주식 (주) | 2,495,500',
+        '5. 증자방식 | 제3자배정증자', '※ 기타주식에 관한 사항', '전환가액(원/주) | 5,009', '정관의 근거 | ' + '조문' * 100,
+        '6. 신주 발행가액 | 보통주식 (원) | -', '기타주식 (원) | 5,009'])
+    row = {'rcept_no': '20260210000592', 'corp_code': '00000001', 'corp_name': '가나전자', 'report_nm': '유상증자결정',
+           'rcept_dt': date(2026, 2, 10), 'body': body}
+    doc = disclosure_table_doc(row)
+    assert doc.source_type == 'disclosure' and doc.source_key == '20260210000592:table' and doc.kind == 'disclosure_table'
+    assert doc.chunks == ['[공시 항목 표] 가나전자 유상증자결정 (2026-02-10)\n' + '\n'.join([
+        '1. 신주의 종류와 수 | 보통주식 (주) | -', '1. 신주의 종류와 수 > 기타주식 (주) | 2,495,500', '5. 증자방식 | 제3자배정증자',
+        '6. 신주 발행가액 | 보통주식 (원) | -', '6. 신주 발행가액 > 기타주식 (원) | 5,009'])]
+    assert disclosure_table_doc({**row, 'body': '1. 항목 | 값\n본문'}) is None  # 항목 줄이 적으면 만들지 않음

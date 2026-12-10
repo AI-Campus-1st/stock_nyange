@@ -102,14 +102,20 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     # 질문에 날짜가 있으면 그 회사의 그날 문서를 따로 검색해 합침 (같은 종류 공시가 많으면 일반 검색 후보에서 밀려남)
     dates = question_dates(question) if corp_code else frozenset()
     found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors]
-                          + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if dates])
-    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact', dates=dates,
-                    max_disclosures=None if corp_code else MAX_DISCLOSURES_NO_CORP)
-    chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
+                          + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if dates]
+                          # 회사 없는 질문은 공시를 뺀 검색을 더함 (공시 청크가 후보를 독점해 제도 보도자료가 못 들어오는 것 방지)
+                          + [retriever.search(v, None, SEARCH_LIMIT, no_disclosures=True) for v in vectors if not corp_code])
+    # 회사 없는 질문은 핵심 단어를 2개 이상 담은 문서도 후보에 넣음 (긴 보도자료 중간의 '담보비율' 같은 단어는 의미 검색이 놓침)
+    by_keyword = retriever.keyword_search(vectors[0], route.keywords, SEARCH_LIMIT) if not corp_code else []
+    found = merge_results([found, by_keyword])
     if route.kind == 'fact':
-        # 공시·제도·심화 문제 질문은 DB 자료로만 답함. 용어 사전 뜻풀이는 근거에서 뺌
-        chunks = [c for c in chunks if not c.source_key.startswith('glossary:')]
-    else:
+        # 사실 질문(공시·제도·심화 문제)은 DB 자료로만 답함. 용어 사전 뜻풀이는 순위를 매기기 전에 뺌 (근거 자리를 차지하지 않게)
+        found = [c for c in found if not c.source_key.startswith('glossary:')]
+    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact', dates=dates,
+                    max_disclosures=None if corp_code else MAX_DISCLOSURES_NO_CORP,
+                    keyword_ids=frozenset(c.doc_id for c in by_keyword))
+    chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
+    if route.kind != 'fact':
         chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
 
     if route.advice:

@@ -33,8 +33,9 @@ ROUTER_SYSTEM = '''너는 주식 공부 앱 "스톡냥이" 챗봇의 질문 분�
   - fact: 특정 회사·종목·제도·날짜·수치에 관한 사실 확인 (예: A사가 최근 낸 공시, 상한가 기준이 몇 퍼센트야)
 - stock: 질문이 가리키는 회사명 또는 6자리 종목코드. 없으면 null
 - search_query: 이전 대화를 반영해 혼자 읽어도 뜻이 통하게 다시 쓴 한국어 검색 질문
+- keywords: 답이 담긴 공식 자료 본문에 그대로 나올 핵심 단어 1~3개 (조사 없이, 주식·시장·투자처럼 흔한 단어 제외)
 
-예시 출력: {"topic": "finance", "advice": false, "kind": "concept", "stock": null, "search_query": "유상증자의 뜻과 주가 영향"}'''
+예시 출력: {"topic": "finance", "advice": false, "kind": "concept", "stock": null, "search_query": "유상증자의 뜻과 주가 영향", "keywords": ["유상증자"]}'''
 
 # 2단계: 근거 기반 답변 (F-14, F-15, F-18)
 ANSWER_SYSTEM = '''너는 주식 공부 앱 "스톡냥이"의 학습 도우미다. 아래 [근거]만 사용해 사용자의 질문에 답하고 JSON 객체 하나로만 출력한다.
