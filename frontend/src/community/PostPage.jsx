@@ -1,9 +1,9 @@
-// SCR-11 커뮤니티 글 상세 (F-46, F-47)
+// SCR-11 커뮤니티 글 상세 (F-46, F-47, F-48)
 // - 제목, 종목 태그(누르면 그 종목 게시판), 닉네임, 작성·수정 시각, 본문(텍스트만, 용어 툴팁)
 // - 본인 글: 상태 표시(확인 중·숨김 사유), [수정] → POP-05, [삭제] → 확인 후 삭제하고 목록으로
 // - 좋아요: 누르면 켜고 다시 누르면 취소 (서버가 돌려준 좋아요 수로 표시)
 // - 댓글: 목록, 본인 댓글 [수정] [삭제], 500자 입력
-// - 신고(E05, POP-06)는 신고 API와 함께 추가
+// - 신고(E05, POP-06): 다른 사람의 글·댓글에 [신고]. 이미 신고했으면 "신고했어요" 비활성
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
@@ -14,6 +14,7 @@ import RequireLogin from '../pages/RequireLogin.jsx'
 import { useToast } from '../toast.jsx'
 import { RequireGraduated, StatusTag } from './CommunityPage.jsx'
 import PostFormModal from './PostFormModal.jsx'
+import ReportModal from './ReportModal.jsx'
 import { relativeTime } from './sort.js'
 
 const COMMENT_MAX = 500
@@ -27,7 +28,16 @@ function edited(item) {
   return new Date(item.updated_at) - new Date(item.created_at) > 1000
 }
 
-function Comment({ comment, onChange, onRemove }) {
+// 다른 사람의 글·댓글에 보이는 [신고] 버튼
+function ReportButton({ reported, onClick, className = 'link' }) {
+  return (
+    <button type="button" className={className} onClick={onClick} disabled={reported}>
+      {reported ? '신고했어요' : '신고'}
+    </button>
+  )
+}
+
+function Comment({ comment, onChange, onRemove, onReport }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(comment.body)
   const [error, setError] = useState(null)
@@ -72,6 +82,11 @@ function Comment({ comment, onChange, onRemove }) {
           <button type="button" className="link small" onClick={() => onRemove(comment)}>
             삭제
           </button>
+        </p>
+      )}
+      {!comment.mine && (
+        <p>
+          <ReportButton className="link small" reported={comment.reported} onClick={() => onReport(comment)} />
         </p>
       )}
     </li>
@@ -128,6 +143,7 @@ function PostBody({ postId }) {
   const [state, setState] = useState({ loading: true, post: null, error: null })
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [reporting, setReporting] = useState(null) // 신고 대상: { post_id } 또는 { comment_id }
   const [message, setMessage] = useState(null)
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -229,6 +245,7 @@ function PostBody({ postId }) {
               </button>
             </span>
           )}
+          {!post.mine && <ReportButton reported={post.reported} onClick={() => setReporting({ post_id: post.post_id })} />}
         </div>
       </article>
       {message && (
@@ -254,6 +271,7 @@ function PostBody({ postId }) {
                 })
               }
               onRemove={removeComment}
+              onReport={(comment) => setReporting({ comment_id: comment.comment_id })}
             />
           ))}
         </ul>
@@ -273,6 +291,20 @@ function PostBody({ postId }) {
           onSaved={(saved) => {
             setEditing(false)
             setState((s) => ({ ...s, post: saved }))
+          }}
+        />
+      )}
+      {reporting && (
+        <ReportModal
+          target={reporting}
+          onClose={() => setReporting(null)}
+          onReported={() => {
+            setPost(
+              reporting.post_id
+                ? { reported: true }
+                : { comments: post.comments.map((c) => (c.comment_id === reporting.comment_id ? { ...c, reported: true } : c)) },
+            )
+            setReporting(null)
           }}
         />
       )}

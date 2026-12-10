@@ -1,4 +1,4 @@
-'''커뮤니티 게시판 테스트: 글·댓글·좋아요 (F-46, F-47)와 등록·수정 판별 (F-49)'''
+'''커뮤니티 게시판 테스트: 글·댓글·좋아요 (F-46, F-47), 등록·수정 판별 (F-49), 신고 (F-48)'''
 
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -240,3 +240,33 @@ def test_keyword_fallback(board, db_session):
     assert write(board, '질문', '배당은?').json()['status'] == 'pending'  # 판별 유형이 아닌 응답도 실패로 처리
     assert [m[2:] for m in moderations(db_session)] == [('keyword', 'spam', None), ('keyword', 'pending', None),
                                                          ('keyword', 'pending', None)]
+
+
+# ---------- 신고 (F-48) ----------
+
+def test_reports(board, db_session):
+    post_id = write(board).json()['post_id']
+    age(db_session)
+    comment_id = board.post(f'/api/community/posts/{post_id}/comments', json={'body': '댓글'}).json()['comment_id']
+
+    def report(headers=OTHER, **target):
+        return board.post('/api/community/reports', json={'reason': 'advice', **target}, headers=headers)
+
+    assert report(headers=None, post_id=post_id).json()['error']['code'] == 'ALREADY_REPORTED'  # 본인 글
+    assert report(post_id=post_id).status_code == 201
+    assert report(post_id=post_id).json()['error']['code'] == 'ALREADY_REPORTED'  # 같은 글 다시
+    assert report(comment_id=comment_id).status_code == 201
+    assert report(post_id=999).json()['error']['code'] == 'POST_NOT_FOUND'
+    assert report(comment_id=999).json()['error']['code'] == 'COMMENT_NOT_FOUND'
+    assert report(post_id=post_id, comment_id=comment_id).status_code == 422  # 대상은 하나만
+    assert board.post('/api/community/reports', json={'post_id': post_id, 'reason': 'etc'},
+                      headers=OTHER).status_code == 422
+
+    detail = board.get(f'/api/community/posts/{post_id}', headers=OTHER).json()
+    assert detail['reported'] and detail['comments'][0]['reported']  # 신고한 사람에게만 신고 표시
+    mine = board.get(f'/api/community/posts/{post_id}').json()
+    assert not mine['reported'] and not mine['comments'][0]['reported'] and mine['status'] == 'pending'  # 상태 그대로
+    with db_session() as db:
+        post, comment = db.get(CommunityPost, post_id), db.get(CommunityComment, comment_id)
+        assert (post.report_count, comment.report_count) == (1, 1)
+        assert post.last_reported_at is not None and comment.last_reported_at is not None

@@ -147,6 +147,9 @@ export const api = {
     request(`/api/community/comments/${commentId}`, { method: 'PATCH', body: JSON.stringify({ body }) }),
   deleteComment: (commentId) => request(`/api/community/comments/${commentId}`, { method: 'DELETE' }),
   toggleLike: (postId) => request(`/api/community/posts/${postId}/like`, { method: 'POST' }),
+  // target: { post_id } 또는 { comment_id }
+  reportCommunity: (target, reason) =>
+    request('/api/community/reports', { method: 'POST', body: JSON.stringify({ ...target, reason }) }),
 
   challengeTypes: () => request('/api/challenge/types'),
   challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),

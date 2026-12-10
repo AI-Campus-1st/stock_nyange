@@ -24,7 +24,12 @@
   - LLM 실패 시 금칙어로 판단: 걸리면 hidden, 아니면 pending(목록에 표시, 다음 DB 스캔에서 재판별)
   - 판별마다 community_moderations에 1행 기록
   - LLM 호출은 DB에 쓰기 전에 끝내 판별을 기다리는 동안 트랜잭션을 열어 두지 않음
-- 집계 값(like_count, comment_count)은 행 추가·삭제와 같은 트랜잭션에서 UPDATE 한 문장으로 갱신 (동시 요청에도 값을 잃지 않음)
+신고 (F-48)
+- 다른 회원의 글·댓글만, 같은 대상은 1회만 (본인 글·중복 신고는 409 ALREADY_REPORTED)
+- 기록만 하고 게시 상태는 바꾸지 않음. 대상의 report_count, last_reported_at을 갱신해 다음 DB 스캔에서 먼저 재판별
+- 신고자는 작성자에게 보이지 않음. 응답에는 내가 신고했는지(reported)만 표시
+
+- 집계 값(like_count, comment_count, report_count)은 행 추가·삭제와 같은 트랜잭션에서 UPDATE 한 문장으로 갱신 (동시 요청에도 값을 잃지 않음)
   - comment_count는 게시 중(숨김 제외) 댓글 수
 '''
 
@@ -32,7 +37,7 @@ from datetime import datetime, time, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, model_validator
 from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -42,8 +47,8 @@ from app.db import get_db
 from app.errors import AppError
 from app.learn import get_graduated_user_id
 from app.chat.llm import LLMClient
-from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityRestriction,
-                        StockSector, User)
+from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityReport,
+                        CommunityRestriction, StockSector, User)
 from app.moderation import Verdict, get_moderation_llm, judge
 from app.watchlist import latest_base_date
 
@@ -67,6 +72,19 @@ class PostIn(BaseModel):
 
 class CommentIn(BaseModel):
     body: CommentBody
+
+
+class ReportIn(BaseModel):
+    '''post_id와 comment_id 중 하나만'''
+    post_id: int | None = None
+    comment_id: int | None = None
+    reason: Literal['advice', 'spam', 'abuse', 'privacy', 'other']
+
+    @model_validator(mode='after')
+    def one_target(self):
+        if (self.post_id is None) == (self.comment_id is None):
+            raise ValueError('post_id와 comment_id 중 하나만 보내야 함')
+        return self
 
 
 class Stock(BaseModel):
@@ -103,10 +121,12 @@ class CommentItem(BaseModel):
     mine: bool
     status: str
     hidden_reason: str | None
+    reported: bool = False      # 내가 신고한 댓글
 
 
 class PostDetail(PostItem):
     liked: bool
+    reported: bool              # 내가 신고한 글
     comments: list[CommentItem]
 
 
@@ -146,9 +166,10 @@ def post_items(db: Session, rows: list[tuple[CommunityPost, str]], user_id: int)
             for p, nickname in rows]
 
 
-def comment_item(c: CommunityComment, nickname: str, user_id: int) -> CommentItem:
+def comment_item(c: CommunityComment, nickname: str, user_id: int, reported: bool = False) -> CommentItem:
     return CommentItem(comment_id=c.comment_id, body=c.body, nickname=nickname, created_at=c.created_at,
-                       updated_at=c.updated_at, mine=c.user_id == user_id, status=c.status, hidden_reason=c.hidden_reason)
+                       updated_at=c.updated_at, mine=c.user_id == user_id, status=c.status, hidden_reason=c.hidden_reason,
+                       reported=reported)
 
 
 def find_post(db: Session, user_id: int, post_id: int) -> CommunityPost:
@@ -239,8 +260,12 @@ def post_detail(db: Session, user_id: int, post: CommunityPost) -> PostDetail:
                                  CommunityComment.status.in_(SHOWN) | (CommunityComment.user_id == user_id))
                           .order_by(CommunityComment.created_at, CommunityComment.comment_id)).all()
     liked = db.get(CommunityLike, (post.post_id, user_id)) is not None
-    return PostDetail(**post_items(db, [(post, nickname)], user_id)[0].model_dump(), liked=liked,
-                      comments=[comment_item(c, n, user_id) for c, n in comments])
+    reported = db.scalar(select(CommunityReport.report_id).where(
+        CommunityReport.post_id == post.post_id, CommunityReport.user_id == user_id)) is not None
+    reported_comments = set(db.scalars(select(CommunityReport.comment_id).where(
+        CommunityReport.user_id == user_id, CommunityReport.comment_id.in_([c.comment_id for c, _ in comments]))))
+    return PostDetail(**post_items(db, [(post, nickname)], user_id)[0].model_dump(), liked=liked, reported=reported,
+                      comments=[comment_item(c, n, user_id, c.comment_id in reported_comments) for c, n in comments])
 
 
 # ---------- 작성 제한 ----------
@@ -374,6 +399,33 @@ def toggle_like(db: Session, user_id: int, post_id: int) -> LikeOut:
     return LikeOut(liked=delta == 1, like_count=count)
 
 
+def report(db: Session, user_id: int, body: ReportIn) -> None:
+    if body.post_id is not None:
+        target, model = find_post(db, user_id, body.post_id), CommunityPost
+        key = {'post_id': target.post_id}
+    else:
+        target, model = db.get(CommunityComment, body.comment_id), CommunityComment
+        if target is None or (target.status not in SHOWN and target.user_id != user_id):
+            raise AppError(404, 'COMMENT_NOT_FOUND', '댓글을 찾을 수 없어요')
+        find_post(db, user_id, target.post_id)  # 숨긴 글의 댓글은 신고 대상 아님
+        key = {'comment_id': target.comment_id}
+    if target.user_id == user_id:
+        raise AppError(409, 'ALREADY_REPORTED', '내가 쓴 글·댓글은 신고할 수 없어요')
+    already = AppError(409, 'ALREADY_REPORTED', '이미 신고했어요')
+    if db.scalar(select(CommunityReport.report_id).filter_by(**key, user_id=user_id)) is not None:
+        raise already
+    db.add(CommunityReport(**key, user_id=user_id, reason=body.reason))
+    try:
+        db.flush()
+    except IntegrityError:  # 같은 회원의 신고가 동시에 들어와 먼저 저장된 경우 (DB UNIQUE 인덱스)
+        db.rollback()
+        raise already
+    id_column = model.post_id if model is CommunityPost else model.comment_id
+    db.execute(update(model).where(id_column == next(iter(key.values())))
+               .values(report_count=model.report_count + 1, last_reported_at=now_utc()))
+    db.commit()
+
+
 # ---------- 라우터 ----------
 
 Graduated = Annotated[int, Depends(get_graduated_user_id)]
@@ -433,3 +485,9 @@ def remove_comment(comment_id: int, user_id: Graduated, db: Db):
 @router.post('/community/posts/{post_id}/like', response_model=LikeOut)
 def post_like(post_id: int, user_id: Graduated, db: Db):
     return toggle_like(db, user_id, post_id)
+
+
+@router.post('/community/reports', status_code=201)
+def post_report(body: ReportIn, user_id: Graduated, db: Db):
+    report(db, user_id, body)
+    return {'reported': True}
