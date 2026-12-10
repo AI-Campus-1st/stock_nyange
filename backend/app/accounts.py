@@ -20,7 +20,8 @@
 - 실패만 기록. 성공하면 그 닉네임의 실패 기록 삭제
 - 없는 닉네임도 같은 실패로 기록하고 같은 문구로 응답 (닉네임 존재 여부를 알려 주지 않음)
 - shortcut: IP는 접속한 주소(request.client.host). 배포 프록시 뒤에서는 프록시 주소가 되므로 X-Forwarded-For 신뢰 설정 필요
-- shortcut: 오래된 실패 기록은 지우지 않음. 행이 쌓이면 만료 세션 정리 배치와 함께 하루 지난 기록 삭제 추가
+- 가입·로그인에 성공할 때 판단 기간(15분)이 지난 실패 기록과 만료된 세션(로그인·체험·개발용)을 함께 삭제 (purge_stale)
+  - shortcut: expires_at·attempted_at 단독 인덱스가 없어 표 전체를 훑음, 행이 많아져 로그인이 느려지면 인덱스 추가
 '''
 
 from datetime import date, timedelta
@@ -104,6 +105,16 @@ def check_attempts(db: Session, key: str, ip: str) -> None:
         raise AppError(429, 'RATE_LIMITED', '잠시 후 다시 시도해 주세요')
 
 
+def purge_stale(db: Session) -> None:
+    '''만료된 세션과 판단 기간이 지난 로그인 실패 기록 삭제 (커밋은 호출한 쪽에서)'''
+    now = now_utc()
+    # synchronize_session=False: 세션에 불러온 행과 시각 비교를 하지 않고 DB에서만 삭제 (SQLite는 시간대 없는 값을 돌려줌)
+    db.execute(delete(ServerSession).where(ServerSession.expires_at <= now)
+               .execution_options(synchronize_session=False))
+    db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < now - FAIL_WINDOW)
+               .execution_options(synchronize_session=False))
+
+
 def find_user(db: Session, nickname: str) -> User | None:
     return db.scalar(select(User).where(func.lower(User.nickname) == nickname.lower()))
 
@@ -122,6 +133,7 @@ def signup(body: Credentials, request: Request, response: Response, db: Session 
         db.rollback()
         raise AppError(409, 'NICKNAME_TAKEN', '이미 사용 중인 닉네임이에요')
     start_session(db, request, response, user.user_id)
+    purge_stale(db)
     db.commit()
     record_activity(db, user.user_id)
     return LoginResult(nickname=user.nickname, must_change_password=False)
@@ -147,6 +159,7 @@ def login(body: Credentials, request: Request, response: Response, db: Session =
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
     start_session(db, request, response, user.user_id)
+    purge_stale(db)
     db.commit()
     record_activity(db, user.user_id)
     return LoginResult(nickname=user.nickname, must_change_password=user.must_change_password)

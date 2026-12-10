@@ -134,6 +134,25 @@ def test_login_rate_limit_by_nickname(web, db_session):
     assert login(web, 'Nyang1').status_code == 200
 
 
+def test_login_purges_expired_sessions_and_old_failures(web, db_session):
+    '''가입·로그인에 성공하면 만료된 세션과 15분이 지난 실패 기록 삭제'''
+    now = now_utc()
+    with db_session() as db:
+        db.add_all([ServerSession(session_id='expired', user_id=None, data={}, expires_at=now - timedelta(seconds=1)),
+                    ServerSession(session_id='alive', user_id=None, data={}, expires_at=now + timedelta(hours=1)),
+                    LoginAttempt(nickname_key='old', ip='1.1.1.1', attempted_at=now - timedelta(minutes=16)),
+                    LoginAttempt(nickname_key='recent', ip='1.1.1.1', attempted_at=now - timedelta(minutes=1))])
+        db.commit()
+    signup(web)
+    with db_session() as db:
+        assert db.get(ServerSession, 'expired') is None and db.get(ServerSession, 'alive') is not None
+        assert db.get(ServerSession, token_hash(web.cookies[SESSION_COOKIE])) is not None  # 새 로그인 세션은 유지
+        assert db.scalars(select(LoginAttempt.nickname_key)).all() == ['recent']
+        db.get(ServerSession, token_hash(web.cookies[SESSION_COOKIE])).expires_at = now - timedelta(seconds=1)
+        db.commit()
+    assert login(web).status_code == 200  # 요청 쿠키의 세션이 만료됐어도 지우는 순서가 겹치지 않음
+
+
 def test_login_rate_limit_by_ip(web):
     for i in range(20):  # 없는 닉네임 20개로 실패
         assert login(web, nickname=f'없는닉{i}').status_code == 401
