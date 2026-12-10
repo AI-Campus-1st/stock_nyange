@@ -1,6 +1,7 @@
 '''RAG 자료 적재: 용어 사전·학습 문항·공시 본문·보도자료를 청크로 나눠 임베딩 후 public_docs에 저장
 
 - 실행 (저장소 루트, .env에 POSTGRES_*·OPENAI_API_KEY 필요)
+  - 매일 cron: `run_all.py --schedule daily`의 마지막 단계 `embed_documents`(`run()`, 전체 종류)
   - 전체: python pipeline/llm/rag_index.py all
   - 종류별: python pipeline/llm/rag_index.py glossary questions disclosures disclosure_tables press
   - 비용 확인만(임베딩 호출 없음): --dry-run
@@ -136,14 +137,26 @@ def run_kind(conn, client, kind, args, today):
     log(f'{kind}: 완료')
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description='RAG 자료를 임베딩해 public_docs에 적재')
     parser.add_argument('kinds', nargs='+', choices=KINDS + ['all'])
     parser.add_argument('--dry-run', action='store_true', help='임베딩·저장 없이 대상 수와 글자 수만 출력')
     parser.add_argument('--limit', type=int, help='종류별 최대 문서 수 (시험 적재)')
     parser.add_argument('--disclosure-years', type=int, default=3)
     parser.add_argument('--press-years', type=int, default=5)
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def run():
+    '''run_all.py daily 단계: 전체 종류를 기본값으로 증분 임베딩'''
+    index(parse_args(['all']))
+
+
+def main():
+    index(parse_args())
+
+
+def index(args):
     kinds = KINDS if 'all' in args.kinds else args.kinds
     client = None
     if not args.dry_run:
