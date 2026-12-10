@@ -1,4 +1,4 @@
-'''커뮤니티 게시판 1차: 글·댓글·좋아요 (F-46, F-47, docs/tech_spec.md 6-8)
+'''커뮤니티 게시판: 글·댓글·좋아요와 등록·수정 판별 (F-46, F-47, F-49, docs/tech_spec.md 6-8)
 
 권한
 - 모든 기능이 수료 사용자만 (get_graduated_user_id: 비로그인 401, 수료 전 403 COURSE_NOT_COMPLETED)
@@ -19,9 +19,11 @@
 - 관리자 조치(community_restrictions): 작성 금지면 403 WRITE_BANNED, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤
   - shortcut: 개수를 센 뒤 저장하므로 같은 회원의 동시 요청은 한도를 1~2건 넘길 수 있음, 문제가 되면 회원 행 잠금 추가
 
-게시 상태
-- LLM 판별(F-49) 연결 전이라 새 글·댓글과 수정한 글·댓글은 판별 대기(pending)로 게시
-  - pending도 목록에 보이고, 판별이 연결되면 DB 스캔의 재판별 대상이 됨
+게시 상태 (판별 규칙: app/moderation.py)
+- 글·댓글을 등록·수정할 때마다 판별해 정상이면 visible, 위반이면 hidden(사유 = 판별 유형)
+  - LLM 실패 시 금칙어로 판단: 걸리면 hidden, 아니면 pending(목록에 표시, 다음 DB 스캔에서 재판별)
+  - 판별마다 community_moderations에 1행 기록
+  - LLM 호출은 DB에 쓰기 전에 끝내 판별을 기다리는 동안 트랜잭션을 열어 두지 않음
 - 집계 값(like_count, comment_count)은 행 추가·삭제와 같은 트랜잭션에서 UPDATE 한 문장으로 갱신 (동시 요청에도 값을 잃지 않음)
   - comment_count는 게시 중(숨김 제외) 댓글 수
 '''
@@ -39,7 +41,10 @@ from app.analyst import KST, months_before
 from app.db import get_db
 from app.errors import AppError
 from app.learn import get_graduated_user_id
-from app.models import CommunityComment, CommunityLike, CommunityPost, CommunityRestriction, StockSector, User
+from app.chat.llm import LLMClient
+from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityRestriction,
+                        StockSector, User)
+from app.moderation import Verdict, get_moderation_llm, judge
 from app.watchlist import latest_base_date
 
 PAGE_SIZE = 20
@@ -264,46 +269,61 @@ def check_write_limit(db: Session, user_id: int) -> None:
         raise AppError(429, 'RATE_LIMITED', '오늘은 더 쓸 수 없어요')
 
 
-def mark_pending(row: CommunityPost | CommunityComment) -> None:
-    '''shortcut: LLM 판별(F-49) 연결 전이라 판별 대기로 게시, 2차 작업에서 판별 결과로 상태·사유 기록'''
-    row.status, row.hidden_reason = 'pending', None
+def apply_verdict(db: Session, row: CommunityPost | CommunityComment, verdict: Verdict, trigger: str) -> None:
+    '''판별 결과로 게시 상태·사유를 바꾸고 판별 기록 1행 추가 (trigger: create / edit)'''
+    row.status = verdict.status
+    row.hidden_reason = verdict.verdict if verdict.status == 'hidden' else None
+    row.moderated_at, row.prompt_version = now_utc(), verdict.prompt_version
+    db.flush()  # 새 행의 ID 확정
+    target = {'post_id': row.post_id} if isinstance(row, CommunityPost) else {'comment_id': row.comment_id}
+    db.add(CommunityModeration(**target, trigger_type=trigger, method=verdict.method, verdict=verdict.verdict,
+                               reason=verdict.reason, model=verdict.model, prompt_version=verdict.prompt_version,
+                               decided_at=row.moderated_at))
+
+
+def judge_post(db: Session, llm: LLMClient | None, body: PostIn) -> Verdict:
+    name = stock_names(db, {body.stock_code}).get(body.stock_code) if body.stock_code else None
+    return judge(llm, body.body, title=body.title, stock_name=name)
 
 
 # ---------- 쓰기 ----------
 
-def create_post(db: Session, user_id: int, body: PostIn) -> CommunityPost:
+def create_post(db: Session, llm: LLMClient | None, user_id: int, body: PostIn) -> CommunityPost:
     if body.stock_code:
         require_stock(db, body.stock_code)
     check_write_limit(db, user_id)
+    verdict = judge_post(db, llm, body)
     now = now_utc()
     post = CommunityPost(user_id=user_id, stock_code=body.stock_code or None, title=body.title, body=body.body,
                          created_at=now, updated_at=now)
-    mark_pending(post)
     db.add(post)
+    apply_verdict(db, post, verdict, 'create')
     db.commit()
     return post
 
 
-def edit_post(db: Session, user_id: int, post_id: int, body: PostIn) -> CommunityPost:
+def edit_post(db: Session, llm: LLMClient | None, user_id: int, post_id: int, body: PostIn) -> CommunityPost:
     post = own_post(db, user_id, post_id)
     if body.stock_code:
         require_stock(db, body.stock_code)
+    verdict = judge_post(db, llm, body)
     post.title, post.body, post.stock_code = body.title, body.body, body.stock_code or None
     post.updated_at = now_utc()
-    mark_pending(post)
+    apply_verdict(db, post, verdict, 'edit')
     db.commit()
     return post
 
 
-def add_comment(db: Session, user_id: int, post_id: int, body: CommentIn) -> CommentItem:
+def add_comment(db: Session, llm: LLMClient | None, user_id: int, post_id: int, body: CommentIn) -> CommentItem:
     post = find_post(db, user_id, post_id)
     check_write_limit(db, user_id)
+    verdict = judge(llm, body.body)
     now = now_utc()
     comment = CommunityComment(post_id=post.post_id, user_id=user_id, body=body.body, created_at=now, updated_at=now)
-    mark_pending(comment)
     db.add(comment)
-    db.execute(update(CommunityPost).where(CommunityPost.post_id == post.post_id)
-               .values(comment_count=CommunityPost.comment_count + 1))
+    apply_verdict(db, comment, verdict, 'create')
+    if comment.status in SHOWN:
+        change_comment_count(db, post.post_id, 1)
     db.commit()
     return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id)
 
@@ -313,12 +333,14 @@ def change_comment_count(db: Session, post_id: int, delta: int) -> None:
                .values(comment_count=CommunityPost.comment_count + delta))
 
 
-def edit_comment(db: Session, user_id: int, comment_id: int, body: CommentIn) -> CommentItem:
+def edit_comment(db: Session, llm: LLMClient | None, user_id: int, comment_id: int, body: CommentIn) -> CommentItem:
     comment = own_comment(db, user_id, comment_id)
-    if comment.status not in SHOWN:  # 숨긴 댓글이 다시 게시되면 댓글 수에 포함
-        change_comment_count(db, comment.post_id, 1)
+    verdict = judge(llm, body.body)
+    was_shown = comment.status in SHOWN
     comment.body, comment.updated_at = body.body, now_utc()
-    mark_pending(comment)
+    apply_verdict(db, comment, verdict, 'edit')
+    # 게시 중 ↔ 숨김이 바뀐 만큼 댓글 수 조정
+    change_comment_count(db, comment.post_id, (comment.status in SHOWN) - was_shown)
     db.commit()
     return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id)
 
@@ -356,6 +378,7 @@ def toggle_like(db: Session, user_id: int, post_id: int) -> LikeOut:
 
 Graduated = Annotated[int, Depends(get_graduated_user_id)]
 Db = Annotated[Session, Depends(get_db)]
+Moderator = Annotated[LLMClient | None, Depends(get_moderation_llm)]
 
 
 @router.get('/community/posts', response_model=PostPage)
@@ -375,13 +398,13 @@ def get_post(post_id: int, user_id: Graduated, db: Db):
 
 
 @router.post('/community/posts', response_model=PostDetail, status_code=201)
-def post_post(body: PostIn, user_id: Graduated, db: Db):
-    return post_detail(db, user_id, create_post(db, user_id, body))
+def post_post(body: PostIn, user_id: Graduated, db: Db, llm: Moderator):
+    return post_detail(db, user_id, create_post(db, llm, user_id, body))
 
 
 @router.patch('/community/posts/{post_id}', response_model=PostDetail)
-def patch_post(post_id: int, body: PostIn, user_id: Graduated, db: Db):
-    return post_detail(db, user_id, edit_post(db, user_id, post_id, body))
+def patch_post(post_id: int, body: PostIn, user_id: Graduated, db: Db, llm: Moderator):
+    return post_detail(db, user_id, edit_post(db, llm, user_id, post_id, body))
 
 
 @router.delete('/community/posts/{post_id}', status_code=204)
@@ -392,13 +415,13 @@ def delete_post(post_id: int, user_id: Graduated, db: Db):
 
 
 @router.post('/community/posts/{post_id}/comments', response_model=CommentItem, status_code=201)
-def post_comment(post_id: int, body: CommentIn, user_id: Graduated, db: Db):
-    return add_comment(db, user_id, post_id, body)
+def post_comment(post_id: int, body: CommentIn, user_id: Graduated, db: Db, llm: Moderator):
+    return add_comment(db, llm, user_id, post_id, body)
 
 
 @router.patch('/community/comments/{comment_id}', response_model=CommentItem)
-def patch_comment(comment_id: int, body: CommentIn, user_id: Graduated, db: Db):
-    return edit_comment(db, user_id, comment_id, body)
+def patch_comment(comment_id: int, body: CommentIn, user_id: Graduated, db: Db, llm: Moderator):
+    return edit_comment(db, llm, user_id, comment_id, body)
 
 
 @router.delete('/community/comments/{comment_id}', status_code=204)

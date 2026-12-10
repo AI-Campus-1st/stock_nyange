@@ -1,4 +1,4 @@
-'''커뮤니티 게시판 1차 테스트: 글·댓글·좋아요 (F-46, F-47)'''
+'''커뮤니티 게시판 테스트: 글·댓글·좋아요 (F-46, F-47)와 등록·수정 판별 (F-49)'''
 
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -7,7 +7,11 @@ from sqlalchemy import select, update
 
 from app.analyst import KST
 from app.community import PAGE_SIZE
-from app.models import CommunityComment, CommunityPost, CommunityRestriction, StockSector, User, UserLearning
+from app.chat.llm import LLMUnavailable
+from app.main import app
+from app.models import (CommunityComment, CommunityModeration, CommunityPost, CommunityRestriction, StockSector, User,
+                        UserLearning)
+from app.moderation import get_moderation_llm, rules
 from tests.conftest import user_id_of
 
 OTHER = {'X-Dev-User': 'other'}
@@ -52,7 +56,7 @@ def test_requires_graduation(client):
 def test_write_read_edit_delete(board, db_session):
     r = write(board, '  PER 질문  ', '본문', stock='005930')
     post = r.json()
-    assert r.status_code == 201 and post['title'] == 'PER 질문' and post['status'] == 'pending'  # 판별 전이라 대기
+    assert r.status_code == 201 and post['title'] == 'PER 질문' and post['status'] == 'pending'  # LLM 없음 + 금칙어 없음 → 판별 대기
     assert post['stock'] == {'code': '005930', 'name': '삼성전자'} and post['mine'] and post['comments'] == []
     assert write(board, stock='999999').json()['error']['code'] == 'STOCK_NOT_FOUND'
     assert write(board, title='가' * 51).status_code == 422 and write(board, body='  ').status_code == 422
@@ -171,3 +175,68 @@ def test_admin_restrictions(board, db_session):
     assert write(board, headers=OTHER).status_code == 201
     age(db_session)
     assert write(board, headers=OTHER).json()['error']['message'] == '오늘은 더 쓸 수 없어요'
+
+
+# ---------- 판별 (F-49) ----------
+
+class FakeModerator:
+    '''verdicts를 차례로 응답. 'fail'이면 LLM 실패'''
+
+    def __init__(self, *verdicts):
+        self.verdicts, self.calls = list(verdicts), []
+
+    def complete_json(self, system, messages, max_tokens):
+        self.calls.append(messages[0]['content'])
+        verdict = self.verdicts.pop(0)
+        if verdict == 'fail':
+            raise LLMUnavailable('test')
+        return {'verdict': verdict, 'reason': f'{verdict} 이유'}
+
+
+def use(llm):
+    app.dependency_overrides[get_moderation_llm] = lambda: llm
+
+
+def moderations(db_session):
+    with db_session() as db:
+        return [(m.post_id is not None, m.trigger_type, m.method, m.verdict, m.prompt_version)
+                for m in db.scalars(select(CommunityModeration).order_by(CommunityModeration.moderation_id))]
+
+
+def test_llm_verdicts(board, db_session):
+    llm = FakeModerator('ok', 'advice', 'ok', 'privacy', 'ok')
+    use(llm)
+    version = rules().prompt_version
+    post = write(board, 'PER 질문', '업종 평균은?', stock='005930').json()
+    assert post['status'] == 'visible' and post['hidden_reason'] is None
+    assert '삼성전자' in llm.calls[0] and 'tester' not in llm.calls[0]  # 종목명은 보내고 닉네임은 보내지 않음
+
+    edited = board.patch(f"/api/community/posts/{post['post_id']}", json={'title': '지금 사세요', 'body': '무조건'}).json()
+    assert (edited['status'], edited['hidden_reason']) == ('hidden', 'advice')
+    assert board.get(f"/api/community/posts/{post['post_id']}", headers=OTHER).json()['error']['code'] == 'POST_NOT_FOUND'
+    board.patch(f"/api/community/posts/{post['post_id']}", json={'title': '고침', 'body': '고침'})  # 다시 ok
+
+    age(db_session)
+    url = f"/api/community/posts/{post['post_id']}"
+    hidden = board.post(f'{url}/comments', json={'body': '010-1234-5678'}, headers=OTHER).json()
+    assert (hidden['status'], hidden['hidden_reason']) == ('hidden', 'privacy')
+    assert board.get(url).json()['comment_count'] == 0  # 숨긴 댓글은 세지 않음
+    assert board.patch(f"/api/community/comments/{hidden['comment_id']}", json={'body': '고쳤어요'},
+                       headers=OTHER).json()['status'] == 'visible'
+    assert board.get(url).json()['comment_count'] == 1  # 수정 후 게시되면 다시 셈
+    assert moderations(db_session) == [
+        (True, 'create', 'llm', 'ok', version), (True, 'edit', 'llm', 'advice', version),
+        (True, 'edit', 'llm', 'ok', version), (False, 'create', 'llm', 'privacy', version),
+        (False, 'edit', 'llm', 'ok', version)]
+
+
+def test_keyword_fallback(board, db_session):
+    use(FakeModerator('fail', 'fail', 'unknown'))
+    spam = write(board, '공부방', '무료 리딩방 오세요').json()
+    assert (spam['status'], spam['hidden_reason']) == ('hidden', 'spam')  # LLM 실패 → 금칙어에 걸려 숨김
+    age(db_session)
+    assert write(board, '질문', 'PER이 뭐예요?').json()['status'] == 'pending'  # 금칙어 없음 → 판별 대기
+    age(db_session)
+    assert write(board, '질문', '배당은?').json()['status'] == 'pending'  # 판별 유형이 아닌 응답도 실패로 처리
+    assert [m[2:] for m in moderations(db_session)] == [('keyword', 'spam', None), ('keyword', 'pending', None),
+                                                         ('keyword', 'pending', None)]

@@ -4,6 +4,7 @@
   - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
     공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
+  - community: 30분 간격 cron 실행 (커뮤니티 글·댓글 DB 스캔 재판별). 잠금이 schedule별이라 daily와 겹쳐도 함께 실행
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
@@ -50,6 +51,7 @@ import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
 import reward_options  # noqa: E402
+import scan_community  # noqa: E402
 import sector_trend  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
@@ -81,6 +83,9 @@ STEPS = {
         ('collect_financials', partial(dart_full_collect.run, wait_on_limit=False)),
         ('load_financials', partial(load_raw.run, ['financials', 'audit'])),
         ('scan_term_examples', extract_term_examples.run),  # 단어 문항 용례 후보 증분 추출 (매일 적재한 공시·보도자료 반영)
+    ],
+    'community': [
+        ('scan_community', scan_community.run),  # 심화 F-48·F-49. 커뮤니티 글·댓글 재판별 (30분 간격)
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),

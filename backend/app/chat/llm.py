@@ -27,12 +27,12 @@ class LLMClient(Protocol):
 class OpenAIClient:
     '''OpenAI SDK(openai 3.x) chat.completions·embeddings 사용'''
 
-    def __init__(self, api_key: str, chat_model: str, embed_model: str, timeout: float):
+    def __init__(self, api_key: str, chat_model: str, embed_model: str, timeout: float, max_retries: int = 1):
         if not api_key or not chat_model:
             raise LLMUnavailable('OPENAI_API_KEY 또는 LLM_CHAT_MODEL이 설정되지 않음')
         from openai import OpenAI  # 테스트 환경에서 SDK 없이도 모듈을 불러올 수 있게 지연 import
 
-        self._client = OpenAI(api_key=api_key, timeout=timeout, max_retries=1)
+        self._client = OpenAI(api_key=api_key, timeout=timeout, max_retries=max_retries)
         self._chat_model = chat_model
         self._embed_model = embed_model
 
