@@ -3,6 +3,8 @@
 - 종류 7개 (BADGES). 레슨 완료 API가 레슨을 완료할 때마다 조건을 모두 확인해 아직 없는 배지를 지급
   - 조건을 매번 전부 확인하므로 배지 기능 전에 조건을 채운 회원도 다음 레슨 완료 때 받음
 - 받은 배지는 user_learning.badges에 [{"code": ..., "earned_on": "YYYY-MM-DD"}]로 저장. 한 번 받으면 유지
+- 같은 회원의 레슨 완료가 동시에 와도 배지가 빠지지 않도록 user_learning 행을 잠그고(SELECT ... FOR UPDATE) 다시 읽은 뒤 지급
+  - 뒤에 온 요청은 앞 요청이 커밋할 때까지 기다렸다가 앞 요청이 넣은 배지를 포함해 읽음
 '''
 
 from datetime import date
@@ -58,13 +60,11 @@ def done_chapters(db: Session, user_id: int) -> set[int]:
 
 
 def award_badges(db: Session, user_id: int, today: date) -> list[Badge]:
-    '''레슨 완료 직후 호출. 새로 받은 배지 반환 (커밋은 호출한 쪽에서)
-
-    - shortcut: badges JSON을 읽고 고쳐 쓰므로 같은 회원의 레슨 완료가 동시에 오면 한쪽 배지가 빠질 수 있음.
-      빠진 배지는 다음 레슨 완료 때 다시 확인해 지급
-    '''
+    '''레슨 완료 직후 호출. 새로 받은 배지 반환 (커밋은 호출한 쪽에서, 커밋할 때 행 잠금 해제)'''
     ensure_learning(db, user_id)
-    row = db.get(UserLearning, user_id)
+    db.flush()  # 아래에서 행을 DB 값으로 다시 채우므로 이 세션의 바뀐 값을 먼저 반영
+    # populate_existing: 세션에 이미 불러온 행이 있어도 DB에서 다시 읽음 (다른 요청이 넣은 배지 반영)
+    row = db.get(UserLearning, user_id, with_for_update=True, populate_existing=True)
     have = {b.code for b in earned_of(row)}
     chapters = done_chapters(db, user_id)
     required = set(db.scalars(select(LearnChapter.chapter_no).where(LearnChapter.required_for_completion.is_(True))))
