@@ -1,7 +1,8 @@
 // 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
-// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types). 맞춤 문제 수만 learn/sampleData.js 예시 데이터
+// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
+//   이번 주 맞춤 문제 수는 맞춤 문제 API(GET /api/me/custom-questions) 문항 수 (learn/learnHome.js)
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -14,7 +15,6 @@ import { IconLock } from '../components/icons.jsx'
 import { won } from '../graduation/RewardPickModal.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import { useGraduated } from '../learn/graduated.jsx'
-import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
 
@@ -180,9 +180,16 @@ export function LearnPage() {
 // 순서: E01 안내 → E03 내 종목(수료 전에도 같은 자리에 잠금) → E02 챕터별 목록형
 // 챕터의 자료 세트와 실데이터 유형을 목록 행 모양으로
 function challengeItems(ch) {
-  const sets = ch.sets.map((x) => ({ ...x, id: `set-${x.set_id}`, setId: x.set_id, kind: '자료 세트', meta: `${x.question_count}문항` }))
+  const sets = ch.sets.map((x) => ({
+    ...x,
+    id: `set-${x.set_id}`,
+    to: `/challenge/sets/${x.set_id}`,
+    kind: '자료 세트',
+    meta: `${x.question_count}문항`,
+  }))
   const types = ch.types.map((x) => ({
     ...x,
+    to: x.data_status === 'ok' ? `/challenge/types/${x.qtype}` : null,
     id: `type-${x.qtype}`,
     kind: '실데이터',
     title: x.name,
@@ -192,8 +199,8 @@ function challengeItems(ch) {
 }
 
 function ChallengeBody() {
-  const { data } = useLearnPreview()
-  const { graduated } = useGraduated() // 맞춤 문제 수는 맞춤 문제 API 연동 전이라 예시 데이터
+  const { graduated } = useGraduated()
+  const [customCount, setCustomCount] = useState(null) // 이번 주 맞춤 문제 수 (GET /api/me/custom-questions)
   const [types, setTypes] = useState(null) // GET /api/challenge/types
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -210,6 +217,18 @@ function ChallengeBody() {
     }
   }, [reload])
 
+  useEffect(() => {
+    if (!graduated) return
+    let alive = true
+    api
+      .customQuestions()
+      .then((c) => alive && setCustomCount(c.questions.length))
+      .catch(() => alive && setCustomCount(null))
+    return () => {
+      alive = false
+    }
+  }, [graduated])
+
   return (
     <>
       <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
@@ -218,10 +237,12 @@ function ChallengeBody() {
         <article className="panel block block-lilac">
           <p className="eyebrow">내 종목</p>
           <div className="row-between">
-            <strong className="panel-title">이번 주 맞춤 문제 {data.afterGraduation.weeklyQuestions}개</strong>
-            <button type="button" className="primary" disabled title="맞춤 문제는 준비 중이에요">
+            <strong className="panel-title">
+              이번 주 맞춤 문제{customCount != null && ` ${customCount}개`}
+            </strong>
+            <Link to="/challenge/custom" className="button primary">
               풀기
-            </button>
+            </Link>
           </div>
         </article>
       ) : (
@@ -254,19 +275,19 @@ function ChallengeBody() {
                         {item.correct_rate != null && ` · 정답률 ${item.correct_rate}%`}
                       </p>
                     </div>
-                    {/* › 는 누를 수 있는 행(자료 세트)에만 */}
-                    {item.setId && (
+                    {/* › 는 누를 수 있는 행(자료 세트, 문항이 있는 실데이터 유형)에만 */}
+                    {item.to && (
                       <span className="chevron" aria-hidden="true">
                         ›
                       </span>
                     )}
                   </>
                 )
-                // 자료 세트는 풀이 화면(SCR-04-E06)으로 이동. 실데이터 유형(E04)은 문항 데이터가 생긴 뒤 연결
+                // 자료 세트는 풀이 화면(SCR-04-E06), 실데이터 유형은 문항 풀이 화면(E04)으로 이동. 문항 준비 중인 유형은 누를 수 없음
                 return (
                   <li key={item.id}>
-                    {item.setId ? (
-                      <Link to={`/challenge/sets/${item.setId}`} className="list-row list-link">
+                    {item.to ? (
+                      <Link to={item.to} className="list-row list-link">
                         {body}
                       </Link>
                     ) : (

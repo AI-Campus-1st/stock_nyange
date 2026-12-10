@@ -1,4 +1,4 @@
-'''도전: 자료 세트 목록·세트 조회·답안 채점 (F-44, docs/tech_spec.md 6-6)
+'''도전: 자료 세트 목록·세트 조회·실데이터 문항·맞춤 문제·답안 채점 (F-44, F-40, docs/tech_spec.md 6-6)
 
 열림
 - 챕터의 검수 완료 레슨을 모두 완료하면 그 챕터의 도전(자료 세트·실데이터 유형)이 열림
@@ -13,13 +13,31 @@
 - 세트 1개와 검수 완료 문항(세트 안 순서). 정답·해설·근거는 내려주지 않음
 - 조회하면 챗봇 잠금(app.chat.state.lock_for_quiz). 세트 마지막 문항 답안을 내면 해제, 중간에 나가면 30분 뒤 자동 해제
 
+실데이터 문항 (GET /api/challenge/questions?type=)
+- 열린 챕터 유형의 검수 완료 문항 1개. 최근 30일 안에 푼 문항과 같은 사례(case_key) 문항은 빼고, 안 푼 문항부터 최신순
+- 남은 문항이 없으면 404 QUESTION_NOT_FOUND, 모르는 유형이면 404 TYPE_NOT_FOUND
+- 조회하면 챗봇 잠금, 답안을 내면 해제
+
+맞춤 문제 (GET /api/me/custom-questions, 수료 사용자만)
+- 이번 주(월요일 0시 KST 이후)에 만들어진 내 관심 종목의 purpose = 'custom' 문항
+- 출제 조건: 검수 완료이거나 자동 검사(auto_check) 오류가 없음 (검수 부담을 줄이는 제안 규칙, 표본 검수)
+- 이번 주 전 30일 안에 푼 사례(case_key)는 뺌. 이번 주에 푼 문항은 목록에 남기고 마지막 결과(result)를 붙임
+- 조회하면 챗봇 잠금, 목록 마지막 문항 답안을 내면 해제
+
+문항 자료 (실데이터·맞춤 공통, docs/quiz/quiz_pipeline_spec.md 7장)
+- table: materials.table(풀이용 표) 그대로
+- chart: materials.chart가 있으면 materials.stock(1종목) 또는 stocks(여러 종목)의 기준일(base_date)까지 period_days 거래일 시세
+  - 1종목은 종가(원), 여러 종목은 첫날을 0%로 둔 누적 수익률(%). 시세 없는 날은 null
+  - mark_date: 차트에 표시할 날 (급변일 문항)
+
 답안 채점 (POST /api/challenge/answers)
 - 보기 번호('1'부터)로 채점. 횟수 제한 없이 제출할 때마다 풀이 기록(user_challenge_attempts) 1행
+- 맞춤 문항은 수료 사용자만 (403 COURSE_NOT_COMPLETED)
 - 정답 번호·해설·근거는 이 응답에서 처음 내려줌
 - 경험치·코인은 지급하지 않음
 '''
 
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -29,12 +47,20 @@ from sqlalchemy.orm import Session
 
 from app.auth import get_current_user_id
 from app.chat.state import lock_for_quiz, unlock_quiz
+from app.data_status import PRICE_SOURCE
 from app.db import get_db
 from app.errors import AppError
+from app.learn import KST, get_graduated_user_id, today_kst
 from app.lessons import Progress
-from app.models import Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, UserChallengeAttempt
+from app.models import (Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, RawPrice, UserChallengeAttempt,
+                        UserWatchlist)
+from app.rewards import stock_info
+from app.xp import monday_of
 
 router = APIRouter(prefix='/api/challenge')
+me_router = APIRouter(prefix='/api/me')
+
+CASE_GAP_DAYS = 30  # 같은 사례(case_key)는 같은 사용자에게 30일 안에 다시 내지 않음
 
 # 실데이터 문항 유형 (docs/tech_spec.md 6-7): 챕터 → [(qtype, 이름)]
 REALDATA_TYPES = {
@@ -105,6 +131,42 @@ class ChallengeSet(BaseModel):
     passage_format: str
     source: Source
     questions: list[SetQuestion]
+
+
+class ChartSeries(BaseModel):
+    code: str
+    name: str | None
+
+
+class Chart(BaseModel):
+    unit: Literal['won', 'pct']  # 1종목은 종가(원), 여러 종목은 누적 수익률(%)
+    series: list[ChartSeries]
+    points: list[dict]  # {'date': 'YYYY-MM-DD', <종목코드>: 값}
+    mark_date: date | None
+
+
+class DataQuestion(BaseModel):
+    question_id: int
+    chapter_no: int
+    qtype: str
+    type_name: str
+    stage: str | None
+    prompt: str
+    choices: list[str]
+    prereq: list[Prereq]
+    table: dict | None
+    chart: Chart | None
+
+
+class CustomQuestion(DataQuestion):
+    stock_code: str | None
+    stock_name: str | None
+    result: Literal['correct', 'wrong'] | None  # 이번 주 마지막 답안 결과. 안 풀었으면 null
+
+
+class CustomQuestions(BaseModel):
+    week_start: date
+    questions: list[CustomQuestion]
 
 
 class ChallengeAnswerIn(BaseModel):
@@ -207,11 +269,120 @@ def challenge_set(db: Session, request: Request, user_id: int, set_id: int) -> C
                    for q in questions])
 
 
+TYPE_NAMES = {qtype: name for types in REALDATA_TYPES.values() for qtype, name in types}
+
+
+def chart_of(db: Session, materials: dict | None) -> Chart | None:
+    m = materials or {}
+    codes = m.get('stocks') or ([m['stock']] if m.get('stock') else [])
+    if not m.get('chart') or not codes:
+        return None
+    q = (select(RawPrice.trade_date).distinct()
+         .where(RawPrice.source == PRICE_SOURCE, RawPrice.stock_code.in_(codes)))
+    if m.get('base_date'):
+        q = q.where(RawPrice.trade_date <= date.fromisoformat(m['base_date']))
+    dates = sorted(db.scalars(q.order_by(RawPrice.trade_date.desc()).limit(int(m.get('period_days') or 120))).all())
+    if not dates:
+        return None
+    rows = db.execute(select(RawPrice.stock_code, RawPrice.trade_date, RawPrice.close)
+                      .where(RawPrice.source == PRICE_SOURCE, RawPrice.stock_code.in_(codes),
+                             RawPrice.trade_date.in_(dates))).all()
+    close = {(c, d): float(v) for c, d, v in rows}
+    single = len(codes) == 1
+
+    def value(code, d):
+        v, first = close.get((code, d)), close.get((code, dates[0]))
+        if single or v is None:
+            return v
+        return round((v / first - 1) * 100, 2) if first else None
+
+    names = stock_info(db, codes)
+    return Chart(unit='won' if single else 'pct',
+                 series=[ChartSeries(code=c, name=names[c].stock_name if c in names else None) for c in codes],
+                 points=[{'date': d.isoformat(), **{c: value(c, d) for c in codes}} for d in dates],
+                 mark_date=m.get('mark_date'))
+
+
+def data_question(db: Session, q: LearnQuestion) -> dict:
+    '''실데이터·맞춤 문항 공통 응답 (정답·해설·근거 제외)'''
+    categories = prereq_of(db, [q])
+    return dict(question_id=q.question_id, chapter_no=q.chapter_no, qtype=q.qtype,
+                type_name=TYPE_NAMES.get(q.qtype, q.qtype), stage=q.stage, prompt=q.prompt, choices=q.choices or [],
+                prereq=[Prereq(term=t, category=categories.get(t)) for t in (q.prereq_terms or [])],
+                table=(q.materials or {}).get('table'), chart=chart_of(db, q.materials))
+
+
+def answered_since(db: Session, user_id: int, start: datetime, end: datetime | None = None):
+    '''기간 안에 푼 (문항 ID, 사례 키) 목록'''
+    q = (select(UserChallengeAttempt.question_id, LearnQuestion.case_key)
+         .join(LearnQuestion, LearnQuestion.question_id == UserChallengeAttempt.question_id)
+         .where(UserChallengeAttempt.user_id == user_id, UserChallengeAttempt.answered_at >= start))
+    if end is not None:
+        q = q.where(UserChallengeAttempt.answered_at < end)
+    return db.execute(q).all()
+
+
+def next_question(db: Session, request: Request, user_id: int, qtype: str) -> DataQuestion:
+    chapter = next((no for no, types in REALDATA_TYPES.items() if qtype in dict(types)), None)
+    if chapter is None:
+        raise AppError(404, 'TYPE_NOT_FOUND', '문제 유형을 찾을 수 없어요')
+    require_open(db, user_id, chapter)
+    recent = answered_since(db, user_id, datetime.now(timezone.utc) - timedelta(days=CASE_GAP_DAYS))
+    recent_ids, recent_cases = {qid for qid, _ in recent}, {case for _, case in recent if case}
+    ever = set(last_results(db, user_id))
+    candidates = [q for q in db.scalars(select(LearnQuestion)
+                                        .where(LearnQuestion.purpose == 'challenge', LearnQuestion.set_id.is_(None),
+                                               LearnQuestion.qtype == qtype, LearnQuestion.reviewed.is_(True))
+                                        .order_by(LearnQuestion.question_id.desc()))
+                  if q.question_id not in recent_ids and q.case_key not in recent_cases]
+    if not candidates:
+        raise AppError(404, 'QUESTION_NOT_FOUND', '지금 풀 수 있는 문제가 없어요')
+    q = min(candidates, key=lambda x: x.question_id in ever)  # 안 푼 문항 먼저, 같으면 최신 (min은 앞의 것을 고름)
+    lock_for_quiz(db, request, user_id)
+    return DataQuestion(**data_question(db, q))
+
+
+def servable_custom(q: LearnQuestion) -> bool:
+    return q.reviewed or (q.auto_check is not None and not q.auto_check.get('errors'))
+
+
+def week_custom(db: Session, user_id: int) -> tuple[date, list[LearnQuestion]]:
+    '''이번 주 맞춤 문항 (월요일 0시 KST 이후 생성, 관심 종목, 출제 조건 통과, 이번 주 전 30일 안에 푼 사례 제외)'''
+    monday = monday_of(today_kst())
+    start = datetime.combine(monday, time(), tzinfo=KST).astimezone(timezone.utc)  # SQLite 시험 DB는 시각을 UTC로 저장
+    codes = db.scalars(select(UserWatchlist.stock_code).where(UserWatchlist.user_id == user_id)).all()
+    if not codes:
+        return monday, []
+    seen = {case for _, case in answered_since(db, user_id, start - timedelta(days=CASE_GAP_DAYS), start) if case}
+    rows = db.scalars(select(LearnQuestion)
+                      .where(LearnQuestion.purpose == 'custom', LearnQuestion.stock_code.in_(codes),
+                             LearnQuestion.created_at >= start)
+                      .order_by(LearnQuestion.question_id)).all()
+    return monday, [q for q in rows if servable_custom(q) and q.case_key not in seen]
+
+
+def custom_questions(db: Session, request: Request, user_id: int) -> CustomQuestions:
+    monday, questions = week_custom(db, user_id)
+    if questions:
+        lock_for_quiz(db, request, user_id)
+    results = last_results(db, user_id)
+    names = stock_info(db, [q.stock_code for q in questions if q.stock_code])
+    return CustomQuestions(week_start=monday, questions=[
+        CustomQuestion(**data_question(db, q), stock_code=q.stock_code,
+                       stock_name=names[q.stock_code].stock_name if q.stock_code in names else None,
+                       result=None if q.question_id not in results
+                       else 'correct' if results[q.question_id] else 'wrong')
+        for q in questions])
+
+
 def grade_challenge(db: Session, request: Request, user_id: int, body: ChallengeAnswerIn) -> ChallengeAnswerOut:
     q = db.get(LearnQuestion, body.question_id)
-    if q is None or q.purpose != 'challenge' or not q.reviewed:
+    if q is not None and q.purpose == 'custom' and servable_custom(q):
+        get_graduated_user_id(user_id, db)
+    elif q is None or q.purpose != 'challenge' or not q.reviewed:
         raise AppError(404, 'QUESTION_NOT_FOUND', '문제를 찾을 수 없어요')
-    require_open(db, user_id, q.chapter_no)
+    else:
+        require_open(db, user_id, q.chapter_no)
     if body.answer not in {str(i) for i in range(1, len(q.choices or []) + 1)}:
         raise AppError(422, 'INVALID_ANSWER', '보기 번호로 답해 주세요')
     correct = body.answer == q.answer
@@ -221,6 +392,12 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
         last_seq = db.scalar(select(func.max(LearnQuestion.set_seq))
                              .where(LearnQuestion.set_id == q.set_id, LearnQuestion.reviewed.is_(True)))
         if q.set_seq == last_seq:  # 세트 마지막 문항을 풀면 챗봇 잠금 해제
+            unlock_quiz(db, request, user_id)
+    elif q.purpose == 'challenge':
+        unlock_quiz(db, request, user_id)
+    else:
+        week = week_custom(db, user_id)[1]
+        if not week or week[-1].question_id == q.question_id:  # 이번 주 목록 마지막 문항을 풀면 해제
             unlock_quiz(db, request, user_id)
     return ChallengeAnswerOut(question_id=q.question_id, result='correct' if correct else 'wrong', answer=q.answer,
                               explanation=q.explanation, evidence=q.evidence)
@@ -236,6 +413,18 @@ def get_types(user_id: int = Depends(get_current_user_id), db: Session = Depends
 @router.get('/sets/{set_id}', response_model=ChallengeSet)
 def get_set(set_id: int, request: Request, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     return challenge_set(db, request, user_id, set_id)
+
+
+@router.get('/questions', response_model=DataQuestion)
+def get_question(type: str, request: Request, user_id: int = Depends(get_current_user_id),
+                 db: Session = Depends(get_db)):
+    return next_question(db, request, user_id, type)
+
+
+@me_router.get('/custom-questions', response_model=CustomQuestions)
+def get_custom_questions(request: Request, user_id: int = Depends(get_graduated_user_id),
+                         db: Session = Depends(get_db)):
+    return custom_questions(db, request, user_id)
 
 
 @router.post('/answers', response_model=ChallengeAnswerOut)

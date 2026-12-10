@@ -7,7 +7,8 @@
 // - E05 이의 신고: "문제가 이상해요" → ReportModal
 // - 도전 자료 세트 문항(qtype 'set'): 자료는 세트 화면 위쪽에 따로 고정되어 있어 이 카드에는 질문문과 보기만
 //   정답 공개 후 정답 근거(자료 속 문장)를 함께 표시
-// - 실데이터 유형의 차트 자료는 해당 유형 작업 때 추가
+// - 실데이터·맞춤 문항: 차트·표 자료는 풀이 화면(challenge/DataQuestionPages.jsx)이 카드 위에 따로 그림. 카드에는 질문문과 보기만
+//   유형 태그는 question.label(서버가 준 유형 이름)
 // - 용어 풀이 툴팁(CMP-02): 질문문, 예시 문장, 보기, 해설, 정답 근거 안의 사전 용어
 //   - 풀이 중에는 문항이 묻는 단어(question.term)에 툴팁을 붙이지 않음 (뜻이 보이면 정답이 드러남)
 //   - 정답 공개 후에는 모든 용어에 툴팁
@@ -78,12 +79,12 @@ export default function QuestionCard({
             문제 {number}/{total}
           </strong>
         )}
-        <span className="tag">{QTYPE_LABEL[question.qtype] ?? question.qtype}</span>
+        <span className="tag">{question.label ?? QTYPE_LABEL[question.qtype] ?? question.qtype}</span>
         {question.retry && <span className="tag tag-retry">다시</span>}
       </p>
 
-      {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식). 자료 세트는 질문문만 */}
-      {(question.qtype === 'result' || question.qtype === 'set') && (
+      {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식). 도전 문항은 질문문만 */}
+      {question.qtype !== 'meaning' && question.qtype !== 'blank' && (
         <p className="question-prompt">
           <GlossaryText text={question.prompt} exclude={exclude} />
         </p>

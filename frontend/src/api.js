@@ -153,6 +153,8 @@ export const api = {
 
   challengeTypes: () => request('/api/challenge/types'),
   challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),
+  challengeQuestion: (qtype) => request(`/api/challenge/questions?type=${encodeURIComponent(qtype)}`),
+  customQuestions: () => request('/api/me/custom-questions'),
   challengeAnswer: (questionId, answer) =>
     request('/api/challenge/answers', { method: 'POST', body: JSON.stringify({ question_id: questionId, answer }) }),
   // 챗봇 (CMP-01, F-13~F-19, F-25)
