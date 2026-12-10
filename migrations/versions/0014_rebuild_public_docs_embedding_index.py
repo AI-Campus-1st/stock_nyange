@@ -20,21 +20,23 @@ branch_labels = None
 depends_on = None
 
 INDEX = 'idx_public_docs_embedding'
-UPGRADE = [
-    "SET maintenance_work_mem = '1GB'",
-    'SET max_parallel_maintenance_workers = 0',
-    f'DROP INDEX CONCURRENTLY IF EXISTS {INDEX}_ccnew',
-    f'REINDEX INDEX CONCURRENTLY {INDEX}',
-    'RESET maintenance_work_mem',
-    'RESET max_parallel_maintenance_workers',
-]
+# 다른 마이그레이션처럼 SQL 문자열로 둠 (스키마 문서 대조 테스트가 UPGRADE를 문자열로 읽음)
+UPGRADE = f'''
+SET maintenance_work_mem = '1GB';
+SET max_parallel_maintenance_workers = 0;
+DROP INDEX CONCURRENTLY IF EXISTS {INDEX}_ccnew;
+REINDEX INDEX CONCURRENTLY {INDEX};
+RESET maintenance_work_mem;
+RESET max_parallel_maintenance_workers;
+'''
 
 
 def upgrade():
     if op.get_context().dialect.name != 'postgresql':
         return
+    # CONCURRENTLY는 여러 문장을 한 번에 보내면 트랜잭션으로 묶여 실패해 한 문장씩 실행
     with op.get_context().autocommit_block():
-        for sql in UPGRADE:
+        for sql in filter(None, (s.strip() for s in UPGRADE.split(';'))):
             op.execute(sql)
 
 

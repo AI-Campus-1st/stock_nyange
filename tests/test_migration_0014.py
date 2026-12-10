@@ -17,3 +17,9 @@ def test_reindex_is_concurrent_and_index_exists_in_schema():
     assert f'REINDEX INDEX CONCURRENTLY {m0014.INDEX}' in m0014.UPGRADE
     assert m0014.UPGRADE.index(f'DROP INDEX CONCURRENTLY IF EXISTS {m0014.INDEX}_ccnew') < m0014.UPGRADE.index(f'REINDEX INDEX CONCURRENTLY {m0014.INDEX}')
     assert m0014.INDEX in (ROOT / 'docs' / 'schema.sql').read_text(encoding='utf-8')
+
+
+def test_statements_split_one_by_one():
+    '''CONCURRENTLY는 트랜잭션 밖에서 한 문장씩 실행해야 해 6개 문장으로 나뉘어야 함'''
+    sqls = [s.strip() for s in m0014.UPGRADE.split(';') if s.strip()]
+    assert len(sqls) == 6 and sqls[3] == f'REINDEX INDEX CONCURRENTLY {m0014.INDEX}'
