@@ -4,28 +4,16 @@
 //   - 세트 첫 문항은 본문 펼침으로 시작, 접힘 상태는 같은 세트 안에서 유지 (다른 세트로 가면 컴포넌트가 새로 만들어져 다시 펼침)
 // - 문항: CMP-03 문항 카드. 문항마다 선수 용어 칩 → 단어 카드 모달
 // - 마지막 문항 뒤 E05 풀이 요약 (푼 문항 수, 정답 수). [그만 풀기]·[닫기]로 도전 탭 복귀
-// - 도전 API 구현 전에는 개발 모드 예시 세트(challenge/sampleChallenge.js)로 대체하고 채점도 예시 정답표로 함
+// - 세트 조회 GET /api/challenge/sets/{id}, 채점 POST /api/challenge/answers. 선수 용어 단어 카드는 용어 사전(GET /api/glossary)
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import WordCard from '../lesson/WordCard.jsx'
+import { useGlossary } from '../glossary/glossary.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
-import { SAMPLE_ANSWERS, SAMPLE_SETS, SAMPLE_TERMS } from './sampleChallenge.js'
-
-// 개발 모드: 예시 세트에 없는 번호면 not_found 표시용 빈 응답
-function devSet(setId) {
-  return SAMPLE_SETS.find((s) => s.set_id === Number(setId)) ?? { notFound: true }
-}
-
-// 개발 모드 채점: POST /api/challenge/answers 응답과 같은 모양
-function devGrade(questionId, answer) {
-  const key = SAMPLE_ANSWERS[questionId]
-  if (!key) throw new Error('예시 정답표에 없는 문항이에요')
-  return { question_id: questionId, result: answer === key.answer ? 'correct' : 'wrong', ...key }
-}
 
 /* ---------- 자료 (제목 영역 + 접을 수 있는 본문) ---------- */
 
@@ -90,8 +78,8 @@ function PrereqChips({ prereq, onPick }) {
 }
 
 function TermModal({ term, onClose }) {
-  // 용어 사전 API 연동 전: 예시 풀이(shared/glossary_terms.csv)에 없으면 안내만
-  const word = SAMPLE_TERMS[term.term]
+  // 용어 사전을 불러오기 전이거나 사전에 없는 용어면 안내만
+  const word = useGlossary()?.byTerm.get(term.term)
   return (
     <Modal title="단어 카드" onClose={onClose}>
       {word ? (
@@ -151,7 +139,8 @@ function SetFlow({ setId }) {
   useEffect(() => {
     let alive = true
     setError(null)
-    withDevFallback(() => api.challengeSet(setId), devSet(setId))
+    api
+      .challengeSet(setId)
       .then((data) => alive && setSet(data))
       .catch((e) => alive && setError(e))
     return () => {
@@ -164,14 +153,12 @@ function SetFlow({ setId }) {
   }
   if (error) return <ErrorState message={error.message} onRetry={() => setReload((n) => n + 1)} />
   if (!set) return <Loading />
-  if (set.notFound) return <ErrorState message="자료 세트를 찾지 못했어요" />
 
   const questions = set.questions
   const q = questions[index]
   const last = index === questions.length - 1
 
-  // 예시 세트로 진행 중이면 채점도 예시 정답표로 (서버에는 이 문항이 없음)
-  const grade = (answer) => (set.devFallback ? devGrade(q.question_id, answer) : api.challengeAnswer(q.question_id, answer))
+  const grade = (answer) => api.challengeAnswer(q.question_id, answer)
 
   function next() {
     if (last) setFinished(true)
@@ -180,7 +167,6 @@ function SetFlow({ setId }) {
 
   return (
     <div className="set-flow">
-      {set.devFallback && <p className="notice small">개발 모드: 예시 자료 세트 (서버에 기록하지 않음)</p>}
       <SetPassage set={set} open={passageOpen} onToggle={() => setPassageOpen((v) => !v)} />
 
       {finished ? (

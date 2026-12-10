@@ -702,10 +702,10 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/learn/answers` | 단어 테스트 답안 제출 → 채점, 해설, 단어 상태·경험치·주간 목표·배지 갱신 | 세션 | F-34, F-37, F-38 |
 | GET | `/api/me/words` | 단어장 (`status`, `chapter`, `q`, `sort` 필터) | 로그인 | F-43 |
 | GET | `/api/me/words/{term}` | 단어 카드와 테스트 기록 | 로그인 | F-43 |
-| GET | `/api/challenge/types` | 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률 | 로그인 | F-44 |
-| GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 잠긴 챕터면 `403 LESSON_LOCKED` | 로그인 | F-44 |
+| GET | `/api/challenge/types` | 챕터별 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률. 푼 수는 한 번이라도 푼 서로 다른 문항 수, 정답률은 문항별 마지막 답안 중 정답 비율(푼 문항이 없으면 null). 검수 완료 문항이 없는 실데이터 유형은 `data_status = not_available` | 로그인 | F-44 |
+| GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 조회하면 챗봇 잠금. 잠긴 챕터면 `403 LESSON_LOCKED`, 없거나 검수 전 세트면 `404 SET_NOT_FOUND` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항(정답 제외). 잠긴 유형은 `403 LESSON_LOCKED` | 로그인 | F-44, F-36 |
-| POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거 | 로그인 | F-44, F-40 |
+| POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER` | 로그인 | F-44, F-40 |
 | POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신). 비로그인이면 체험 완료 표시 | 세션 | F-34, F-38, F-39 |
 | POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
@@ -1074,6 +1074,21 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
+도전 목록 응답 예시 (`GET /api/challenge/types`)
+
+- 챕터마다 검수 완료 자료 세트(`sets`)와 실데이터 유형(`types`, 6-7). 잠긴 챕터도 목록은 내려주고 `open = false`
+
+```json
+{
+  "chapters": [
+    {"chapter_no": 1, "title": "주식", "open": true,
+     "sets": [{"set_id": 1, "title": "...", "question_count": 3, "solved": 2, "correct_rate": 50}],
+     "types": [{"qtype": "vol_pick", "name": "변동폭 큰 종목", "question_count": 0, "data_status": "not_available",
+                "solved": 0, "correct_rate": null}]}
+  ]
+}
+```
+
 도전 답안 제출 응답 예시 (`POST /api/challenge/answers`, 요청 본문 `{"question_id": 7001, "answer": "2"}`)
 
 - `answer`는 고른 보기 번호(1부터). 도전 문항에는 \[건너뛰기\]가 없음
@@ -1130,7 +1145,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
-| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님 |
+| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님, 또는 검수 완료 도전 문항이 아님 |
+| `SET_NOT_FOUND` | 404 | 없거나 검수 전인 도전 자료 세트 |
+| `INVALID_ANSWER` | 422 | 도전 답안이 보기 번호(1부터 보기 수까지)가 아님 |
 | `WORD_NOT_FOUND` | 404 | 단어장에 없는 단어(배우지 않은 단어 또는 다른 분류)의 상세 조회 |
 | `LESSON_NOT_STARTED` | 409 | 시작하지 않은 레슨의 완료 요청 |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
