@@ -25,10 +25,14 @@
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
 - 기록에 반영한 정답은 경험치 지급 (app.xp)
 
+챗봇 잠금: 회원이 레슨을 시작하면(이어서 하기 포함) 챗봇 잠금(app.chat.state.lock_for_quiz), 레슨 완료 API가 해제
+- 중간에 나가면 30분 뒤 자동 해제. 체험 레슨은 잠금 없음
+
 다시 보기 (GET /api/learn/lessons/{id}): 완료한 레슨의 단어 카드만. 기록을 바꾸지 않음
 학습 홈 (GET /api/learn/today), 챕터 목록 (GET /api/learn/chapters)
 
-- 날짜는 한국 시간 기준. 로그인 사용자만 (체험 모드는 화면의 예시 레슨 사용)
+- 날짜는 한국 시간 기준. 로그인 사용자만
+  - 예외: 레슨 시작(today)·답안 채점은 비로그인이면 체험 레슨으로 처리 (app/trial.py)
 - 경험치·레벨·연속 달성 주는 app.xp, 배지는 app.badges (레슨 완료 때 지급)
 '''
 
@@ -36,13 +40,14 @@ import random
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user_id
+from app.auth import get_current_user_id, get_member_or_guest
+from app.chat.state import lock_for_quiz
 from app.db import get_db
 from app.errors import AppError
 from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
@@ -451,8 +456,16 @@ def chapters(db: Session, user_id: int) -> list[Chapter]:
 # ---------- 라우터 ----------
 
 @router.post('/learn/lessons/{key}/start', response_model=LessonStart)
-def post_start(key: str, body: StartIn, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return start_lesson(db, user_id, key, body.kind, today_kst())
+def post_start(key: str, body: StartIn, request: Request, response: Response,
+               user_id: int | None = Depends(get_member_or_guest), db: Session = Depends(get_db)):
+    if user_id is None:
+        if key != 'today' or body.kind != 'today':  # 체험은 오늘의 레슨(1장 첫 레슨)만
+            raise AppError(401, 'UNAUTHORIZED', '로그인이 필요해요')
+        from app.trial import trial_start  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴 (순환 import 방지)
+        return trial_start(db, request, response)
+    result = start_lesson(db, user_id, key, body.kind, today_kst())
+    lock_for_quiz(db, request, user_id)
+    return result
 
 
 @router.get('/learn/lessons/{lesson_id}', response_model=LessonCards)
@@ -461,7 +474,11 @@ def get_review(lesson_id: int, user_id: int = Depends(get_current_user_id), db: 
 
 
 @router.post('/learn/answers', response_model=AnswerOut)
-def post_answer(body: AnswerIn, user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+def post_answer(body: AnswerIn, request: Request, response: Response,
+                user_id: int | None = Depends(get_member_or_guest), db: Session = Depends(get_db)):
+    if user_id is None:
+        from app.trial import trial_grade
+        return trial_grade(db, request, response, body)
     return grade(db, user_id, body, today_kst())
 
 

@@ -31,8 +31,8 @@ Nov 30, 2026 · @안현우
 | `shared/` | `listing_rules.csv` (상장 규정 기준값 변경 이력), `store_items.json` (냥이 꾸미기 아이템·슬롯·코인 적립 규칙·충전 상품) |
 | `tests/` | `test_kospi_pbr.py` |
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·보도자료 → `public_docs`)와 청킹 `rag_docs.py`. 테스트 `tests/test_rag_docs.py` |
-| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인 전이라 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
-| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인(F-03) 전까지 개발 모드 사용자로 로그인 상태를 대신하고 계정 화면에서 비로그인 화면 전환. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
+| `backend/` | FastAPI. 냥이 꾸미기 스토어·코인 API(F-50~F-52), RAG 챗봇 API(F-13~F-19, `app/chat/`) 구현. 세션 로그인(가입·로그인·로그아웃, `app/accounts.py`)과 개발용 헤더 인증(`AUTH_MODE=dev`), 충전은 모의 결제. 테스트 33개(`backend/tests/`) |
+| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 4개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 탭별 빈 화면과 상태 구성요소, 냥이 꾸미기(스토어·옷장, 프로필 탭 진입)·코인 충전 화면 구현. 로그인 상태는 세션 쿠키 기준(`GET /api/me/account`로 확인, `src/auth.jsx`), 비로그인 화면은 로그아웃 상태로 확인. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록은 `backend/app/activity.py`, 탈퇴 설문 API는 미구현. 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
@@ -292,8 +292,8 @@ Nov 30, 2026 · @안현우
 | 답변 말투 | 마스코트 냥이(여자 고양이) 말투인 냥체. 적용 범위는 챗봇의 모든 답변이며 근거 부재 거절(F-16)과 투자 권유 거절(F-18) 문구도 포함. 모든 설명 문장 끝에 "냥"을 붙임: 설명 "~다냥", 질문 "~냥?", 제안 "~자냥", 격려 "잘했다냥". 단어 속 글자는 바꾸지 않음(금융 용어를 정확히 보여야 하므로). 숫자, 금융 용어, 출처 표시, 인용문에는 적용하지 않음. 표와 목록 항목에는 붙이지 않고 설명 문장에만 붙임. 명령형 금지("사라냥", "팔아라냥"처럼 투자 권유로 읽히는 형태). 거절 문구는 어미만 바꾸고 뜻은 그대로 유지(예: "확인 가능한 근거가 없다냥"). 게임 캐릭터의 이름이나 대사는 쓰지 않음 |
 | 질문 임베딩 | `RAG_EMBED_MODEL`(기본 `text-embedding-3-small`). 적재와 같은 모델이어야 하며, 바꾸면 전체 재적재 |
 | LLM 호출 수 | 질문 1개에 분류 1회 + 임베딩 1회 + 답변 1회. 개념 질문의 근거 답변이 실패하면 일반 설명 1회 추가 (최대 3회). 웹 검색 요청은 웹 검색 답변 1회만 (검색 결과가 입력에 들어가 입력 토큰이 큼, 약 8,500) |
-| 대화 맥락 (F-19) | 세션 대화 중 최근 3개(질문·답변 문장)를 분류 단계에 함께 보냄. 세션 로그인(F-03) 전이라 개발 모드에서는 회원별 고정 개발용 세션 사용 |
-| 문제 풀이 중 잠금 | 오늘의 테스트·도전 문제를 시작하면 세션에 잠금(`quiz_lock_until`, 30분 뒤 자동 해제), 끝내면 해제. 레슨·도전 API 구현 시 `app/chat/state.py`의 `lock_for_quiz`·`unlock_quiz` 호출. 화면은 잠금 동안 챗봇 버튼 비활성 |
+| 대화 맥락 (F-19) | 세션 대화 중 최근 3개(질문·답변 문장)를 분류 단계에 함께 보냄. 대화와 문제 풀이 잠금은 요청 쿠키의 로그인 세션에 보관해 기기(브라우저)별로 따로이고, 로그아웃하거나 세션이 만료되면 사라짐. 로그인 세션이 없는 개발 모드 `X-Dev-User` 요청은 회원별 고정 개발용 세션 사용 |
+| 문제 풀이 중 잠금 | 오늘의 테스트·도전 문제를 시작하면 세션에 잠금(`quiz_lock_until`, 30분 뒤 자동 해제), 끝내면 해제. 회원 레슨(오늘의 레슨·추가 학습)은 레슨 시작 API에서 잠그고 레슨 완료 API에서 해제, 도전은 세트 조회에서 잠그고 세트 마지막 문항 답안에서 해제(`app/chat/state.py`의 `lock_for_quiz`·`unlock_quiz`). 체험 레슨은 잠금 없음. 화면은 잠금 동안 챗봇 버튼 비활성 |
 | 요청 수 차감 | 잠금·형식 오류가 아닌 요청은 LLM 실패와 관계없이 1회 차감 (실패 요청 반복으로 비용이 나가는 것 방지) |
 | 품질 목표 | 질문 40건(학습 자료 15, 공시 15, 보도자료 10) 근거 일치 80% 이상, 출처 유형 표기 100%, 거절 대상 15건 중 13건 이상 거절, 잡담 차단 |
 | 질문 유형 라우팅 (F-20, 심화) | 수치 질문은 DB 조회, 서술 질문은 RAG로 분기 (미구현) |
@@ -319,18 +319,20 @@ Nov 30, 2026 · @안현우
 | 기능 | 명세 |
 | --- | --- |
 | 체험 모드 | 로그인 없이 1장 첫 레슨 체험. 계정 화면(헤더 오른쪽 위 톱니바퀴 버튼)에서 로그인·가입. 레슨 기록은 서버 세션에만 보관, 종료·만료 시 삭제. 챗봇은 로그인 사용자만 사용 |
-| 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 세션 ID는 `HttpOnly` 쿠키로 전달, 만료 세션은 배치에서 주기적으로 삭제 |
-| 세션 만료 | 체험: 만료 시각 없는 쿠키(창을 닫으면 브라우저가 삭제)로 전달하고, 서버의 `expires_at`은 마지막 요청 후 24시간. 로그인: 쿠키와 `expires_at` 모두 마지막 요청 후 30일, 요청할 때마다 연장. 만료된 세션 요청은 체험이면 `UI-SESSION-EXPIRED`, 로그인이면 `401`(`UI-AUTH-EXPIRED`) |
-| 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자(공백·특수문자 불가), 영문 대소문자 구분 없이 중복 판정, 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422`. 비밀번호는 해시 저장. 이메일·실명·전화번호 미수집. 정지 계정(`users.status = suspended`)은 로그인 불가 |
+| 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 무작위 토큰(`secrets.token_urlsafe(32)`)을 `HttpOnly`·`SameSite=Lax` 쿠키 `sn_session`으로 전달하고(운영은 `Secure`), 테이블의 세션 ID는 토큰의 SHA-256 해시만 저장. 로그인·가입할 때마다 새 세션 ID 발급(세션 고정 방지). 로그인 세션 연장은 마지막 연장 후 1시간이 지난 요청에서만 기록. 정지된 계정의 세션은 삭제 후 `403 ACCOUNT_SUSPENDED`. 만료 세션은 배치에서 주기적으로 삭제 |
+| 세션 만료 | 체험: 만료 시각 없는 쿠키(창을 닫으면 브라우저가 삭제)로 전달하고, 서버의 `expires_at`은 마지막 요청 후 24시간. 로그인: 쿠키와 `expires_at` 모두 마지막 요청 후 30일, 요청할 때마다 연장. 만료된 세션 요청은 체험이면 `UI-SESSION-EXPIRED`, 로그인이면 `401`(`UI-AUTH-EXPIRED`). 만료된 세션 행(로그인·체험·개발용)은 가입·로그인에 성공할 때 함께 삭제 |
+| 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자·밑줄(_)(밑줄만으로는 불가, 공백·다른 특수문자 불가), 영문 대소문자 구분 없이 중복 판정(`uq_users_nickname_lower`, 중복 `409 NICKNAME_TAKEN`), 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422 INVALID_NICKNAME` / `422 INVALID_PASSWORD`. 비밀번호는 Argon2id 해시 저장(관리자 웹과 같은 방식). 이메일·실명·전화번호 미수집. 가입하면 바로 로그인. 로그인 실패는 닉네임이 없을 때와 비밀번호가 틀릴 때 같은 문구(`401 LOGIN_FAILED`). 정지 계정(`users.status = suspended`)은 비밀번호가 맞을 때만 `403 ACCOUNT_SUSPENDED`로 알림 |
+| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제. 가입·로그인에 성공할 때 15분이 지난 실패 기록 전체 삭제 |
+| 요청 위조(CSRF) 방어 | `SameSite=Lax` 쿠키 + 변경 요청(POST·PUT·PATCH·DELETE)의 `Origin` 헤더 확인. `Origin`이 있으면 `ALLOWED_ORIGINS`에 있는 주소만 허용(`403 ORIGIN_NOT_ALLOWED`), 없는 요청(앱 밖 도구)은 통과. Vite 개발 서버와 nginx는 `/api`를 넘길 때 `Host` 헤더를 backend 주소로 바꾸므로 `Host` 비교 대신 허용 주소 목록 사용. 화면과 API가 같은 주소라 CSRF 토큰을 따로 주고받지 않음 |
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
 | 비밀번호 변경 | 계정 화면(SCR-09) POP-11. 현재 비밀번호 확인 후 새 비밀번호 저장(가입 규칙과 같고 현재 값과 같으면 거절). 현재 비밀번호가 틀리면 `400 WRONG_PASSWORD`, 실패 횟수는 로그인 시도 제한과 같이 셈. 성공하면 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 |
-| 세션 이관 | 로그인 시 사용자 확인 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24) |
+| 세션 이관 | 로그인 시 사용자 확인(POP-02) 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24). 체험한 날 같은 문제로 오늘의 레슨을 풀고 마친 것처럼 채점·레슨 완료 처리를 다시 실행하므로 경험치·코인·배지·주간 목표도 로그인 후 레슨과 같음. 계정에 같은 레슨 기록이 있으면 계정 기록 유지. 이관하거나 [저장하지 않기]를 고르면 세션의 체험 기록 삭제 |
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
 | 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → 종목→업종 대응표(`stock_sectors`) 최신 기준일 종목으로 매핑(`corp_master` 적재 전이라 대응표 사용, 우선주·스팩 등 KRICS 업종표에 없는 종목은 등록 불가), 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용. 목록의 종목 행을 누르면 애널리스트 의견(POP-10, 심화 F-54, 6-11) |
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터. 별도 API 없이 현재 사용자 확인 의존성에서 기록 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
-| 회원탈퇴 | 사용자 행(`user_watchlist`, `user_lesson_progress`, `user_learning`, `user_words`, `user_word_answers`, `user_challenge_attempts`, `user_mock_holdings`, `users`)을 한 트랜잭션에서 삭제, 삭제 후 조회 0건 (T-23). 계정(users 행)도 함께 삭제 |
+| 회원탈퇴 | `users` 행을 삭제하면 `user_id`를 참조하는 회원 테이블 행(학습 기록·단어장·도전 기록·보상·모의 계좌·관심 종목·코인·꾸미기 아이템·세션·활동일, 심화 커뮤니티의 글·댓글·좋아요·신고·제한)이 외래 키 `ON DELETE CASCADE`로 같은 트랜잭션에서 함께 삭제, 삭제 후 조회 0건 (T-23). 버그 제보·문항 신고는 남고 `user_id`만 NULL(`ON DELETE SET NULL`). 설문 저장과 회원 삭제는 한 트랜잭션. 성공하면 세션 쿠키를 지워 체험 모드로 돌아감. 새 회원 테이블은 `users` 외래 키에 `ON DELETE CASCADE`를 달아야 탈퇴 때 함께 삭제됨 |
 
 ### 6-5. 업종 대장주 비교 (F-33)
 
@@ -364,11 +366,12 @@ Nov 30, 2026 · @안현우
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일 (제안). 유형에 문항이 없으면 `data_status = not_available` |
 | 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 7개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지 → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
-| 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
+| 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 `409 QUESTIONS_REMAINING`(답한 문제 = 문항 단어의 마지막 답안일이 레슨 시작일 이후, 삭제된 문항 제외. 체험 레슨도 같음), 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
 | 모의 계좌 지급 | 외부 증권사·은행 연동 없이 DB의 가상 보유 기록과 수집한 종가로 계산. 지급 종목(`reward_stock_options`)은 업종별 시가총액 1위(6-1의 8-1단계). 수료 사용자가 1개 선택 → 가상 지급 금액 1,000,000원 ÷ 지급일 종가(지급일 이전 가장 최근 거래일, KRX 일별 시세)로 `shares`(소수 6자리, 아래 버림) 계산해 `user_mock_holdings` 저장. 평가금액(원 단위 반올림)·수익률(%, 소수 2자리)은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가. 수정주가가 아니어서 지급 후 액면분할·병합 종목은 수익률이 틀어지는 한계 |
 | 맞춤 문제 | 6-1의 10단계가 매주 수료 사용자 관심 종목에 대해 `purpose = 'custom'` 문항 후보 생성, 도전 탭 "내 종목" 묶음으로 출제(최근 공시 위험 유형, 대장주 대비 흐름). 검수 부담을 줄이기 위해 맞춤 문항은 템플릿 자동 검사만 통과하면 출제하고 표본 검수 (제안, 11-2) |
 | 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
+| 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급) |
 | 출제 금지 | 매매 판단을 묻는 문항, 미래 예측 문항 |
 
 ### 6-7. 실데이터 문항 생성 (F-36, 도전)
@@ -401,9 +404,10 @@ Nov 30, 2026 · @안현우
 
 | 항목 | 명세 |
 | --- | --- |
-| 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 `corp_master`에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`) |
+| 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 최신 업종표(`stock_sectors`, 종목 검색과 같은 기준)에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`). 커서는 마지막 글의 정렬 값(인기순 `좋아요 수|작성 시각|글 ID`, 최신순 `작성 시각|글 ID`)이고 응답의 `next_cursor`를 그대로 보냄(마지막 페이지면 `null`). 구현: `backend/app/community.py` |
 | 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 수료 사용자만. 비로그인 `401 UNAUTHORIZED`, 수료 전 `403 COURSE_NOT_COMPLETED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
-| 작성 제한 | 사용자별 1분 1건, 하루 20건(글·댓글 합산, 초안). 초과 시 `429 RATE_LIMITED`. 제목 50자, 본문 2,000자, 댓글 500자 초과는 `422` |
+| 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
+| 판별 전 게시 (1차 구현) | LLM 판별 연결 전에는 새 글·댓글과 수정한 글·댓글을 `status = 'pending'`으로 게시(목록에 표시, 작성자에게 "확인 중이에요"). 판별을 연결하면 아래 흐름으로 바뀌고 남은 `pending`은 DB 스캔 ① 대상 |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
 | 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
 | LLM 실패 대응 | 시간 초과(제안 5초)·오류 시 `shared/`의 금칙어 필터로 1차 판단: 걸리면 `hidden`(`method = 'keyword'`), 아니면 `pending`으로 게시(`verdict = 'pending'`). 다음 DB 스캔에서 다시 판별 |
@@ -428,7 +432,8 @@ Nov 30, 2026 · @안현우
 | 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
 | 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
 | 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
-| 인증 | 세션 로그인(F-03) 구현 전까지 `AUTH_MODE=dev`일 때만 `X-Dev-User` 헤더 닉네임으로 사용자 식별(없으면 생성). 운영 모드에서는 401. 세션 인증 구현 시 `get_current_user_id` 의존성만 교체 |
+| 인증 | `get_current_user_id` 의존성(`app/auth.py`). 세션 쿠키로 사용자 식별(6-4). `AUTH_MODE=dev`이고 `APP_ENV`가 production이 아닐 때만 `X-Dev-User` 헤더 닉네임으로도 식별(없으면 생성, 헤더가 없으면 세션 쿠키). 화면(frontend)은 헤더를 보내지 않고 세션 쿠키만 사용, 헤더는 curl·테스트용 |
+| 화면 로그인 상태 | 앱을 열 때 `GET /api/me/account`로 확인하고 확인 전에는 화면을 그리지 않음. API가 `401 UNAUTHORIZED`(세션 만료) 또는 `403 PASSWORD_CHANGE_REQUIRED`를 돌려주면 다시 조회해 체험 모드 전환 또는 계정 화면 POP-08로 이동. 새로고침 등으로 임시 비밀번호를 모르는 POP-08은 임시 비밀번호 입력란 표시 |
 | 코인 용도 제한 | 꾸미기 아이템 전용. 주식·모의 계좌·현금 전환 없음, 무작위 뽑기(확률형) 아이템 없음 |
 
 ### 6-10. 관리자 웹 (F-53)
@@ -692,18 +697,18 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부와 수료 후 카드(이번 주 맞춤 문제 수, 모의 계좌 수익률). 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
 | GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
-| GET | `/api/me/account` | 계정 화면: 로그인 여부, 닉네임, 가입일 | 세션 | F-03 |
+| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
 | GET | `/api/learn/lessons/{id}` | 완료한 레슨 다시 보기 (단어 카드만, 기록 없음) | 세션 | F-34 |
 | POST | `/api/learn/answers` | 단어 테스트 답안 제출 → 채점, 해설, 단어 상태·경험치·주간 목표·배지 갱신 | 세션 | F-34, F-37, F-38 |
 | GET | `/api/me/words` | 단어장 (`status`, `chapter`, `q`, `sort` 필터) | 로그인 | F-43 |
 | GET | `/api/me/words/{term}` | 단어 카드와 테스트 기록 | 로그인 | F-43 |
-| GET | `/api/challenge/types` | 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률 | 로그인 | F-44 |
-| GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 잠긴 챕터면 `403 LESSON_LOCKED` | 로그인 | F-44 |
+| GET | `/api/challenge/types` | 챕터별 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률. 푼 수는 한 번이라도 푼 서로 다른 문항 수, 정답률은 문항별 마지막 답안 중 정답 비율(푼 문항이 없으면 null). 검수 완료 문항이 없는 실데이터 유형은 `data_status = not_available` | 로그인 | F-44 |
+| GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 조회하면 챗봇 잠금. 잠긴 챕터면 `403 LESSON_LOCKED`, 없거나 검수 전 세트면 `404 SET_NOT_FOUND` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항(정답 제외). 잠긴 유형은 `403 LESSON_LOCKED` | 로그인 | F-44, F-36 |
-| POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거 | 로그인 | F-44, F-40 |
-| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신) | 세션 | F-34, F-38, F-39 |
+| POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER` | 로그인 | F-44, F-40 |
+| POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신). 비로그인이면 체험 완료 표시 | 세션 | F-34, F-38, F-39 |
 | POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
 | POST | `/api/rewards/claim` | 지급 종목 선택 → 모의 계좌 지급 (1회). 목록에 없는 종목 `404 STOCK_NOT_FOUND`, 중복 `409 REWARD_ALREADY_CLAIMED` | 로그인 (수료) | F-39 |
@@ -732,12 +737,14 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/me/watchlist/sector-trends` | 관심 종목 전체의 업종과 업종 트렌드·내 종목 비교 요약 | 로그인 (수료) | F-02, F-33 |
 | POST | `/api/chat` | 챗봇 질의 (`question` 500자 이하, `web_search` 기본 false). 응답: `answer`, `answer_type`(answer / general / no_evidence / web / advice / off_topic / app_help), `sources`(출처 카드), `remaining_today`. 문제 풀이 중 `409 QUIZ_IN_PROGRESS`, 근거 없음 안내 없이 웹 검색 요청 `409 WEB_SEARCH_NOT_OFFERED`, 한도 초과 `429 RATE_LIMITED`, LLM 실패 `503 LLM_UNAVAILABLE` | 로그인 | F-13\~F-19, F-25 |
 | GET | `/api/chat/history` | 세션 대화 조회 (최근 20개, 질문·답변·답변 유형·출처 카드·시각) | 로그인 | F-25 |
-| POST | `/api/auth/signup` | 가입 (닉네임, 비밀번호) | - | F-03 |
-| POST | `/api/auth/login` | 로그인 | - | F-03 |
-| POST | `/api/auth/logout` | 로그아웃 | 세션 | F-03 |
-| PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`). 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422` | 로그인 | F-03 |
-| POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출) | 로그인 | F-03 |
-| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제). 본문에 선택 설문(`reasons`, `comment`)을 함께 보내면 익명으로 저장 | 로그인 | F-03, F-53 |
+| POST | `/api/auth/signup` | 가입 (`nickname`, `password`) 후 바로 로그인. 응답 `nickname`, `must_change_password`(false). 중복 `409 NICKNAME_TAKEN`, 규칙 위반 `422` | - | F-03 |
+| POST | `/api/auth/login` | 로그인 (`nickname`, `password`). 응답 `nickname`, `must_change_password`(임시 비밀번호 로그인이면 true). `401 LOGIN_FAILED`, `429 RATE_LIMITED`, `403 ACCOUNT_SUSPENDED`, `401 TEMP_PASSWORD_EXPIRED` | - | F-03 |
+| POST | `/api/auth/logout` | 로그아웃 (서버 세션과 쿠키 삭제). 로그인하지 않았어도 `204` | 세션 | F-03 |
+| PUT | `/api/me/password` | 비밀번호 변경 (`current_password`, `new_password`), 성공 `204`. 현재 비밀번호 틀림 `400 WRONG_PASSWORD`, 규칙 위반 `422 INVALID_PASSWORD`, 현재 값과 같음 `422 SAME_PASSWORD`, 실패 누적 `429 RATE_LIMITED`. 임시 비밀번호로 로그인해 새 비밀번호를 정하기 전(POP-08)에도 호출 가능 | 로그인 | F-03 |
+| GET | `/api/learn/trial` | 이 세션의 마친 체험 기록 (레슨, 맞힌 수·문제 수, 체험한 단어). 없거나 마치기 전이면 `null`. 로그인 직후 POP-02 요약에도 사용 | 불필요 | F-01, F-03 |
+| POST | `/api/me/import-session` | 체험 세션 기록 이관 (사용자 확인 후 호출). 응답 `imported`(계정에 같은 레슨 기록이 있으면 false), `lesson`(레슨 완료 응답과 같은 형식, 얻은 경험치·배지). 기록이 없으면 `404 TRIAL_NOT_FOUND` | 로그인 | F-03 |
+| DELETE | `/api/learn/trial` | 세션의 체험 기록 삭제 (POP-02 [저장하지 않기]), `204` | 불필요 | F-03 |
+| DELETE | `/api/me` | 회원탈퇴(계정과 데이터 전체 삭제), 성공 `204`. 본문(선택) `reasons`(사유 코드 배열, 6-4 탈퇴 사유 설문의 코드만, 아니면 `422`), `comment`(500자 이하). 사유나 의견이 있을 때만 익명 설문 1행 저장 | 로그인 | F-03, F-53 |
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
@@ -759,7 +766,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - 레슨 열림, 추가 학습 남은 횟수, 테스트 5문제 구성, 체험 1회 여부, 도전 유형 열림, 수료 여부는 서버에서 판단하고 클라이언트 값은 신뢰하지 않음. 정답·해설은 응답 제출 후에만 응답
 - 문항 작성자(`generator`), 생성 규칙 버전, 자동 검사 결과, 검수 기록은 내부 관리 정보로 사용자 API 응답에 포함하지 않음. 관리자 웹에서만 조회 (`docs/quiz/quiz.md` '문항 작성자 기록')
 - `user_id`는 요청 본문·쿼리로 받지 않고 서버 세션에서만 읽음. 다른 사용자의 학습 기록·관심 종목 접근 차단
-- 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite` 쿠키 + CSRF 토큰)
+- 상태 변경 요청(PUT·POST·DELETE)은 세션 쿠키 기반이므로 CSRF 대응 필요 (`SameSite=Lax` 쿠키 + `Origin` 헤더 허용 주소 확인, 6-4)
 
 공통 응답 규칙 (제안)
 
@@ -1069,6 +1076,21 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
+도전 목록 응답 예시 (`GET /api/challenge/types`)
+
+- 챕터마다 검수 완료 자료 세트(`sets`)와 실데이터 유형(`types`, 6-7). 잠긴 챕터도 목록은 내려주고 `open = false`
+
+```json
+{
+  "chapters": [
+    {"chapter_no": 1, "title": "주식", "open": true,
+     "sets": [{"set_id": 1, "title": "...", "question_count": 3, "solved": 2, "correct_rate": 50}],
+     "types": [{"qtype": "vol_pick", "name": "변동폭 큰 종목", "question_count": 0, "data_status": "not_available",
+                "solved": 0, "correct_rate": null}]}
+  ]
+}
+```
+
 도전 답안 제출 응답 예시 (`POST /api/challenge/answers`, 요청 본문 `{"question_id": 7001, "answer": "2"}`)
 
 - `answer`는 고른 보기 번호(1부터). 도전 문항에는 \[건너뛰기\]가 없음
@@ -1107,7 +1129,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문 / 500자 초과 질문 |
 | `UNAUTHORIZED` | 401 | 로그인 필요 기능 |
 | `TEMP_PASSWORD_EXPIRED` | 401 | 임시 비밀번호 유효 시간(24시간)이 지난 뒤 로그인 |
-| `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 (비밀번호 변경·계정 정보·로그아웃 제외) |
+| `WRONG_PASSWORD` | 400 | 비밀번호 변경 시 현재 비밀번호가 틀림 |
+| `SAME_PASSWORD` | 422 | 새 비밀번호가 현재 비밀번호와 같음 |
 | `ACCOUNT_SUSPENDED` | 403 | 관리자가 정지한 계정의 로그인 |
 | `ALREADY_REPORTED` | 409 | 같은 문항을 이미 신고함 |
 | `LESSON_LOCKED` | 403 | 아직 열리지 않은 레슨·챕터 |
@@ -1117,16 +1141,23 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `LESSON_ALREADY_COMPLETED` | 409 | 이미 마친 레슨을 번호로 시작 요청 (다시 보기로 조회) |
 | `ALL_LESSONS_DONE` | 409 | 진도상 다음 레슨이 없음 (모든 레슨 완료) |
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
+| `TRIAL_NOT_FOUND` | 404 | 이관할 체험 기록이 없음 (마치지 않았거나 이미 이관·삭제) |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
-| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님 |
+| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님, 또는 검수 완료 도전 문항이 아님 |
+| `SET_NOT_FOUND` | 404 | 없거나 검수 전인 도전 자료 세트 |
+| `INVALID_ANSWER` | 422 | 도전 답안이 보기 번호(1부터 보기 수까지)가 아님 |
 | `WORD_NOT_FOUND` | 404 | 단어장에 없는 단어(배우지 않은 단어 또는 다른 분류)의 상세 조회 |
 | `LESSON_NOT_STARTED` | 409 | 시작하지 않은 레슨의 완료 요청 |
+| `QUESTIONS_REMAINING` | 409 | 테스트 문제에 모두 답하기 전의 레슨 완료 요청 (회원·체험) |
 | `FORBIDDEN` | 403 | 다른 사용자의 커뮤니티 글·댓글 수정·삭제 요청 (심화) |
 | `POST_NOT_FOUND` | 404 | 없는 글이거나 다른 사용자의 숨긴 글 (심화) |
+| `COMMENT_NOT_FOUND` | 404 | 없는 댓글이거나 다른 사용자의 숨긴 댓글 (심화) |
+| `WRITE_BANNED` | 403 | 관리자 작성 금지 조치 중인 회원의 글·댓글 작성 (심화) |
+| `INVALID_CURSOR` | 422 | 커뮤니티 목록의 `cursor` 형식이 잘못됨 (심화) |
 | `ALREADY_REPORTED` | 409 | 같은 대상 중복 신고 또는 본인 글 신고 (심화) |
 | `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
 | `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
@@ -1157,13 +1188,14 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `POSTGRES_PORT` | DB 포트 | pipeline, backend | 기본값 `5432` |
 | `POSTGRES_DB` | DB 이름 | db, pipeline, backend | 기본값 `finance` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | DB 계정 | db, pipeline, backend | 값 비어 있음 |
-| `SESSION_SECRET_KEY` | 세션 서명 키 | backend | 충분한 길이의 난수 사용 (예: `python -c "import secrets; print(secrets.token_urlsafe(32))"`) |
+| `SESSION_SECRET_KEY` | (현재 미사용) 세션은 서명 대신 무작위 토큰의 해시로 찾음(6-4) | - | - |
+| `ALLOWED_ORIGINS` | 변경 요청을 허용할 화면 주소, 쉼표 구분 (요청 위조 방어, 6-4) | backend | 비우면 개발 환경에서만 `http://localhost:5173`, `http://127.0.0.1:5173` 허용. 운영은 서비스 주소 설정 필요 |
 | `LLM_DAILY_REQUEST_LIMIT` | 사용자별 일일 LLM 요청 한도 | backend | 기본값 `20` |
 | `LLM_CHAT_MODEL` | 챗봇 답변, 애널리스트 업계 분석 요약본 모델 ID | backend, pipeline | 현재 `gpt-6-luna`. 비어 있으면 챗봇 `503`, 요약본 배치 실패 |
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
 | `RAG_MIN_SCORE`, `LLM_TIMEOUT_SECONDS` | 근거 인정 최소 코사인 유사도, LLM 응답 대기 시간 | backend | 기본 `0.35`, `30` |
 | `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
-| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, `X-Dev-User` 헤더) / `session`(F-03 구현 후) |
+| `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, 세션 쿠키 + `X-Dev-User` 헤더) / `session`(세션 쿠키만). `APP_ENV=production`이면 `dev`여도 헤더 인증 막음 |
 | `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
 | `DATABASE_URL` | DB 주소 (선택) | backend | 없으면 `POSTGRES_*`로 구성. 로컬 시험은 `sqlite:///./dev.db` 가능 |
 | `CREATE_TABLES` | 시작 시 테이블 자동 생성 | backend | `true`는 로컬 SQLite 시험용. PostgreSQL은 `docs/schema.sql`로 생성 |
@@ -1365,7 +1397,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | 항목 | 현재 설계 | 추가 제안 |
 | --- | --- | --- |
 | 계정 | 닉네임 + 비밀번호 해시, 이메일·실명 미수집 | Argon2id(argon2-cffi), 로그인 시도 횟수 제한(닉네임·IP 기준). 비밀번호 분실은 관리자 임시 비밀번호(24시간, 다음 로그인 때 변경 강제)로만 처리하고, 요청자 본인 확인 방법은 운영 규칙으로 정함(11-2) |
-| 세션 | `SESSION_SECRET_KEY` 서명 서버 세션 | `HttpOnly`·`Secure`·`SameSite` 쿠키, 로그인 시 세션 ID 재발급(세션 고정 방지), CSRF 토큰 |
+| 세션 | 무작위 토큰 쿠키 + 토큰 해시로 찾는 서버 세션 | `HttpOnly`·`Secure`(운영)·`SameSite=Lax` 쿠키, 로그인 시 세션 ID 재발급(세션 고정 방지), 변경 요청의 `Origin` 허용 주소 확인 |
 | 데이터 격리 | 서버 세션의 `user_id`로 필터 강제 | 사용자 데이터 조회 함수가 `user_id`를 필수 인자로 받도록 저장소 계층에서 강제. 다른 사용자 학습 기록·관심 종목 접근 차단을 통합 테스트로 확인 |
 | LLM 전송 범위 | 챗봇 질문과 공개 문서 청크만 | 전송 직전 페이로드를 허용 필드 목록으로 검사 |
 | 요청 수 제한 | 사용자별 일일 20회, 챗봇은 로그인 사용자만 | 체험 세션으로 한도를 우회할 수 없음. 계정 대량 생성 대비 가입·로그인 시도 제한(닉네임·IP 기준) 유지 |

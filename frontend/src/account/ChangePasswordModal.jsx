@@ -3,7 +3,7 @@
 // - 현재 비밀번호 틀림·시도 횟수 초과 문구는 서버가 보낸 message를 그대로 표시
 // - 성공하면 onDone 호출 (닫기와 토스트는 계정 화면에서 처리)
 import { useState } from 'react'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import PasswordInput from './PasswordInput.jsx'
 import { MSG, checkNewPassword } from './rules.js'
@@ -29,7 +29,7 @@ export default function ChangePasswordModal({ onClose, onDone }) {
     setBusy(true)
     setError(null)
     try {
-      await withDevFallback(() => api.changePassword(current, password), {})
+      await api.changePassword(current, password)
       onDone()
     } catch (err) {
       setError(err.message)

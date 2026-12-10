@@ -3,9 +3,8 @@
 // - 로그인: 닉네임, [비밀번호 변경](POP-11) [버그 제보](POP-09) [로그아웃] [회원탈퇴](POP-03)
 // - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
-// - 계정 API(F-03) 구현 전에는 API가 없으면 개발 모드로 대체 (api.js withDevFallback)
-// - 개발 모드 패널: 임시 사용자 지정, 비로그인 화면 전환, 학습 상태·체험 기록 예시 전환, POP-08 미리보기, 수료 화면(SCR-05) 진입,
-//   챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
+// - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) POP-08을 임시 비밀번호 입력란과 함께 열기
+// - 개발 모드 패널: 학습 상태 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
@@ -17,16 +16,18 @@ import WithdrawModal from '../account/WithdrawModal.jsx'
 import { screenIdOf } from '../account/screens.js'
 import { getChatSample, setChatSample } from '../chat/sampleChat.js'
 import { getWordsEmpty, setWordsEmpty } from '../words/devWords.js'
-import { api, withDevFallback } from '../api.js'
+import { api } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { useLearnPreview } from '../learn/learnPreview.jsx'
 import { STAGES } from '../learn/sampleData.js'
 import { useToast } from '../toast.jsx'
+import { useWallet } from '../wallet.jsx'
 
 export default function AccountPage() {
-  const { user, isLoggedIn, trialRecord, changeDevUser, setGuestMode, setTrial, logIn, logOut } = useAuth()
+  const { user, isLoggedIn, mustChangePassword, trialRecord, clearTrial, logIn, passwordChanged, logOut } = useAuth()
   const { stage, setStage } = useLearnPreview()
   const { showToast } = useToast()
+  const { reload: reloadWallet } = useWallet()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -47,6 +48,11 @@ export default function AccountPage() {
     setSearchParams({}, { replace: true, state: location.state })
   }, [searchParams, setSearchParams, isLoggedIn, location.state])
 
+  // 로그인 직후가 아닌데 새 비밀번호 설정이 필요하면 POP-08 (임시 비밀번호는 모르므로 입력받음)
+  useEffect(() => {
+    if (mustChangePassword) setModal((m) => (m?.type === 'newPassword' ? m : { type: 'newPassword', trial: null }))
+  }, [mustChangePassword])
+
   const close = () => setModal(null)
 
   // 로그인 뒤 남은 단계로 진행: 체험 기록이 있으면 POP-02, 없으면 학습 탭(SCR-01)
@@ -58,20 +64,24 @@ export default function AccountPage() {
   function handleLoggedIn({ nickname, mustChangePassword, password }) {
     // logIn 뒤에는 trialRecord가 비므로 미리 꺼내 둠
     const trial = trialRecord
-    logIn(nickname)
+    logIn(nickname, mustChangePassword)
     if (mustChangePassword) setModal({ type: 'newPassword', tempPassword: password, trial })
     else afterLogin(trial)
   }
 
-  function handleTrialDone() {
-    setTrial(false)
+  function handleTrialDone(saved) {
+    clearTrial()
     navigate('/learn')
+    if (saved) {
+      reloadWallet() // 이관하며 지급한 코인을 헤더에 반영
+      showToast('체험 기록을 저장했어요')
+    }
   }
 
   async function handleLogout() {
     setBusy(true)
     try {
-      await withDevFallback(() => api.logout(), {})
+      await api.logout()
     } catch {
       // 서버 로그아웃이 실패해도 이 기기에서는 체험 모드로 전환
     }
@@ -84,12 +94,6 @@ export default function AccountPage() {
     logOut()
     navigate('/learn')
     showToast('탈퇴했어요. 그동안 함께해 주셔서 고마워요')
-  }
-
-  function submitDevUser(e) {
-    e.preventDefault()
-    const name = new FormData(e.currentTarget).get('devUser').trim()
-    if (name) changeDevUser(name)
   }
 
   return (
@@ -134,30 +138,7 @@ export default function AccountPage() {
       )}
 
       <article className="panel devpanel">
-        <p className="muted small">개발 모드 (세션 로그인 구현 전 임시)</p>
-        <form className="actions" onSubmit={submitDevUser}>
-          <input name="devUser" defaultValue={user?.nickname ?? ''} key={user?.nickname} maxLength={20} aria-label="개발 모드 닉네임" />
-          <button type="submit">사용자 바꾸기</button>
-        </form>
-        <label className="toggle">
-          <input type="checkbox" checked={!isLoggedIn} onChange={(e) => setGuestMode(e.target.checked)} />
-          비로그인(체험 모드) 화면 보기
-        </label>
-        {!isLoggedIn && (
-          <label className="toggle">
-            <input type="checkbox" checked={Boolean(trialRecord)} onChange={(e) => setTrial(e.target.checked)} />
-            체험 기록 있음 (로그인 후 POP-02 확인용 예시)
-          </label>
-        )}
-        {isLoggedIn && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => setModal({ type: 'newPassword', tempPassword: 'temp1234', trial: null })}
-          >
-            새 비밀번호 설정(POP-08) 미리보기 · 임시 비밀번호 temp1234
-          </button>
-        )}
+        <p className="muted small">개발 모드 (예시 데이터 전환)</p>
         {/* LLM 키가 없는 로컬 백엔드에서 챗봇 확인용. 끄면 실제 오류 화면([다시 시도]) 확인 */}
         <label className="toggle">
           <input
@@ -207,7 +188,14 @@ export default function AccountPage() {
 
       {modal?.type === 'login' && <LoginModal initialTab={modal.tab} onClose={close} onDone={handleLoggedIn} />}
       {modal?.type === 'newPassword' && (
-        <NewPasswordModal tempPassword={modal.tempPassword} onDone={() => afterLogin(modal.trial)} />
+        <NewPasswordModal
+          tempPassword={modal.tempPassword}
+          onDone={() => {
+            passwordChanged()
+            close()
+            afterLogin(modal.trial)
+          }}
+        />
       )}
       {modal?.type === 'trial' && <TrialSaveModal record={modal.record} onDone={handleTrialDone} />}
       {modal?.type === 'withdraw' && <WithdrawModal onClose={close} onDone={handleWithdrawn} />}

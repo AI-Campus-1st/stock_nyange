@@ -7,6 +7,7 @@ import { AuthProvider } from './auth.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import ChallengeSetPage from './challenge/ChallengeSetPage.jsx'
 import CommunityPage from './community/CommunityPage.jsx'
+import PostPage from './community/PostPage.jsx'
 import GraduationPage from './graduation/GraduationPage.jsx'
 import { Loading } from './components/StatusView.jsx'
 import AccountPage from './pages/AccountPage.jsx'
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="challenge" element={<ChallengePage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="community" element={<CommunityPage />} />
+            <Route path="community/posts/:postId" element={<PostPage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="store" element={<StoreScreen />} />
             <Route path="watchlist" element={<WatchlistPage />} />
