@@ -8,8 +8,9 @@
 - 정렬: 대표 의견(업종에서 발표일이 가장 늦은 의견)이 비중확대인 업종 먼저, 같은 쪽끼리는 발표일 최신순
 - 요약본: 매일 배치가 저장한 LLM 요약본 중 최신 1개 (모든 사용자에게 같은 저장본, 조회 때 LLM 호출 없음)
   - 표시 기간(1개월) 안에 만든 요약본만. 오늘 생성이 실패했으면 직전 요약본을 생성일과 함께 응답
+  - 한 줄 요약(headline, SCR-10-E11)은 같은 요약본 행의 값. 없으면 null
 - 조회일은 한국 시간 기준 날짜
-- 로그인 사용자만 (커뮤니티 탭 접근 조건)
+- 수료 사용자만 (커뮤니티 탭 이용 조건. 비로그인 401, 수료 전 403 COURSE_NOT_COMPLETED)
 
 관심 종목 의견 (POP-10)
 - 최근 1주일(7일, 경계일 포함) 안의 증권사별 최신 의견. 없으면 기간과 관계없이 그 종목의 가장 최신 의견 1건(latest_only)
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
+from app.learn import get_graduated_user_id
 from app.models import MartAnalystSummary, RawAnalystOpinion, UserWatchlist
 
 SECTOR_OPINIONS = ['비중확대', '중립', '비중축소']
@@ -61,6 +63,7 @@ class SectorOpinions(BaseModel):
 
 class SectorSummary(BaseModel):
     text: str  # 전체 흐름 1문장 + 업종별 문장 (줄바꿈 구분)
+    headline: str | None  # 한 줄 요약 1문장. 없으면 None
     generated_on: date  # 요약일
 
 
@@ -116,7 +119,8 @@ def sector_opinions(db: Session, today: date) -> SectorOpinionList:
                          .order_by(MartAnalystSummary.summary_date.desc()).limit(1)).first()
     return SectorOpinionList(
         as_of=today, sectors=sectors,
-        summary=SectorSummary(text=summary.summary, generated_on=summary.summary_date) if summary else None)
+        summary=SectorSummary(text=summary.summary, headline=summary.headline, generated_on=summary.summary_date)
+        if summary else None)
 
 
 def stock_opinions(db: Session, stock_code: str, today: date) -> StockOpinionList:
@@ -138,7 +142,7 @@ def stock_opinions(db: Session, stock_code: str, today: date) -> StockOpinionLis
 
 
 @router.get('/analyst/sectors', response_model=SectorOpinionList)
-def get_sector_opinions(_: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
+def get_sector_opinions(_: int = Depends(get_graduated_user_id), db: Session = Depends(get_db)):
     return sector_opinions(db, datetime.now(KST).date())
 
 
