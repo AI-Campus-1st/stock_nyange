@@ -6,11 +6,13 @@
 - 묶음: 증권사별 의견 조합이 같은 업종끼리 코드에서 먼저 묶음 (예: 미래에셋증권 비중확대 업종 전부가 한 묶음)
   - 비중확대가 있는 묶음 먼저, 그다음 중립, 비중축소 순서
 - 출력: 전체 흐름 1문장 + 묶음마다 1문장(묶음의 업종명을 모두 넣음) → `mart_analyst_summaries`에 하루 1행 저장
+  - 같은 호출에서 한 줄 요약(`headline`, 60자 이하 1문장)도 받아 함께 저장. 커뮤니티 [게시판] [전체] 맨 위 카드에 표시
   - 같은 날 다시 실행하면 덮어씀
 - 검사: 묶음 번호가 다르거나, 묶음 문장에 그 묶음의 업종명이 빠졌거나, 권유·목표주가·전망 단정 표현이 있으면
   저장하지 않고 실패 처리
   - 실패해도 직전 요약본이 남아 화면은 그 요약본을 생성일과 함께 표시 (docs/tech_spec.md 6-11)
-- 모델: `.env`의 `LLM_CHAT_MODEL`, 프롬프트 버전 `analyst-v2`
+  - 한 줄 요약만 형식 오류·60자 초과·금지 표현이면 요약본은 저장하고 `headline`은 NULL (화면은 카드를 숨김)
+- 모델: `.env`의 `LLM_CHAT_MODEL`, 프롬프트 버전 `analyst-v3`
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/llm/analyst_summary.py`
 '''
 import calendar
@@ -26,10 +28,11 @@ from psycopg.types.json import Jsonb  # noqa: E402
 
 from load_raw import ENV, connect, log  # noqa: E402
 
-PROMPT_VERSION = 'analyst-v2'  # v2: 같은 의견 업종을 한 문장으로 묶음
+PROMPT_VERSION = 'analyst-v3'  # v2: 같은 의견 업종을 한 문장으로 묶음, v3: 한 줄 요약 추가
 DISPLAY_MONTHS = 1  # backend/app/analyst.py DISPLAY_MONTHS와 같은 값
 KST = timezone(timedelta(hours=9))
 MAX_TOKENS = 2000
+HEADLINE_MAX = 60  # mart_analyst_summaries.headline VARCHAR(60)
 # 권유·목표주가·전망 단정 표현 (요약본 문장 규칙, docs/tech_spec.md 6-11)
 BANNED = ['매수', '매도', '사세요', '파세요', '추천', '목표주가', '목표가', '투자하세요', '담으세요',
           '오를 것', '내릴 것', '상승할 것', '하락할 것', '수익을 낼', '유망', '입력된', '입력에']
@@ -42,11 +45,13 @@ SYSTEM = '''너는 증권사 리포트의 업종 의견을 초보 투자자에�
 - 묶음마다 문장 1개만 쓰고, 그 묶음의 업종명을 입력에 적힌 그대로 모두 넣어
   예: "미래에셋증권은 반도체, 통신장비, 방산을 비중확대로 봤어요"
 - overview는 전체 흐름 1문장. 어떤 의견이 많았는지 정도만 써
+- headline은 전체 흐름을 전하는 60자 이하 1문장. 업종명은 비중확대 쪽 대표 업종 위주로 넣어
+  예: "미래에셋증권은 반도체·방산 등을 비중확대로 봤어요"
 - 증권사 의견을 옮겨 전하는 문장만 써. 매수·매도 권유, 추천, 목표주가, 주가·업황이 오르거나 내릴 것이라는 단정은 쓰지 마
 - 입력에 없는 업종·증권사·숫자·사실은 쓰지 마. '입력', '데이터', '목록' 같은 말도 쓰지 마
 - 해요체로 짧고 쉽게 써
 응답은 JSON 객체 하나:
-{"overview": "전체 흐름 1문장", "groups": [{"group": 묶음 번호, "text": "1문장"}]}'''
+{"overview": "전체 흐름 1문장", "groups": [{"group": 묶음 번호, "text": "1문장"}], "headline": "60자 이하 1문장"}'''
 
 
 def months_before(day, months):
@@ -111,6 +116,17 @@ def check(result, groups):
     return text
 
 
+def check_headline(result):
+    '''한 줄 요약 검사. 형식 오류·줄바꿈·60자 초과·금지 표현이면 None (요약본 저장은 막지 않음)'''
+    headline = result.get('headline')
+    if not isinstance(headline, str):
+        return None
+    headline = headline.strip()
+    if not headline or '\n' in headline or len(headline) > HEADLINE_MAX or any(word in headline for word in BANNED):
+        return None
+    return headline
+
+
 def complete(client, model, groups):
     response = client.chat.completions.create(
         model=model,
@@ -122,14 +138,15 @@ def complete(client, model, groups):
     return json.loads(response.choices[0].message.content or '{}')
 
 
-def save(conn, today, start, text, inputs, model):
+def save(conn, today, start, text, headline, inputs, model):
     conn.execute(
-        '''INSERT INTO mart_analyst_summaries (summary_date, summary, sectors, source_start, llm_model, prompt_version)
-           VALUES (%s, %s, %s, %s, %s, %s)
+        '''INSERT INTO mart_analyst_summaries (summary_date, summary, headline, sectors, source_start, llm_model, prompt_version)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (summary_date) DO UPDATE SET
-               summary = EXCLUDED.summary, sectors = EXCLUDED.sectors, source_start = EXCLUDED.source_start,
-               llm_model = EXCLUDED.llm_model, prompt_version = EXCLUDED.prompt_version, generated_at = now()''',
-        (today, text, Jsonb([item['sector'] for item in inputs]), start, model, PROMPT_VERSION))
+               summary = EXCLUDED.summary, headline = EXCLUDED.headline, sectors = EXCLUDED.sectors,
+               source_start = EXCLUDED.source_start, llm_model = EXCLUDED.llm_model,
+               prompt_version = EXCLUDED.prompt_version, generated_at = now()''',
+        (today, text, headline, Jsonb([item['sector'] for item in inputs]), start, model, PROMPT_VERSION))
 
 
 def run(today=None, client=None):
@@ -148,9 +165,11 @@ def run(today=None, client=None):
             from openai import OpenAI
             client = OpenAI(api_key=api_key, timeout=60, max_retries=3)
         groups = group_inputs(inputs)
-        text = check(complete(client, model, groups), groups)
-        save(conn, today, start, text, inputs, model)
-    log(f'요약본 저장: {today}, 업종 {len(inputs)}개')
+        result = complete(client, model, groups)
+        text = check(result, groups)
+        headline = check_headline(result)
+        save(conn, today, start, text, headline, inputs, model)
+    log(f'요약본 저장: {today}, 업종 {len(inputs)}개, 한 줄 요약 {"있음" if headline else "없음 (검사 실패)"}')
 
 
 if __name__ == '__main__':

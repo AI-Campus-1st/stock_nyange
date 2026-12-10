@@ -1,7 +1,7 @@
 // 커뮤니티 탭 애널리스트 의견 예시 데이터 (개발 모드)
 // - 개발 DB에 수집된 의견이 없을 때만 사용, 화면에 "예시" 표시
 
-// GET /api/analyst/sectors 응답과 같은 모양 (summary.headline은 한 줄 요약, 백엔드 반영 전)
+// GET /api/analyst/sectors 응답과 같은 모양 (summary.headline은 한 줄 요약)
 export const SAMPLE_ANALYST = {
   as_of: new Date().toISOString().slice(0, 10),
   summary: {

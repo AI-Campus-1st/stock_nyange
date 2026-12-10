@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from app.analyst import KST, LEVELS, STOCK_LEVELS, months_before, sector_opinions, stock_opinions
 from app.main import app
-from app.models import MartAnalystSummary, RawAnalystOpinion, User, UserWatchlist
+from app.models import MartAnalystSummary, RawAnalystOpinion, User, UserLearning, UserWatchlist
+from tests.conftest import user_id_of
 
 TODAY = date(2026, 12, 7)
 _post_id = iter(range(1000, 2000))
@@ -26,9 +27,17 @@ def add_stock(db, raw, day, broker='미래에셋증권'):
     add(db, '삼성전자', opinion, day, broker=broker, target_type='stock', raw=raw)
 
 
-def add_summary(db, day, text='요약'):
-    db.add(MartAnalystSummary(summary_date=day, summary=text, sectors=['반도체'], source_start=months_before(day, 1),
-                              llm_model='test', prompt_version='analyst-v1'))
+def add_summary(db, day, text='요약', headline=None):
+    db.add(MartAnalystSummary(summary_date=day, summary=text, headline=headline, sectors=['반도체'],
+                              source_start=months_before(day, 1), llm_model='test', prompt_version='analyst-v1'))
+
+
+def graduate(client, db_session):
+    '''헤더 사용자(tester)를 수료 상태로 만듦'''
+    user_id = user_id_of(client, db_session)
+    with db_session() as db:
+        db.add(UserLearning(user_id=user_id, badges=[], completed_on=date(2026, 12, 1)))
+        db.commit()
 
 
 def test_months_before_calendar_and_month_end():
@@ -75,6 +84,7 @@ def test_overweight_first_then_latest(db_session):
 
 
 def test_api_response_and_empty_state(client, db_session):
+    graduate(client, db_session)
     assert client.get('/api/analyst/sectors').json()['sectors'] == []
     with db_session() as db:
         add(db, '통신장비', '비중확대', datetime.now(KST).date())
@@ -87,6 +97,25 @@ def test_api_response_and_empty_state(client, db_session):
 
 def test_api_requires_login(client):
     assert TestClient(app).get('/api/analyst/sectors').status_code == 401
+
+
+def test_api_requires_graduation(client):
+    res = client.get('/api/analyst/sectors')
+    assert res.status_code == 403 and res.json()['error']['code'] == 'COURSE_NOT_COMPLETED'
+
+
+def test_api_summary_headline(client, db_session):
+    graduate(client, db_session)
+    today = datetime.now(KST).date()
+    with db_session() as db:
+        add_summary(db, today, '전체 요약', headline='미래에셋증권은 반도체를 비중확대로 봤어요')
+        db.commit()
+    assert client.get('/api/analyst/sectors').json()['summary'] == {
+        'text': '전체 요약', 'headline': '미래에셋증권은 반도체를 비중확대로 봤어요', 'generated_on': today.isoformat()}
+    with db_session() as db:
+        db.get(MartAnalystSummary, today).headline = None  # 한 줄 요약만 검사 실패한 날
+        db.commit()
+    assert client.get('/api/analyst/sectors').json()['summary']['headline'] is None
 
 
 def test_summary_latest_within_period(db_session):

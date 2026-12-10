@@ -222,6 +222,7 @@ class MartAnalystSummary(Base):
 
     summary_date: Mapped[date] = mapped_column(Date, primary_key=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    headline: Mapped[str | None] = mapped_column(String(60))  # 한 줄 요약. 검사 실패면 NULL
     sectors: Mapped[list] = mapped_column(JsonData, nullable=False)
     source_start: Mapped[date] = mapped_column(Date, nullable=False)
     llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
