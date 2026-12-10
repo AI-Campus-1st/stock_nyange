@@ -1,7 +1,7 @@
 '''커뮤니티 판별 정확도 측정 (F-49): 고정 예시 세트를 N회 판별해 유형별 정답률 집계
 
 - 예시 세트: 같은 폴더 `moderation_cases.csv` (id, expected, kind, stock, title, body)
-  - expected: ok / advice / spam / abuse / privacy. 유형별 8건
+  - expected: ok / advice / spam / abuse / privacy. 유형별 20건 (8건은 판별이 분명한 문장, 12건은 경계 사례)
   - kind: post(제목·본문·종목명 전송) / comment(본문만 전송)
 - 서비스와 같은 판별 함수(app.moderation.judge)와 같은 시간 초과(LLM_MODERATION_TIMEOUT_SECONDS, 기본 5초) 사용
   - 시간 초과·오류로 금칙어 판단이 된 건은 'LLM 실패'로 따로 셈
