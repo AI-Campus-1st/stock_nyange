@@ -25,8 +25,8 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
-                                merge_results, rerank, source_cards, valid_citations, with_heads)
+from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
+                                merge_results, question_dates, rerank, source_cards, valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
 
@@ -99,8 +99,12 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     corp_code = retriever.find_corp(route.stock) if route.stock else None
     # 다시 쓴 검색 질문과 원래 질문 둘 다 검색 (분류 LLM이 '코너스톤투자자' 같은 핵심 단어를 빼는 경우 대비)
     vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
-    found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors])
-    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact')
+    # 질문에 날짜가 있으면 그 회사의 그날 문서를 따로 검색해 합침 (같은 종류 공시가 많으면 일반 검색 후보에서 밀려남)
+    dates = question_dates(question) if corp_code else frozenset()
+    found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors]
+                          + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if dates])
+    chunks = rerank(found, retriever.completed_chapters(user_id), min_score, fact=route.kind == 'fact', dates=dates,
+                    max_disclosures=None if corp_code else MAX_DISCLOSURES_NO_CORP)
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind == 'fact':
         # 공시·제도·심화 문제 질문은 DB 자료로만 답함. 용어 사전 뜻풀이는 근거에서 뺌
