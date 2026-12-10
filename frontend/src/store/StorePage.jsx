@@ -44,6 +44,8 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
       setMessage({ type: 'ok', text: successText })
     } catch (e) {
       setMessage({ type: 'error', text: e.message, code: e.code })
+      // 다른 기기에서 이미 산 아이템: 화면 목록이 서버보다 뒤처졌으므로 다시 불러옴
+      if (e.code === 'ALREADY_OWNED') await load()
     } finally {
       setBusy(false)
     }
