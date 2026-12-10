@@ -41,7 +41,11 @@ def test_trial_lesson_kept_in_session_only(web, user, db_session):
     answer(web, body['lesson_id'], q['question_id'], '2')  # 다시 제출해도 처음 결과 유지
     assert web.get('/api/learn/trial').json() is None  # 마치기 전에는 체험 기록 없음
 
-    assert web.post(f"/api/learn/lessons/{body['lesson_id']}/complete").json()['xp_gained'] == 0
+    complete = lambda: web.post(f"/api/learn/lessons/{body['lesson_id']}/complete")
+    assert complete().json()['error']['code'] == 'QUESTIONS_REMAINING'  # 4문제 남음
+    for rest in body['questions'][1:]:
+        answer(web, body['lesson_id'], rest['question_id'], '2')
+    assert complete().json()['xp_gained'] == 0
     record = web.get('/api/learn/trial').json()
     assert record['correct'] == 1 and record['total'] == 5 and record['words'] == ['코스피', '주식', '지수', '코스닥', '상장']
 

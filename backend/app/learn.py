@@ -3,6 +3,8 @@
 레슨 완료 (`POST /api/learn/lessons/{id}/complete`)
 - 레슨 시작 API가 만든 진행 기록(`user_lesson_progress`)에 완료 시각을 기록
   - 시작 기록이 없으면 409 LESSON_NOT_STARTED. 이미 완료한 레슨이면 기록을 바꾸지 않고 현재 상태만 응답
+  - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING (화면이 부르는 API에서만 확인)
+    - 답한 문제 = 그 문항 단어의 마지막 답안일(user_words.last_answered_on)이 레슨 시작일 이후. 삭제된 문항은 제외
 - 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
 - 코인: 레슨 완료, 챕터 완료 보상 (같은 레슨·챕터는 1번만, store.service.award_coins)
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
@@ -30,7 +32,8 @@ from app.auth import get_current_user_id, get_member_or_guest
 from app.chat.state import unlock_quiz
 from app.db import get_db
 from app.errors import AppError
-from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress, UserWordAnswer
+from app.models import (LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress, UserWord,
+                        UserWordAnswer)
 from app.badges import Badge, award_badges
 from app.store.service import award_coins
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
@@ -101,7 +104,6 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     if progress is None:
         raise AppError(409, 'LESSON_NOT_STARTED', '레슨을 먼저 시작해 주세요')
     if progress.completed_at is None:
-        # shortcut: 5문제를 모두 풀었는지는 확인하지 않음. 답안 제출 API(POST /api/learn/answers) 구현 시 그 기록으로 확인
         progress.completed_at = datetime.now(timezone.utc)
         add_xp(db, user_id, XP_LESSON)
         if progress.session_kind == 'today':
@@ -141,12 +143,27 @@ def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Sessi
     return user_id
 
 
+def require_answered(db: Session, user_id: int, lesson_id: int) -> None:
+    '''완료 전 레슨의 테스트 문제에 모두 답했는지 확인. 진행 기록이 없으면 complete_lesson이 409로 처리'''
+    row = db.get(UserLessonProgress, (user_id, lesson_id))
+    if row is None or row.completed_at is not None:
+        return
+    ids = list(row.question_ids)
+    words = db.execute(select(LearnQuestion.term, LearnQuestion.term_category)
+                       .where(LearnQuestion.question_id.in_(ids))).all() if ids else []
+    answered = {(w.term, w.category) for w in db.scalars(
+        select(UserWord).where(UserWord.user_id == user_id, UserWord.last_answered_on >= row.learned_on))}
+    if any(tuple(w) not in answered for w in words):
+        raise AppError(409, 'QUESTIONS_REMAINING', '테스트 문제를 모두 풀어 주세요')
+
+
 @router.post('/learn/lessons/{lesson_id}/complete', response_model=LessonComplete)
 def post_lesson_complete(lesson_id: int, request: Request, response: Response,
                          user_id: int | None = Depends(get_member_or_guest), db: Session = Depends(get_db)):
     if user_id is None:
         from app.trial import trial_complete  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴
         return trial_complete(db, request, response, lesson_id)
+    require_answered(db, user_id, lesson_id)
     result = complete_lesson(db, user_id, lesson_id, today_kst())
     unlock_quiz(db, user_id)  # 체험 이관도 complete_lesson을 쓰므로 잠금 해제는 라우터에서만
     return result
