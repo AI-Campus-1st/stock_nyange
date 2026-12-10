@@ -160,7 +160,7 @@ Nov 30, 2026 · @안현우
 | 비밀번호 해시 | Argon2id (argon2-cffi) | 착수 시 고정 | `users.password_hash` | 확정 (팀 결정) |
 | 컨테이너 | Docker, Docker Compose | 미정 | 서비스 실행 단위 (db, backend, frontend + 배치용 pipeline) | 확정 |
 | 배포 | AWS EC2 | 권장 t3.medium(메모리 4GB) 이상 | 외부 접속 서비스 | 확정 (과제 조건) |
-| 스케줄러 | cron (EC2) | - | 일 단위 수집(매일 08:30 KST), 주간 수집(일요일 03:00 KST), 토요일 주간 결산(F-33), 주간 문항 생성. 예시 `pipeline/crontab.example`, 같은 주기 중복 실행은 `run_all.py` 파일 잠금으로 차단, 단계별 실행 기록은 `pipeline_runs` | 확정 (팀 결정) |
+| 스케줄러 | cron (EC2) | - | 일 단위 수집·업종 대장주 갱신·임베딩(매일 08:30 KST), 주간 수집(일요일 03:00 KST), 주간 문항 생성(모듈 준비 후 등록), 커뮤니티 재판별(30분). 예시 `pipeline/crontab.example`, 같은 주기 중복 실행은 `run_all.py` 파일 잠금으로 차단, 단계별 실행 기록은 `pipeline_runs` | 확정 (팀 결정) |
 | 협업 | GitHub Issue·PR, CODEOWNERS | - | Issue → 브랜치 → PR → Merge | 확정 |
 
 ### 주요 선택 근거
@@ -225,15 +225,15 @@ Nov 30, 2026 · @안현우
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
 | 4-1 | `collect_analyst`, `load_analyst` (심화) | `pipeline/collect` (`mirae_analyst.py`, `load_raw.py analyst`) | 일 | 미래에셋증권 리서치 리포트 게시판 목록 | 목록 제목 수집(첫 실행 최근 1개월, 이후 새 글만), 제목에서 종목코드·업종명·의견 추출과 매핑, 매핑된 글만 upsert (`docs/data_spec.md` 3-6) | `raw_analyst_opinions` |
 | 4-2 | `summarize_analyst` (심화) | `pipeline/llm` | 일 (`load_analyst` 뒤) | `raw_analyst_opinions` (업종, 최근 1개월) | 업계 분석 요약본과 한 줄 요약 생성(6-11). 넣을 업종이 없으면 LLM을 부르지 않음 | `mart_analyst_summaries` |
-| 5 | `build_corp_master` | `pipeline/process` | 주 | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
-| 6 | `classify_disclosures` | `pipeline/llm` | 일 | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
+| 5 | `build_corp_master` | `pipeline/process` | 주 (`run_all.py` 미등록: 모듈 없음) | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
+| 6 | `classify_disclosures` | `pipeline/llm` | 일 (`run_all.py` 미등록: LLM 분류 모듈 없음. 보고서명 규칙 1차 판정 `disclosure_rule_labels.py`는 파일 결과만) | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
-| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 주 (토요일 결산) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
+| 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 일 (`run_all.py` daily `sector_trend`. 업종 구성은 KRICS 파일을 새로 받기 전까지 고정) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 8-1 | `reward_options` | `pipeline/process` (`reward_options.py`) | 일 (`sector_trend` 뒤) | `mart_sector_leaders` (최신 기준일) | 수료 보상 지급 종목 갱신: 업종별 시가총액 1위만 사용, 나머지는 사용 안 함으로 표시(지급 기록이 참조해 삭제하지 않음). 업종 대장주가 없으면 변경 없음 | `reward_stock_options` |
-| 9 | `price_jumps` | `pipeline/process` | 주 | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
-| 10 | `build_questions` | `pipeline/process` | 주 | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
+| 9 | `price_jumps` | `pipeline/process` | 주 (`run_all.py` 미등록: `price_jumps.py`는 파일 결과만 만드는 단계, `mart_price_jumps` 적재 전) | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
+| 10 | `build_questions` | `pipeline/process` | 주 (`run_all.py` 미등록: 모듈 없음) | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
 | 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
-| 11 | `embed_documents` | `pipeline/llm` | 일 | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
+| 11 | `embed_documents` | `pipeline/llm` (`rag_index.py`) | 일 (`run_all.py` daily 마지막 단계. 바뀐 문서만 임베딩) | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
 | 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (`run_all.py --schedule community`, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
 
 공통 규칙
@@ -244,9 +244,9 @@ Nov 30, 2026 · @안현우
 
 단계 목록 보완 필요 사항
 
-- `run_all.py`의 `STEPS` 주석에 종목 기준 정보·문항 관련 단계(`build_corp_master`, `load_bigkinds`\~`build_questions`)와 업종 산출에 필요한 기업기본정보 수집 단계가 없음 → `collect_corp_info`와 6-1의 5·7\~10단계 추가 제안. 기업기본정보는 `raw_corp_info`에 적재 (스키마에는 정의됨, 수집 단계만 없음)
+- `run_all.py`에 아직 없는 단계: 5 `build_corp_master`, 6 `classify_disclosures`, 9 `price_jumps`, 10 `build_questions` (위 표의 미등록 표시). DB에 적재하는 모듈이 준비되면 daily(6)·weekly(5, 9, 10)에 등록하고 EC2 배포 전에 다시 확인
 - 2장 금리 단어 카드 예시용 ECOS 국고채 금리는 선택 항목. 쓰기로 하면 `collect_ecos`를 추가하고 `raw_indicators`에 적재
-- 일 단위 단계(1\~4, 6, 11)와 주 단위 단계(5, 8\~10), 1회 단계(7)가 한 진입점에 섞여 있음 → `run_all.py --schedule daily|weekly` 또는 단계 선택 인자 추가 제안
+- 7 `load_bigkinds`는 1회 적재라 cron 대상이 아님
 - KIND는 클라우드 IP 접속 차단이 확인됨(이슈 #4) → `collect_kind`는 국내 IP 환경(팀원 PC)에서 실행하고 적재 결과만 이전. EC2에서 접속 가능한지는 미확인이며, 불가하면 F-23 자동 갱신 중 KIND 부분이 수동 실행에 의존
 - KIND 관리종목·투자주의환기·거래정지 메뉴는 기간 조회 없이 현재 목록만 제공 → 매일 스냅샷을 적재하고 직전 스냅샷과 비교해 지정·해제일 생성 (제안). 서비스 시작 이전의 과거 지정 이력은 KIND 공시 상세검색의 "관리종목지정" 공시로 수집 (2015년 이후 2,396건 확인, `pipeline/collect/kind_managed_disclosures.py`)
 - 거래정지 목록에 ETF·ETN이 포함되므로 주식만 필터링. 투자주의·경고·위험 이력은 1회 조회가 3년 이내로 제한되므로 기간을 나눠 조회

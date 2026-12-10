@@ -2,11 +2,14 @@
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
   - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
-    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본)
+    공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
+    챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - community: 30분 간격 cron 실행 (커뮤니티 글·댓글 DB 스캔 재판별). 잠금이 schedule별이라 daily와 겹쳐도 함께 실행
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
+  - 미등록: docs/tech_spec.md 6-1의 5 build_corp_master, 6 classify_disclosures, 9 price_jumps, 10 build_questions는
+    DB에 적재하는 모듈이 준비되면 등록 (지금은 모듈 없음 또는 파일 결과만 만드는 시제품)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
 - 중복 실행 방지: 같은 schedule이 이미 실행 중이면(`data/logs/run_all_<schedule>.lock` 잠금) 바로 종료 코드 2로 끝냄
   - 운영체제 파일 잠금이라 프로세스가 비정상 종료되어도 잠금이 자동으로 풀림
@@ -50,6 +53,7 @@ import load_raw  # noqa: E402
 import mirae_analyst  # noqa: E402
 import press_collect  # noqa: E402
 import pykrx_collect  # noqa: E402
+import rag_index  # noqa: E402
 import reward_options  # noqa: E402
 import scan_community  # noqa: E402
 import sector_trend  # noqa: E402
@@ -74,6 +78,7 @@ STEPS = {
         ('collect_analyst', mirae_analyst.run),  # 심화 F-54. 첫 실행은 최근 1개월치
         ('load_analyst', partial(load_raw.run, ['analyst'])),
         ('summarize_analyst', analyst_summary.run),  # 심화 F-54. 업계 분석 LLM 요약본 (하루 1회)
+        ('embed_documents', rag_index.run),  # 6-1의 11단계. 공시 본문·보도자료 적재 뒤, 바뀐 문서만 임베딩
     ],
     'weekly': [
         ('collect_corp_codes', dart_corp_codes.run),
