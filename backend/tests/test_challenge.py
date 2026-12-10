@@ -243,3 +243,38 @@ def test_custom_answer_requires_graduation(client, db_session, seeded):
     graduate(db_session, seeded['user'], [])
     assert post(qid).json()['result'] == 'correct'
     assert post(hidden).status_code == 404  # 출제 조건을 못 넘은 문항
+
+
+def pause(db_session, *qids):
+    with db_session() as db:  # 관리자 웹 [출제 중지]와 같은 변경
+        for qid in qids:
+            db.get(LearnQuestion, qid).paused = True
+        db.commit()
+
+
+def test_paused_custom_not_served(client, db_session, seeded):
+    graduate(db_session, seeded['user'], ['000001'])
+    with db_session() as db:
+        auto = add_custom(db, '000001', '자동 검사 통과', auto_check={'errors': []})
+        done = add_custom(db, '000001', '검수 완료', reviewed=True)
+        add_custom(db, '000001', '남는 문항', reviewed=True)
+        db.commit()
+    pause(db_session, auto, done)
+    body = client.get('/api/me/custom-questions').json()
+    assert [q['prompt'] for q in body['questions']] == ['남는 문항']
+    for qid in (auto, done):
+        assert client.post('/api/challenge/answers', json={'question_id': qid, 'answer': '1'}).status_code == 404
+
+
+def test_paused_challenge_not_served(client, db_session, seeded):
+    finish_chapter(db_session, seeded, 1)
+    pause(db_session, seeded['q2'])
+    body = client.get(f'/api/challenge/sets/{seeded["set1"]}').json()
+    assert [q['seq'] for q in body['questions']] == [1]
+    assert client.post('/api/challenge/answers', json={'question_id': seeded['q2'], 'answer': '2'}).status_code == 404
+    with db_session() as db:
+        real = db.scalar(select(LearnQuestion.question_id).where(LearnQuestion.qtype == 'vol_pick'))
+    pause(db_session, real)
+    assert client.get('/api/challenge/questions', params={'type': 'vol_pick'}).status_code == 404
+    types = {t['qtype']: t for c in client.get('/api/challenge/types').json()['chapters'] for t in c['types']}
+    assert types['vol_pick']['data_status'] == 'not_available'

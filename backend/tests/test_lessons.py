@@ -120,6 +120,20 @@ def test_retry_questions_come_first_next_day_and_words_without_questions_skipped
         assert [q.term for q in third.questions] == ['시가', '체결']  # 문항 없는 '종가'·'금리'는 건너뜀
 
 
+def test_paused_retry_question_not_served(user, db_session):
+    with db_session() as db:
+        first = start(db, user)
+        finish(db, user, first, answer='2')  # 5개 모두 틀림
+        paused = first.questions[0].question_id
+        db.get(LearnQuestion, paused).paused = True  # 관리자 출제 중지
+        db.commit()
+        lesson = start(db, user, day=DAY + timedelta(days=1))
+        ids = [q.question_id for q in lesson.questions]
+        assert paused not in ids
+        assert lesson.questions[0].term == first.questions[0].term  # 같은 단어의 다른 문항으로 대신 출제
+        assert ids[1:5] == [q.question_id for q in first.questions[1:]]  # 나머지 틀린 문항은 그대로
+
+
 def test_today_and_extra_rules(user, db_session):
     with db_session() as db:
         assert code_of(lambda: start(db, user, 'next', 'extra')) == 'TODAY_LESSON_REQUIRED'

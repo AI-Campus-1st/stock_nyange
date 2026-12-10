@@ -488,7 +488,8 @@ class BugReport(Base):
 class LearnQuestion(Base):
     '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 레슨 출제·채점과 문항 신고에 쓰는 열만 매핑
     - 단어 문항(purpose = 'word')은 term·term_category로 용어 사전(glossary)과 연결
-    - reviewed = FALSE면 출제하지 않음 (관리자 웹 출제 중지 포함)
+    - reviewed = FALSE면 출제하지 않음. 맞춤 문항(custom)만 자동 검사 오류가 없으면 검수 전에도 출제
+    - paused = TRUE면 검수 여부와 관계없이 출제하지 않음 (관리자 웹 출제 중지)
     '''
 
     __tablename__ = 'learn_questions'
@@ -515,6 +516,7 @@ class LearnQuestion(Base):
     stock_code: Mapped[str | None] = mapped_column(String(12))  # 맞춤 문제 대상 종목
     auto_check: Mapped[dict | None] = mapped_column(JsonData)  # 자동 검사 결과 {'errors', 'warnings'}
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 관리자 출제 중지
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 

@@ -130,7 +130,7 @@ def dashboard_counts(conn):
                     WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at > now())) AS active_restrictions,
                   (SELECT count(*) FROM bug_reports WHERE status = 'new') AS new_bugs,
                   (SELECT count(*) FROM question_reports WHERE status = 'new') AS new_question_reports,
-                  (SELECT count(*) FROM learn_questions q WHERE NOT q.reviewed
+                  (SELECT count(*) FROM learn_questions q WHERE q.paused
                     AND EXISTS (SELECT 1 FROM question_reports r WHERE r.question_id = q.question_id)) AS paused_questions''').fetchone()
 
 
@@ -418,7 +418,7 @@ def list_question_reports(conn, status=None, limit=200):
     sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
                     r.assignee_id, a.display_name AS assignee, u.nickname,
                     q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
-                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused, q.auto_check,
                     count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
              FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -450,20 +450,37 @@ def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
     return None
 
 
+def serving_state(q):
+    '''문항 출제 상태 (백엔드 출제 조건과 같은 기준)
+    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중
+    - auto: 맞춤 문항이 검수 전이지만 자동 검사 오류가 없어 출제 중 / waiting: 검수 전이라 출제 안 함
+    '''
+    if q['paused']:
+        return 'paused'
+    if q['reviewed']:
+        return 'reviewed'
+    if q['purpose'] == 'custom' and q['auto_check'] is not None and not q['auto_check'].get('errors'):
+        return 'auto'
+    return 'waiting'
+
+
 def set_question_serving(conn, admin, question_id, serve, reason):
-    '''문항 출제 중지(serve = False) 또는 재개(True). learn_questions.reviewed를 바꾸며 사유 필수'''
+    '''문항 출제 중지(serve = False) 또는 재개(True). 사유 필수
+    - 중지: paused = TRUE (검수 여부는 그대로, 문항 재적재가 바꾸지 않음)
+    - 재개: paused = FALSE, 재검수 완료로 reviewed = TRUE와 검수자·시각 기록
+    '''
     if not reason:
         return '사유를 입력해 주세요'
-    row = conn.execute('SELECT reviewed FROM learn_questions WHERE question_id = %s', (question_id,)).fetchone()
+    row = conn.execute('SELECT paused FROM learn_questions WHERE question_id = %s', (question_id,)).fetchone()
     if row is None:
         return '문항을 찾지 못했어요'
-    if row['reviewed'] == serve:
+    if row['paused'] != serve:
         return '이미 그 상태예요'
     if serve:
-        conn.execute('''UPDATE learn_questions SET reviewed = TRUE, reviewed_by = %s, reviewed_at = now()
+        conn.execute('''UPDATE learn_questions SET paused = FALSE, reviewed = TRUE, reviewed_by = %s, reviewed_at = now()
                         WHERE question_id = %s''', (admin['username'], question_id))
     else:
-        conn.execute('UPDATE learn_questions SET reviewed = FALSE WHERE question_id = %s', (question_id,))
+        conn.execute('UPDATE learn_questions SET paused = TRUE WHERE question_id = %s', (question_id,))
     audit(conn, admin, 'question_resume' if serve else 'question_pause', 'question', question_id, {'reason': reason})
     conn.commit()
     return None

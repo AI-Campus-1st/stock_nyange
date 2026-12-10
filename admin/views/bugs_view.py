@@ -16,6 +16,7 @@ CATEGORY = {'error': '오류', 'display': '화면 표시', 'content': '내용(�
 REASON = {'wrong_answer': '정답이 틀렸어요', 'ambiguous_choices': '보기가 헷갈려요',
           'data_mismatch': '자료가 맞지 않아요', 'other': '기타'}
 PURPOSE = {'word': '단어 문항', 'challenge': '도전', 'custom': '맞춤 문제'}
+SERVING = {'paused': '중지', 'reviewed': '중', 'auto': '중 (자동 검사)', 'waiting': '검수 대기'}
 
 
 def render():
@@ -99,7 +100,7 @@ def question_tab(admins):
                                 '사유': REASON[r['reason']], '문항 ID': r['question_id'],
                                 '문항': f'{PURPOSE.get(r["purpose"], r["purpose"])} · {r["chapter_no"]}장'
                                         + (f' · {r["term"]}' if r['term'] else ''),
-                                '같은 문항 신고': r['same_question_reports'], '출제': '중' if r['reviewed'] else '중지',
+                                '같은 문항 신고': r['same_question_reports'], '출제': SERVING[db.serving_state(r)],
                                 '신고자': r['nickname'] or '(탈퇴 회원)', '담당': r['assignee'] or ''} for r in reports]),
                  hide_index=True, width='stretch', height=300)
     options = {f'#{r["report_id"]} [{STATUS[r["status"]]}] 문항 {r["question_id"]} · {REASON[r["reason"]]}': r for r in reports}
@@ -122,22 +123,27 @@ def question_tab(admins):
         st.text(f'해설: {r["explanation"]}')
         if r['source_url']:
             st.text(f'출처: {r["source_url"]}')
-        if r['reviewed']:
+        state = db.serving_state(r)
+        if state == 'paused':
+            st.warning('출제 중지 (재개 전까지 출제·재출제하지 않음)')
+        elif state == 'reviewed':
             st.success('출제 중 (검수 완료)')
+        elif state == 'auto':
+            st.success('출제 중 (검수 전, 자동 검사 통과한 맞춤 문제)')
         else:
-            st.warning('출제 중지 (재검수 전까지 출제·재출제하지 않음)')
+            st.info('출제 안 함 (검수 대기)')
     ticket_form('question', r, admins)
     serving_form(r)
 
 
 def serving_form(r):
-    '''문항 출제 중지·재개 (learn_questions.reviewed 변경, 사유 필수, 감사 기록)'''
-    serve = not r['reviewed']
+    '''문항 출제 중지·재개 (learn_questions.paused 변경, 사유 필수, 감사 기록)'''
+    serve = r['paused']
     label = '출제 재개 (재검수 완료)' if serve else '출제 중지'
     with st.form(f'serve_{r["question_id"]}_{r["report_id"]}', clear_on_submit=True):
         st.markdown(f'**{label}**')
         st.caption('문항 내용 수정은 원본 문항 데이터에서 하고, 고친 뒤 여기서 출제를 재개해요'
-                   if serve else '중지하면 이 문항은 재검수 전까지 오늘의 레슨·도전·다시 나올 문제에 나오지 않아요')
+                   if serve else '중지하면 이 문항은 재개 전까지 오늘의 레슨·도전·맞춤 문제·다시 나올 문제에 나오지 않아요')
         reason = st.text_input('사유', max_chars=200)
         if st.form_submit_button(label):
             with connection() as conn:

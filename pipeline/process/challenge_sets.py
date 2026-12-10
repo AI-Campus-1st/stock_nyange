@@ -15,7 +15,7 @@
   - `learn_challenge_sets`는 set_key, `learn_questions`는 question_key 기준 upsert (재적재해도 set_id·question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지 (word_questions.py와 같은 규칙)
   - 원본에서 빠진 세트·문항은 지우지 않고 reviewed = FALSE (원본에 있는 챕터 범위, 풀이 기록 보존)
-  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed 문항 3개 이상)의 선수 용어를 glossary.max_level '고수'로 갱신하고,
+  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed이고 출제 중지(paused)가 아닌 문항 3개 이상)의 선수 용어를 glossary.max_level '고수'로 갱신하고,
     출제 가능 세트의 선수 용어가 아니게 된 '고수' 용어는 glossary_terms.csv의 최고 수준으로 되돌림 (계획서 5장 ⑥)
 - 현황(status): 챕터·하위 분류별 세트 수를 자료 종류(공시 / 보도자료)별로 집계하고 목표(SETS_PER_SUBCATEGORY) 대비 부족분 표시
   - 용어 사전의 모든 하위 분류를 행으로 표시하므로, 보도자료 탑재 전 1장·2장은 0으로 남아 추가 제작 대상이 드러남
@@ -601,14 +601,14 @@ def max_level_changes(eligible, current_high, glossary):
 ELIGIBLE_PREREQ_SQL = '''
     WITH eligible AS (
         SELECT s.set_id FROM learn_challenge_sets s
-        JOIN learn_questions q ON q.set_id = s.set_id AND q.reviewed
+        JOIN learn_questions q ON q.set_id = s.set_id AND q.reviewed AND NOT q.paused
         WHERE s.reviewed
         GROUP BY s.set_id HAVING count(*) >= %s
     )
     SELECT DISTINCT p ->> 'term', p ->> 'category'
     FROM learn_questions q JOIN eligible e ON e.set_id = q.set_id,
          jsonb_array_elements(COALESCE(q.materials -> 'prereq', '[]'::jsonb)) AS p
-    WHERE q.reviewed AND q.purpose = 'challenge'
+    WHERE q.reviewed AND NOT q.paused AND q.purpose = 'challenge'
 '''
 
 
