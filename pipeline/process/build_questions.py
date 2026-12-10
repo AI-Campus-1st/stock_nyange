@@ -8,6 +8,7 @@
     - 3건을 고르는 순서와 정답 위치는 사례 키 + 규칙 버전으로 시드를 정해 재실행해도 같음
   - 원인 공시 라벨의 검수 완료 조건은 두지 않고 문항 단위 검수로 대신함. `evidence.cause`에 라벨 출처(`label_model`)와 검수 여부 기록
   - 제시 차트: 급변일 앞 40거래일 ~ 뒤 20거래일, 급변일 표시 (`materials`)
+    - backend 차트 계산(`challenge.py` `chart_of`) 형식에 맞춰 끝 날을 `base_date`, 거래일 수를 `period_days`로 저장
 - 자동 검사 (명세 6장): 오류가 있으면 적재하지 않고 탈락 사유를 출력. 경고는 적재하고 `auto_check`에 기록
 - 적재 (명세 8장): `question_key` 기준 upsert, `reviewed = FALSE`
   - 내용이 바뀌지 않았고 검수 기록(`reviewed_at`)이 있으면 검수 상태 유지 (`word_questions.py`와 같은 규칙)
@@ -109,14 +110,15 @@ def build_jump_cause(jump, d, cal):
     notes = {str(i): f'{dot_date(o["rcept_dt"])} 접수, 위험 유형 공시가 아님'
              for i, o in enumerate(options, start=1) if i != answer}
     pos = cal.searchsorted(jump.jump_date)
-    start, end = cal[max(pos - CHART_BEFORE, 0)], cal[min(pos + CHART_AFTER, len(cal) - 1)]
+    first_pos, last_pos = max(pos - CHART_BEFORE, 0), min(pos + CHART_AFTER, len(cal) - 1)
     question = {
         **META,
         'question_key': f'R3-jump-{jump.stock_code}-{jump.jump_date.date()}',
         'case_key': case_key,
         'prompt': f'{jump.corp_name} 차트에 표시한 날 발표되었을 것으로 추측되는 공시로 적절한 것은?',
         'materials': {'chart': 'line', 'stock': jump.stock_code, 'corp_name': jump.corp_name,
-                      'start_date': str(start.date()), 'end_date': str(end.date()), 'mark_date': str(jump.jump_date.date())},
+                      'base_date': str(cal[last_pos].date()), 'period_days': int(last_pos - first_pos + 1),
+                      'mark_date': str(jump.jump_date.date())},
         'choices': [show_title(o['report_nm']) for o in options],
         'answer': answer,
         'explanation': '\n'.join([first, *(f'{n}번 {note}' for n, note in notes.items())]),

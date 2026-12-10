@@ -1,5 +1,6 @@
 '''실데이터 문항 생성기 jump_cause 테스트 (DB 접속 없음)'''
 import importlib.util
+import json
 from types import SimpleNamespace
 from pathlib import Path
 
@@ -44,7 +45,10 @@ def test_build_jump_cause():
     assert wrong == {'사업보고서 (2023.12)', '정기주주총회결과', '감사보고서제출'}
     assert q['question_key'] == 'R3-jump-000500-2024-02-15'
     assert '전 거래일 장 마감 후(17:25)' in q['explanation'] and '12.8% 내려' in q['explanation']
+    # 차트: 급변일 뒤 20거래일까지, 앞쪽은 거래일 목록 처음(2024-01-01, 앞 33거래일)에서 잘림
     assert q['materials']['mark_date'] == '2024-02-15'
+    assert q['materials']['base_date'] == '2024-03-14' and q['materials']['period_days'] == 54
+    json.dumps(q, ensure_ascii=False)  # numpy 정수 등 JSON으로 저장할 수 없는 값이 없는지 확인
     assert q['evidence']['cause']['label_model'] == 'rule:keyword'
     errors, warnings = bq.check(q, GLOSSARY)
     assert errors == [] and '선택지에 숫자 포함' in warnings
