@@ -31,7 +31,7 @@ from app.models import MartSectorTrend, RawCorpCode, RawFinancial, RawPrice, Sto
 from app.watchlist import WATCHLIST_LIMIT, WatchItem, get_watchlist_entries, watch_items
 
 PERIODS = {'1m': 20, '6m': 120}  # 거래일 수
-SIMILAR_THRESHOLD = 3  # %p. 맞춤 문제(F-40) "대장주 대비 흐름" 정답 기준과 같은 값
+SIMILAR_THRESHOLD = 3  # %p
 LEADER_COUNT = 3
 FINANCIAL_SECTOR = '금융'  # KRICS 중분류 금융 업종
 PRICE_SOURCE = 'krx'

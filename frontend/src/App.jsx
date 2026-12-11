@@ -6,7 +6,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
 import AppLayout from './layout/AppLayout.jsx'
 import ChallengeSetPage from './challenge/ChallengeSetPage.jsx'
-import { CustomQuestionsPage, RealDataPage } from './challenge/DataQuestionPages.jsx'
+import { RealDataPage } from './challenge/DataQuestionPages.jsx'
 import CommunityPage from './community/CommunityPage.jsx'
 import PostPage from './community/PostPage.jsx'
 import GraduationPage from './graduation/GraduationPage.jsx'
@@ -54,7 +54,6 @@ export default function App() {
             <Route path="graduation" element={<GraduationPage />} />
             <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
             <Route path="challenge/types/:qtype" element={<RealDataPage />} />
-            <Route path="challenge/custom" element={<CustomQuestionsPage />} />
             <Route path="stocks/:code/peers" element={
                 <Suspense fallback={<Loading />}>
                   <PeersPage />

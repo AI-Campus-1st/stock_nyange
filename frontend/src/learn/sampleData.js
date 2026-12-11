@@ -30,7 +30,11 @@ export function sampleData(stage) {
     },
     extra: { nextTitle: '레슨 5 · 상장과 공모', left: 4 },
     chapter: { name: '1장 주식', correct: done ? 22 : 18, total: 60 },
-    afterGraduation: { weeklyQuestions: 5, account: { stock: '삼성전자', returnPct: 4.2 } },
+    // 수료 후 추천 도전 문제 (개발 서버 예시. 실제 세트 번호가 없어 [풀기]는 도전 탭으로)
+    afterGraduation: {
+      challenge: { title: 'SK하이닉스 자기주식 취득 공시', kind: '자료 세트', meta: '3문항', chapter: 3, reason: 'new', to: '/challenge' },
+      account: { stock: '삼성전자', returnPct: 4.2 },
+    },
     profile: {
       level: graduated ? 7 : 3,
       xpPct: 60,
@@ -68,11 +72,6 @@ export function sampleData(stage) {
           { date: '2026-12-03', close: 8610000 },
           { date: '2026-12-04', close: 8683333 },
         ],
-      },
-      // 관심 종목 (F-02): 이번 주 맞춤 문제 수만. 종목 목록은 watchlist/devWatchlist.js (SCR-06과 공유)
-      // - 처음 4종목은 개발 DB에 애널리스트 의견(POP-10)이 수집된 종목 기준 (삼성전자는 의견이 없는 상태 확인용)
-      watchlist: {
-        weeklyQuestions: 5,
       },
     },
   }

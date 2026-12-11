@@ -438,7 +438,7 @@ def list_question_reports(conn, status=None, limit=200):
     sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
                     r.assignee_id, a.display_name AS assignee, u.nickname,
                     q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
-                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused, q.auto_check,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused,
                     count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
              FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -472,15 +472,12 @@ def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
 
 def serving_state(q):
     '''문항 출제 상태 (백엔드 출제 조건과 같은 기준)
-    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중
-    - auto: 맞춤 문항이 검수 전이지만 자동 검사 오류가 없어 출제 중 / waiting: 검수 전이라 출제 안 함
+    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중 / waiting: 검수 전이라 출제 안 함
     '''
     if q['paused']:
         return 'paused'
     if q['reviewed']:
         return 'reviewed'
-    if q['purpose'] == 'custom' and q['auto_check'] is not None and not q['auto_check'].get('errors'):
-        return 'auto'
     return 'waiting'
 
 

@@ -267,7 +267,7 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
+-- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
     market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
@@ -442,7 +442,7 @@ CREATE TABLE learn_challenge_sets (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 (진단 수준과 다른 값)
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
 --   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 1개를 수준 구분 없이 무작위 출제
@@ -452,7 +452,7 @@ CREATE TABLE learn_challenge_sets (
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     question_key    VARCHAR(60)  CONSTRAINT uq_learn_questions_key UNIQUE, -- 원본 문항 파일의 문항 키 (단어 문항: W<챕터>-<용어>-<번호>, 예: W1-상한가-1)
-    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
+    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge')), -- 단어 문제 / 도전
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
@@ -471,7 +471,7 @@ CREATE TABLE learn_questions (
     explanation     TEXT         NOT NULL,
     evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
     case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
-    stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
+    stock_code      VARCHAR(12),                      -- 사용하지 않음 (맞춤 문제 F-40 제외 후 남은 열, 파이프라인 적재 열 목록 호환)
     generator       VARCHAR(50)  NOT NULL,            -- 작성자: AI 모델 ID / admin:<관리자 아이디> / template:<템플릿 이름>. 내부 관리용, 사용자 API에 내보내지 않음
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
     auto_check      JSONB,                            -- 자동 검사 결과 (정답 유일성, 보기 간 차이, 정답 노출)
@@ -497,7 +497,6 @@ CREATE TABLE learn_questions (
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
-CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
 
 -- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz/quiz_prod_plan.md ②)
 -- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
@@ -588,7 +587,7 @@ CREATE TABLE login_attempts (
 CREATE INDEX idx_login_attempts_nickname ON login_attempts (nickname_key, attempted_at);
 CREATE INDEX idx_login_attempts_ip ON login_attempts (ip, attempted_at);
 
--- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 맞춤 문제(F-40)와 업종 대장주 비교(F-33) 대상
+-- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 업종 대장주 비교(F-33)와 애널리스트 의견(F-54) 대상
 CREATE TABLE user_watchlist (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     stock_code      VARCHAR(12)  NOT NULL,
@@ -678,7 +677,7 @@ CREATE TABLE user_word_answers (
     FOREIGN KEY (user_id, term, category) REFERENCES user_words (user_id, term, category) ON DELETE CASCADE
 );
 
--- 도전 풀이 기록 (F-44, F-40): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
+-- 도전 풀이 기록 (F-44): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
 CREATE TABLE user_challenge_attempts (
     attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
