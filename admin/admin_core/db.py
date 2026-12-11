@@ -226,12 +226,19 @@ def set_user_status(conn, admin, user_id, status, reason):
 
 
 def issue_temp_password(conn, admin, user_id, reason):
-    '''임시 비밀번호 발급: 해시만 저장하고 원문과 만료 시각 반환 (원문은 감사 기록에도 남기지 않음)'''
+    '''임시 비밀번호 발급: 해시만 저장하고 원문과 만료 시각 반환 (원문은 감사 기록에도 남기지 않음)
+
+    - 그 회원의 로그인 세션(sessions)을 모두 삭제. 다른 기기에 남은 세션도 임시 비밀번호로 다시 로그인해야 함
+      (회원의 비밀번호 변경 API가 다른 세션을 지우는 것과 같은 이유. 분실 요청이 계정 도용 때문일 수 있음)
+    - 감사 기록에 삭제한 세션 수 기록
+    '''
     temp = security.generate_temp_password()
     expires = security.temp_password_expiry(now_utc())
     conn.execute('''UPDATE users SET password_hash = %s, must_change_password = TRUE, temp_password_expires_at = %s
                     WHERE user_id = %s''', (security.hash_password(temp), expires, user_id))
-    audit(conn, admin, 'user_temp_password', 'user', user_id, {'reason': reason, 'expires_at': expires.isoformat()})
+    sessions = conn.execute('DELETE FROM sessions WHERE user_id = %s', (user_id,)).rowcount
+    audit(conn, admin, 'user_temp_password', 'user', user_id,
+          {'reason': reason, 'expires_at': expires.isoformat(), 'sessions_deleted': sessions})
     conn.commit()
     return temp, expires
 
