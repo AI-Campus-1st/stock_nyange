@@ -347,6 +347,24 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .chapter-toggle-meta { display: flex; align-items: center; gap: var(--space-xs); flex: none; font-weight: 400; }
 .chapter-chevron { display: inline-block; transition: transform 0.15s; }
 .chapter-chevron.is-open { transform: rotate(90deg); }
+/* 학습 탭 레슨 목록 (SCR-01-E07) */
+.lesson-list { display: grid; gap: var(--space-xs); margin-top: var(--space-md); }
+.lesson-list > p { margin: 0; }
+.lesson-row-meta { display: flex; align-items: center; gap: var(--space-xs); flex: none; }
+.panel-foot { display: flex; justify-content: flex-end; }
+/* 프로필 학습 달력 (SCR-08-E03) */
+.calendar { display: grid; gap: var(--space-xs); }
+.calendar p { margin: 0; }
+.calendar-head { display: flex; align-items: center; justify-content: space-between; }
+.calendar-grid { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: 0.8125rem; }
+.calendar-grid th { padding: 4px 0; font-weight: 600; }
+.calendar-grid td { padding: 3px 0; }
+.calendar-day { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.calendar-grid .is-other { color: var(--hairline); }
+.calendar-grid .is-done .calendar-day { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.calendar-grid .is-today .calendar-day { box-shadow: inset 0 0 0 2px var(--primary); }
+.calendar-week { white-space: nowrap; }
+.tag-done { background: var(--block-lime); }
 .lock-text { display: flex; align-items: center; gap: 4px; margin: 0; }
 
 /* SCR-08 프로필: 섹션 순서는 화면 코드에서 바꾸고, 수료 후 강조하지 않을 섹션은 연한 색으로 표시

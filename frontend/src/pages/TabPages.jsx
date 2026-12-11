@@ -13,7 +13,10 @@ import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
+import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import { won } from '../graduation/RewardPickModal.jsx'
+import LearningCalendar from '../learn/LearningCalendar.jsx'
+import LessonChapterList from '../learn/LessonChapterList.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import MascotAvatar from '../store/MascotAvatar.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
@@ -204,6 +207,7 @@ export function LearnPage() {
           {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
         </>
       )}
+      <LessonChapterList />
     </section>
   )
 }
@@ -279,36 +283,8 @@ function ChallengeChapter({ ch, expanded, onToggle }) {
   )
 }
 
-// 펼친 장 번호 목록을 이 브라우저(localStorage)에 기억. 저장값이 없거나 깨졌으면 모두 접힘
-const OPEN_CHAPTERS_KEY = 'challenge-open-chapters'
-
-function readOpenChapters() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(OPEN_CHAPTERS_KEY))
-    return Array.isArray(saved) ? saved.filter(Number.isInteger) : []
-  } catch {
-    return []
-  }
-}
-
-function useOpenChapters() {
-  const [openChapters, setOpenChapters] = useState(readOpenChapters) // 함수를 넘겨 첫 렌더 때 한 번만 읽음
-  const toggleChapter = (no) => {
-    setOpenChapters((prev) => {
-      const next = prev.includes(no) ? prev.filter((n) => n !== no) : [...prev, no]
-      try {
-        localStorage.setItem(OPEN_CHAPTERS_KEY, JSON.stringify(next))
-      } catch {
-        // 저장할 수 없는 환경(사생활 보호 모드 등)이면 이번 화면에서만 유지
-      }
-      return next
-    })
-  }
-  return { openChapters, toggleChapter }
-}
-
 function ChallengeBody() {
-  const { openChapters, toggleChapter } = useOpenChapters()
+  const { openChapters, toggleChapter } = useOpenChapters('challenge-open-chapters')
   const [types, setTypes] = useState(null) // GET /api/challenge/types
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -532,9 +508,20 @@ function ProfileSections({ data, user }) {
             </li>
           ))}
         </ol>
+        {/* 레슨 목록과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
+        <div className="panel-foot">
+          <Link to="/learn" className="button small-button">
+            학습으로
+          </Link>
+        </div>
       </article>
     ),
-    calendar: (
+    calendar: data.profile.calendar ? (
+      <article className="panel">
+        <strong>학습 달력</strong>
+        <LearningCalendar initial={data.profile.calendar} />
+      </article>
+    ) : (
       <article className="panel">
         <strong>학습 달력</strong>
         <ol className="week-days" aria-label="이번 주 오늘의 레슨 완료일">

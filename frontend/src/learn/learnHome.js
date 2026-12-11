@@ -120,6 +120,7 @@ const sampleGraduation = (sample) => ({
 // 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 탭 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
 // - 배지: 받은 수 / 전체 수와 전체 목록(받은 날, 받지 못한 배지는 조건)
+// - 학습 달력: 학습 기록 응답의 calendar 그대로 (예시 데이터에는 없어 이번 주 7일 표시)
 export function toProfileData([p, rec, account], sample) {
   return {
     graduated: p.graduated,
@@ -139,6 +140,7 @@ export function toProfileData([p, rec, account], sample) {
         lessonsDone: c.lessons_done,
       })),
       lessonLog: rec.lessons.map(toLessonLog),
+      calendar: rec.calendar, // 학습 달력(SCR-08-E03) 이번 달. 다른 달은 LearningCalendar가 다시 조회
       lessonLogMore: rec.has_more,
       account: toAccount(account),
     },
