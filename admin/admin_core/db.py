@@ -61,14 +61,22 @@ def audit(conn, admin, action, target_type=None, target_id=None, detail=None):
          Jsonb(detail or {})))
 
 
-def recent_login_failures(conn, username, minutes=security.LOGIN_LOCK_MINUTES):
-    '''마지막 성공 로그인 이후, 최근 minutes분 동안의 실패 횟수'''
-    row = conn.execute(
-        '''SELECT count(*) AS n FROM admin_audit_logs
+def login_lock_remaining(conn, username):
+    '''남은 잠금 시간(timedelta), 잠기지 않았으면 None (계산은 security.lock_remaining)
+
+    - 마지막 성공 로그인 이후의 실패만 봄
+    - 판단 기간 + 잠금 시간(30분) 안의 실패면 충분: 그보다 오래된 실패로 시작한 잠금은 이미 끝남
+    - 현재 시각도 DB의 now()를 써서 기록 시각(created_at)과 같은 시계로 비교
+    '''
+    minutes = security.LOGIN_FAIL_WINDOW_MINUTES + security.LOGIN_LOCK_MINUTES
+    rows = conn.execute(
+        '''SELECT created_at FROM admin_audit_logs
            WHERE username = %s AND action = 'login_failed' AND created_at > now() - make_interval(mins => %s)
              AND created_at > COALESCE((SELECT max(created_at) FROM admin_audit_logs WHERE username = %s AND action = 'login'),
-                                      '-infinity')''', (username, minutes, username)).fetchone()
-    return row['n']
+                                      '-infinity')
+           ORDER BY created_at''', (username, minutes, username)).fetchall()
+    now = conn.execute('SELECT now() AS now').fetchone()['now']
+    return security.lock_remaining([r['created_at'] for r in rows], now)
 
 
 USERNAME_MAX = 30  # admin_users.username, admin_audit_logs.username 열 길이 (VARCHAR(30))
@@ -83,8 +91,9 @@ def login(conn, username, password):
     username = (username or '').strip()
     too_long = len(username) > USERNAME_MAX
     key = username[:USERNAME_MAX]
-    if security.is_locked(recent_login_failures(conn, key)):
-        return None, f'로그인 실패가 많아 {security.LOGIN_LOCK_MINUTES}분 동안 잠겼어요'
+    remaining = login_lock_remaining(conn, key)
+    if remaining:
+        return None, security.lock_message(remaining)
     row = None if too_long else conn.execute(
         'SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
         (username,)).fetchone()
