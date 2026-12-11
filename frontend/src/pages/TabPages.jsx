@@ -82,6 +82,23 @@ function TodayLessonCard({ lesson, trial }) {
   )
 }
 
+// SCR-01-E01 체험 완료(비로그인): 체험 레슨은 1번만이므로 시작 대신 로그인 안내
+// - record: 마친 체험 기록 (auth.jsx trialRecord: { lesson: 'N장 레슨 N · 제목', correct, total, words })
+function TrialDoneCard({ record }) {
+  return (
+    <article className="panel block block-lime lesson-card">
+      <p className="eyebrow">체험 완료</p>
+      <p className="lesson-card-title">체험을 마쳤어요. 로그인하면 다음 레슨이 열려요</p>
+      <p className="small">
+        {record.lesson} · 테스트 {record.correct}/{record.total} 맞힘
+      </p>
+      <Link to="/account?auth=login" className="button primary">
+        로그인 / 가입
+      </Link>
+    </article>
+  )
+}
+
 // SCR-01-E02 추가 학습: 오늘의 레슨을 마친 뒤에만 표시 (주 카드)
 function ExtraLessonCard({ extra }) {
   return (
@@ -170,18 +187,19 @@ function GraduatedLinksCard({ info }) {
 }
 
 export function LearnPage() {
-  const { isLoggedIn } = useAuth()
+  const { isLoggedIn, trialRecord } = useAuth()
   const { data, loading, error, reload } = useLearnHome(isLoggedIn)
 
   if (loading) return <section className="page"><h1 className="page-title">학습</h1><Loading lines={4} /></section>
   if (error) return <section className="page"><h1 className="page-title">학습</h1><ErrorState message={error} onRetry={reload} /></section>
 
   // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
+  // - 체험을 마쳤으면(trialRecord) 첫 방문 카드 대신 체험 완료 카드 (screen_spec SCR-01 상태)
   if (!isLoggedIn) {
     return (
       <section className="page">
         <h1 className="page-title">학습</h1>
-        <TodayLessonCard lesson={data.todayLesson} trial />
+        {trialRecord ? <TrialDoneCard record={trialRecord} /> : <TodayLessonCard lesson={data.todayLesson} trial />}
       </section>
     )
   }
