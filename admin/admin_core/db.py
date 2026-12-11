@@ -89,6 +89,13 @@ def login(conn, username, password):
     return admin, None
 
 
+def admin_state(conn, admin_id):
+    '''로그인 유지 확인용 관리자 계정 상태 {'is_active', 'password_hash'}. 계정이 없으면 None
+    - 화면을 다시 그릴 때마다 호출해 비활성화·비밀번호 변경을 반영 (app.py)
+    '''
+    return conn.execute('SELECT is_active, password_hash FROM admin_users WHERE admin_id = %s', (admin_id,)).fetchone()
+
+
 def create_admin(conn, username, display_name, password):
     row = conn.execute('INSERT INTO admin_users (username, display_name, password_hash) VALUES (%s, %s, %s) RETURNING admin_id',
                        (username, display_name, security.hash_password(password))).fetchone()
@@ -98,9 +105,15 @@ def create_admin(conn, username, display_name, password):
 
 
 def change_admin_password(conn, admin, current, new):
+    '''비밀번호 변경. 성공하면 None, 실패하면 오류 문구
+    - 다른 브라우저에 열려 있던 같은 관리자의 화면은 다음 갱신 때 로그아웃 (app.py가 비밀번호 해시 변경을 확인)
+    - 현재 비밀번호와 같은 값은 거절 (회원 앱 비밀번호 변경의 SAME_PASSWORD와 같은 규칙)
+    '''
     row = conn.execute('SELECT password_hash FROM admin_users WHERE admin_id = %s', (admin['admin_id'],)).fetchone()
     if row is None or not security.verify_password(row['password_hash'], current):
         return '현재 비밀번호가 맞지 않아요'
+    if new == current:
+        return '현재 비밀번호와 다른 비밀번호로 정해 주세요'
     conn.execute('UPDATE admin_users SET password_hash = %s WHERE admin_id = %s', (security.hash_password(new), admin['admin_id']))
     audit(conn, admin, 'admin_password_change', 'admin', admin['admin_id'])
     conn.commit()
@@ -130,7 +143,7 @@ def dashboard_counts(conn):
                     WHERE revoked_at IS NULL AND (ends_at IS NULL OR ends_at > now())) AS active_restrictions,
                   (SELECT count(*) FROM bug_reports WHERE status = 'new') AS new_bugs,
                   (SELECT count(*) FROM question_reports WHERE status = 'new') AS new_question_reports,
-                  (SELECT count(*) FROM learn_questions q WHERE NOT q.reviewed
+                  (SELECT count(*) FROM learn_questions q WHERE q.paused
                     AND EXISTS (SELECT 1 FROM question_reports r WHERE r.question_id = q.question_id)) AS paused_questions''').fetchone()
 
 
@@ -226,12 +239,19 @@ def set_user_status(conn, admin, user_id, status, reason):
 
 
 def issue_temp_password(conn, admin, user_id, reason):
-    '''임시 비밀번호 발급: 해시만 저장하고 원문과 만료 시각 반환 (원문은 감사 기록에도 남기지 않음)'''
+    '''임시 비밀번호 발급: 해시만 저장하고 원문과 만료 시각 반환 (원문은 감사 기록에도 남기지 않음)
+
+    - 그 회원의 로그인 세션(sessions)을 모두 삭제. 다른 기기에 남은 세션도 임시 비밀번호로 다시 로그인해야 함
+      (회원의 비밀번호 변경 API가 다른 세션을 지우는 것과 같은 이유. 분실 요청이 계정 도용 때문일 수 있음)
+    - 감사 기록에 삭제한 세션 수 기록
+    '''
     temp = security.generate_temp_password()
     expires = security.temp_password_expiry(now_utc())
     conn.execute('''UPDATE users SET password_hash = %s, must_change_password = TRUE, temp_password_expires_at = %s
                     WHERE user_id = %s''', (security.hash_password(temp), expires, user_id))
-    audit(conn, admin, 'user_temp_password', 'user', user_id, {'reason': reason, 'expires_at': expires.isoformat()})
+    sessions = conn.execute('DELETE FROM sessions WHERE user_id = %s', (user_id,)).rowcount
+    audit(conn, admin, 'user_temp_password', 'user', user_id,
+          {'reason': reason, 'expires_at': expires.isoformat(), 'sessions_deleted': sessions})
     conn.commit()
     return temp, expires
 
@@ -418,7 +438,7 @@ def list_question_reports(conn, status=None, limit=200):
     sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
                     r.assignee_id, a.display_name AS assignee, u.nickname,
                     q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
-                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused, q.auto_check,
                     count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
              FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -450,20 +470,34 @@ def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
     return None
 
 
+def serving_state(q):
+    '''문항 출제 상태 (백엔드 출제 조건과 같은 기준)
+    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중
+    - auto: 맞춤 문항이 검수 전이지만 자동 검사 오류가 없어 출제 중 / waiting: 검수 전이라 출제 안 함
+    '''
+    if q['paused']:
+        return 'paused'
+    if q['reviewed']:
+        return 'reviewed'
+    if q['purpose'] == 'custom' and q['auto_check'] is not None and not q['auto_check'].get('errors'):
+        return 'auto'
+    return 'waiting'
+
+
 def set_question_serving(conn, admin, question_id, serve, reason):
-    '''문항 출제 중지(serve = False) 또는 재개(True). learn_questions.reviewed를 바꾸며 사유 필수'''
+    '''문항 출제 중지(serve = False) 또는 재개(True). 사유 필수
+    - 중지: paused = TRUE (검수 여부는 그대로, 문항 재적재가 바꾸지 않음)
+    - 재개: paused = FALSE만 바꿔 중지 전 출제 상태로 되돌림 (검수 여부·검수자·시각은 그대로)
+      - 검수 전(waiting) 문항은 재개해도 출제되지 않음
+    '''
     if not reason:
         return '사유를 입력해 주세요'
-    row = conn.execute('SELECT reviewed FROM learn_questions WHERE question_id = %s', (question_id,)).fetchone()
+    row = conn.execute('SELECT paused FROM learn_questions WHERE question_id = %s', (question_id,)).fetchone()
     if row is None:
         return '문항을 찾지 못했어요'
-    if row['reviewed'] == serve:
+    if row['paused'] != serve:
         return '이미 그 상태예요'
-    if serve:
-        conn.execute('''UPDATE learn_questions SET reviewed = TRUE, reviewed_by = %s, reviewed_at = now()
-                        WHERE question_id = %s''', (admin['username'], question_id))
-    else:
-        conn.execute('UPDATE learn_questions SET reviewed = FALSE WHERE question_id = %s', (question_id,))
+    conn.execute('UPDATE learn_questions SET paused = %s WHERE question_id = %s', (not serve, question_id))
     audit(conn, admin, 'question_resume' if serve else 'question_pause', 'question', question_id, {'reason': reason})
     conn.commit()
     return None

@@ -223,6 +223,7 @@ def word_questions(db: Session, words: list[UserWord]) -> dict[tuple[str, str], 
     found: dict[tuple[str, str], list[LearnQuestion]] = {}
     for q in db.scalars(select(LearnQuestion)
                         .where(LearnQuestion.purpose == 'word', LearnQuestion.reviewed.is_(True),
+                               LearnQuestion.paused.is_(False),
                                LearnQuestion.term.in_({w.term for w in words}))
                         .order_by(LearnQuestion.question_id)):
         found.setdefault((q.term, q.term_category), []).append(q)

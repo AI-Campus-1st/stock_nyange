@@ -19,6 +19,7 @@ class StoreItemOut(BaseModel):
     price: int
     owned: bool
     equipped: bool
+    on_sale: bool  # 판매 중지된 보유 아이템은 False (스토어 탭에서 숨기고 옷장에만 표시)
 
 
 class PurchaseOut(BaseModel):

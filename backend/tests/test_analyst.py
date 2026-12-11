@@ -1,6 +1,8 @@
 '''애널리스트 의견 API 테스트 (업계 분석·요약본, 관심 종목 5단계)'''
 
 import importlib.util
+import sys
+import types
 from datetime import date, datetime
 from pathlib import Path
 
@@ -171,8 +173,11 @@ def test_stock_api_only_for_watchlist(client, db_session):
     assert body['opinions'][0]['level'] == '긍정' and list(body['counts']) == LEVELS
 
 
-def test_stock_levels_cover_collector_mapping():
+def test_stock_levels_cover_collector_mapping(monkeypatch):
     '''5단계 매핑이 수집기의 종목 원문 표현을 모두 덮고, 바이/홀드/셀과 방향이 맞아야 함'''
+    # 수집기는 requests를 함수 안에서만 쓰므로, 백엔드 환경에 없으면 이 테스트 동안만 빈 모듈로 대체해 상수만 읽음
+    if importlib.util.find_spec('requests') is None:
+        monkeypatch.setitem(sys.modules, 'requests', types.ModuleType('requests'))
     path = Path(__file__).resolve().parents[2] / 'pipeline' / 'collect' / 'mirae_analyst.py'
     spec = importlib.util.spec_from_file_location('mirae_analyst', path)
     mirae = importlib.util.module_from_spec(spec)

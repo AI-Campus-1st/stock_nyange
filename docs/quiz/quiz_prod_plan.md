@@ -36,7 +36,7 @@ public_docs (pgvector)
 ```
 
 * 원본 문항 파일이 단일 원천(source of truth). DB 수정은 원본 파일 수정 후 재적재로만 반영
-  * 관리자 웹의 [출제 중지]는 DB의 `reviewed`만 바꾸고, 문항 내용은 원본 파일에서 고친 뒤 재적재 (`docs/tech_spec.md` 관리자 웹 문항 신고 기준과 동일)
+  * 관리자 웹의 [출제 중지]는 DB의 `paused`만 바꾸고, 문항 내용은 원본 파일에서 고친 뒤 재적재 (`docs/tech_spec.md` 관리자 웹 문항 신고 기준과 동일)
 
 ## 3. 단계별 작업
 
@@ -133,7 +133,7 @@ public_docs (pgvector)
     * 적재 시 연결한 후보를 `used`(문항 키 기록)로 표시. 문항이 다른 용례로 바뀌면 이전 후보는 `candidate`로 되돌림
   * 검수 상태(`reviewed`, `reviewed_by`, `reviewed_at`)
     * 처음 적재하거나 내용이 바뀐 문항은 원본 파일 값 사용. 문항을 고치면 원본의 `reviewed`를 FALSE로 되돌린 뒤 다시 검수
-    * 내용이 같고 DB에 검수 기록(`reviewed_at`)이 있으면 DB 값 유지. 관리자 출제 중지(`reviewed = FALSE`)를 원본 재적재가 되돌리지 않음
+    * 내용이 같고 DB에 검수 기록(`reviewed_at`)이 있으면 DB 값 유지. 관리자 출제 중지(`paused`)는 원본 재적재가 바꾸지 않음
 * 칼럼 매핑
 
 | 원본 필드 | `learn_questions` 칼럼 | 값 |
@@ -229,7 +229,7 @@ public_docs (pgvector)
 | `metadata` | `question_id`, `purpose`, `qtype`, `content_hash` |
 
 * 청크 본문: 문제(`prompt`. 하수는 지문, 중수는 질문문), 보기 1~4, 정답 번호, 해설
-* 동기화: `content_hash`가 같으면 재임베딩 생략, 출제 중지(`reviewed = FALSE`)된 문항의 청크는 삭제
+* 동기화: `content_hash`가 같으면 재임베딩 생략, 출제 대상이 아닌 문항(`reviewed = FALSE` 또는 출제 중지 `paused = TRUE`)의 청크는 삭제
 * 정답 노출: 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재 (`docs/tech_spec.md` 6-2)
 
 ### 문항 작성 시 RAG를 위한 기준

@@ -6,6 +6,9 @@
 - 화면: 홈 / 사용자 통계 / 매출 / 버그 제보 / 용어 사전 / 회원 계정 / 커뮤니티 관리 / 내 계정·감사 기록
 - 새 앱 버그 제보·문항 신고가 있으면 사이드바 메뉴에 합계를 표시하고 로그인 직후 알림
 - 일정 시간(IDLE_MINUTES) 동안 조작이 없으면 자동 로그아웃
+- 화면을 다시 그릴 때마다 관리자 계정을 다시 조회해, 비활성화됐거나 비밀번호가 바뀌었으면 로그아웃
+  - 비밀번호가 바뀐 것은 로그인 때 저장한 비밀번호 해시(서버 메모리의 세션에만 보관)와 비교해 판단
+  - 이 화면에서 직접 비밀번호를 바꾸면 저장한 해시를 새 값으로 바꿔 로그인 유지 (account_view)
 '''
 import time
 
@@ -39,6 +42,7 @@ def login_page():
         try:
             with db.connect() as conn:
                 admin, error = db.login(conn, username, password)
+                state = db.admin_state(conn, admin['admin_id']) if admin else None
         except Exception as exc:  # DB 접속 실패 등
             st.error(f'DB에 연결하지 못했어요: {type(exc).__name__}')
             return
@@ -46,6 +50,7 @@ def login_page():
             st.error(error)
             return
         st.session_state.admin = admin
+        st.session_state.admin_password_hash = state['password_hash']
         st.session_state.last_seen = time.time()
         st.session_state.notify_bugs = True
         st.rerun()
@@ -62,9 +67,17 @@ def main():
     st.session_state.last_seen = time.time()
     try:
         with db.connect() as conn:
+            state = db.admin_state(conn, admin['admin_id'])
             counts = db.count_new_bugs(conn)
-    except Exception:
+    except Exception:  # DB 접속 실패: 계정 확인을 건너뜀 (각 화면의 조회·변경도 실패하므로 조치는 할 수 없음)
         counts = {'bug': 0, 'question': 0}
+    else:
+        if state is None or not state['is_active']:
+            logout('관리자 계정이 비활성화돼 로그아웃했어요')
+            st.rerun()
+        if state['password_hash'] != st.session_state.get('admin_password_hash'):
+            logout('비밀번호가 바뀌어 로그아웃했어요. 새 비밀번호로 로그인해 주세요')
+            st.rerun()
     new_bugs = counts['bug'] + counts['question']
     if st.session_state.pop('notify_bugs', False) and new_bugs:
         st.toast(f'새 제보가 {new_bugs}건 있어요 (앱 버그 {counts["bug"]}건, 문항 신고 {counts["question"]}건)')

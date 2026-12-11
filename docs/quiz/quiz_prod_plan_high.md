@@ -39,7 +39,7 @@ glossary.max_level 갱신
 ```
 
 * 원본 세트 파일이 단일 원천(source of truth). 하수·중수 문항(`docs/quiz/quiz_prod_plan.md`)과 같은 원칙으로 DB 수정은 원본 파일 수정 후 재적재로만 반영
-* 관리자 웹의 [출제 중지]는 문항의 `reviewed`만 바꾸고, 내용 수정은 원본 파일에서 처리
+* 관리자 웹의 [출제 중지]는 문항의 `paused`만 바꾸고, 내용 수정은 원본 파일에서 처리
 
 ## 3. 자료 선정 기준
 
@@ -219,7 +219,7 @@ glossary.max_level 갱신
 * 적재 규칙
   * 세트 키는 `set_key`, 문항 키는 `question_key`. 재적재해도 `set_id`·`question_id`가 바뀌지 않아 `user_challenge_attempts`, `question_reports` 참조 유지
   * 원본 파일에서 빠진 세트·문항은 지우지 않고 `reviewed = FALSE`로 전환 (풀이 기록 보존)
-  * 관리자가 출제 중지한 문항은 원본 내용이 바뀌지 않았으면 `reviewed = FALSE` 유지 (`docs/quiz/quiz_prod_plan.md` ⑤ 적재 규칙과 동일)
+  * 관리자가 출제 중지한 문항(`paused = TRUE`)은 재적재가 바꾸지 않음 (`docs/quiz/quiz_prod_plan.md` ⑤ 적재 규칙과 동일)
 * 칼럼 매핑: 세트
 
 | 원본 필드 | `learn_challenge_sets` 칼럼 | 값 |
@@ -328,7 +328,7 @@ glossary.max_level 갱신
 
 ## 8. 출제·운영 규칙
 * 출제 조건: 세트 `reviewed = TRUE`이고 세트 안 `reviewed = TRUE` 문항이 3개 이상. 조건을 충족한 문항만 `set_seq` 순서로 출제
-* 관리자 출제 중지로 검수 완료 문항이 3개 미만이 되면 세트 전체를 목록에서 제외
+* 관리자 출제 중지로 출제 가능 문항(검수 완료이고 출제 중지 아님)이 3개 미만이 되면 세트 전체를 목록에서 제외
 * 도전 문항에는 '건너뛰기' 버튼을 두지 않음 (`docs/screen_spec.md` CMP-03-E03)
 * 풀이 기록은 문항 단위로 `user_challenge_attempts`에 저장. 세트 정답률은 문항 기록으로 계산
 * 자료 세트는 사용자가 목록에서 직접 고르므로 `case_key` 재출제 간격(30일, 실데이터 문항 기준)을 적용하지 않고 다시 풀기 허용 (제안)

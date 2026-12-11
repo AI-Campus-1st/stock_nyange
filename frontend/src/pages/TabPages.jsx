@@ -15,6 +15,7 @@ import { IconLock } from '../components/icons.jsx'
 import { won } from '../graduation/RewardPickModal.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import { useGraduated } from '../learn/graduated.jsx'
+import MascotAvatar from '../store/MascotAvatar.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
 
@@ -435,6 +436,11 @@ function ProfileSections({ data, user }) {
   const graduated = data.graduated
   const watch = useWatchSummary(graduated)
   const watchStocks = watch.items
+  // 냥이 꾸미기 카드의 착용 모습 (SCR-08-E08). 불러오기 전·실패 시에는 아무것도 입지 않은 냥이
+  const [equipped, setEquipped] = useState({})
+  useEffect(() => {
+    api.avatar().then((a) => setEquipped(a.equipped)).catch(() => {})
+  }, [])
   // POP-10을 열 관심 종목. null이면 닫힘
   const [openStock, setOpenStock] = useState(null)
 
@@ -442,7 +448,9 @@ function ProfileSections({ data, user }) {
   const sections = {
     store: (
       <Link to="/store" className="panel block block-lilac panel-link store-card">
-        <img src="/icons/mascot_face.webp" alt="" width="48" height="48" />
+        <span aria-hidden="true">
+          <MascotAvatar equipped={equipped} width={48} />
+        </span>
         <div>
           <strong className="panel-title">냥이 꾸미기</strong>
           <p className="small">{user?.nickname}의 냥이에게 옷과 소품을 입혀 보세요</p>

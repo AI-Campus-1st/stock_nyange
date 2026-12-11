@@ -20,7 +20,7 @@
 
 맞춤 문제 (GET /api/me/custom-questions, 수료 사용자만)
 - 이번 주(월요일 0시 KST 이후)에 만들어진 내 관심 종목의 purpose = 'custom' 문항
-- 출제 조건: 검수 완료이거나 자동 검사(auto_check) 오류가 없음 (검수 부담을 줄이는 제안 규칙, 표본 검수)
+- 출제 조건: 관리자 출제 중지(paused)가 아니고, 검수 완료이거나 자동 검사(auto_check) 오류가 없음 (검수 부담을 줄이는 제안 규칙, 표본 검수)
 - 이번 주 전 30일 안에 푼 사례(case_key)는 뺌. 이번 주에 푼 문항은 목록에 남기고 마지막 결과(result)를 붙임
 - 조회하면 챗봇 잠금, 목록 마지막 문항 답안을 내면 해제
 
@@ -214,7 +214,8 @@ def challenge_types(db: Session, user_id: int) -> ChallengeTypes:
     opened = done_chapters(Progress(db, user_id))
     results = last_results(db, user_id)
     questions = db.execute(select(LearnQuestion.question_id, LearnQuestion.set_id, LearnQuestion.qtype)
-                           .where(LearnQuestion.purpose == 'challenge', LearnQuestion.reviewed.is_(True))).all()
+                           .where(LearnQuestion.purpose == 'challenge', LearnQuestion.reviewed.is_(True),
+                                  LearnQuestion.paused.is_(False))).all()
     by_set, by_type = {}, {}
     for qid, set_id, qtype in questions:
         if set_id is not None:
@@ -253,7 +254,7 @@ def challenge_set(db: Session, request: Request, user_id: int, set_id: int) -> C
     require_open(db, user_id, s.chapter_no)
     questions = db.scalars(select(LearnQuestion)
                            .where(LearnQuestion.set_id == set_id, LearnQuestion.purpose == 'challenge',
-                                  LearnQuestion.reviewed.is_(True))
+                                  LearnQuestion.reviewed.is_(True), LearnQuestion.paused.is_(False))
                            .order_by(LearnQuestion.set_seq, LearnQuestion.question_id)).all()
     if not questions:
         raise AppError(404, 'SET_NOT_FOUND', '자료 세트를 찾을 수 없어요')
@@ -332,7 +333,8 @@ def next_question(db: Session, request: Request, user_id: int, qtype: str) -> Da
     ever = set(last_results(db, user_id))
     candidates = [q for q in db.scalars(select(LearnQuestion)
                                         .where(LearnQuestion.purpose == 'challenge', LearnQuestion.set_id.is_(None),
-                                               LearnQuestion.qtype == qtype, LearnQuestion.reviewed.is_(True))
+                                               LearnQuestion.qtype == qtype, LearnQuestion.reviewed.is_(True),
+                                               LearnQuestion.paused.is_(False))
                                         .order_by(LearnQuestion.question_id.desc()))
                   if q.question_id not in recent_ids and q.case_key not in recent_cases]
     if not candidates:
@@ -343,6 +345,9 @@ def next_question(db: Session, request: Request, user_id: int, qtype: str) -> Da
 
 
 def servable_custom(q: LearnQuestion) -> bool:
+    '''맞춤 문항 출제 조건: 관리자 출제 중지가 아니고, 검수 완료이거나 자동 검사 오류가 없음'''
+    if q.paused:
+        return False
     return q.reviewed or (q.auto_check is not None and not q.auto_check.get('errors'))
 
 
@@ -379,7 +384,7 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
     q = db.get(LearnQuestion, body.question_id)
     if q is not None and q.purpose == 'custom' and servable_custom(q):
         get_graduated_user_id(user_id, db)
-    elif q is None or q.purpose != 'challenge' or not q.reviewed:
+    elif q is None or q.purpose != 'challenge' or not q.reviewed or q.paused:
         raise AppError(404, 'QUESTION_NOT_FOUND', '문제를 찾을 수 없어요')
     else:
         require_open(db, user_id, q.chapter_no)
@@ -390,7 +395,8 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
     db.commit()
     if q.set_id is not None:
         last_seq = db.scalar(select(func.max(LearnQuestion.set_seq))
-                             .where(LearnQuestion.set_id == q.set_id, LearnQuestion.reviewed.is_(True)))
+                             .where(LearnQuestion.set_id == q.set_id, LearnQuestion.reviewed.is_(True),
+                                    LearnQuestion.paused.is_(False)))
         if q.set_seq == last_seq:  # 세트 마지막 문항을 풀면 챗봇 잠금 해제
             unlock_quiz(db, request, user_id)
     elif q.purpose == 'challenge':

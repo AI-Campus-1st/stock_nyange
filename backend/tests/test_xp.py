@@ -91,3 +91,17 @@ def test_complete_updates_streak_on_fifth_day(user, db_session):
         complete_lesson(db, user, lesson.lesson_id, friday)
         row = db.get(UserLearning, user)
         assert (row.streak_weeks, row.last_achieved_week) == (1, MON)
+
+
+def test_complete_response_word_coins(user, db_session):
+    '''단어 정답 줄: 이 레슨에서 처음 맞혀 코인을 받은 단어 수 × 2. 틀린 레슨은 단어 정답 줄 없음'''
+    with db_session() as db:
+        lesson = start(db, user)
+        answer(db, user, lesson)  # 5문제 모두 정답
+        done = complete_lesson(db, user, lesson.lesson_id, DAY)
+        assert [(c.reason, c.amount, c.count) for c in done.coins] == [('lesson_complete', 10, 1),
+                                                                         ('word_correct', 10, 5)]
+        extra = start(db, user, kind='extra')
+        answer(db, user, extra, ans='2')  # 모두 오답
+        done = complete_lesson(db, user, extra.lesson_id, DAY)
+        assert 'word_correct' not in [c.reason for c in done.coins]

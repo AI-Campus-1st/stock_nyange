@@ -2,7 +2,7 @@
 // - 진입: 프로필 탭 관심 종목 [관리], 수료 화면 [관심 종목 등록하기]. 로그인·수료 사용자만
 // - E01 종목 검색: 종목명 또는 6자리 코드 → 후보(종목명, 코드, 시장). 후보를 누르면 바로 등록. 등록한 종목은 "등록됨"
 // - E02 종목 목록: 종목명, 코드, 업종, 등록일, [대장주 비교](SCR-07, 데이터 부족 종목은 비활성), [삭제], "N / 30종목"
-// - E03 이번 주 맞춤 문제, E04 개인정보 안내
+// - E03 이번 주 맞춤 문제(맞춤 문제 API의 문항 수, [풀기]는 맞춤 문제 풀이 화면), E04 개인정보 안내
 // - 관심 종목 API가 없으면(개발 서버) 개발 모드 저장소(devWatchlist.js)로 대체. 프로필 탭과 같은 목록을 씀
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -126,6 +126,8 @@ function WatchlistBody() {
   const [loadError, setLoadError] = useState(null)
   const [message, setMessage] = useState(null) // 등록·삭제 실패 안내
   const [busy, setBusy] = useState(false)
+  const [weekly, setWeekly] = useState(null) // 이번 주 맞춤 문제 수. null: 불러오지 못함(숫자 없이 표시)
+  const weeklySeq = useRef(0) // 마지막 요청 번호. 먼저 보낸 요청의 응답이 늦게 와도 무시
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -139,6 +141,25 @@ function WatchlistBody() {
   }, [])
 
   const items = mode === 'dev' ? devItems : apiItems
+
+  // 이번 주 맞춤 문제 수: 맞춤 문제 API(GET /api/me/custom-questions)의 문항 수
+  // - 백엔드가 현재 관심 종목으로 문항을 걸러, 종목 추가·삭제 뒤에도 다시 불러옴
+  // - 개발 모드(관심 종목 API 없음)에서만 예시 데이터 값 사용
+  const loadWeekly = useCallback(() => {
+    const seq = ++weeklySeq.current
+    if (mode === 'dev') {
+      setWeekly(data.profile.watchlist.weeklyQuestions)
+      return
+    }
+    api.customQuestions().then(
+      (c) => seq === weeklySeq.current && setWeekly(c.questions.length),
+      () => seq === weeklySeq.current && setWeekly(null),
+    )
+  }, [mode, data])
+
+  useEffect(() => {
+    if (mode) loadWeekly()
+  }, [mode, loadWeekly])
 
   // 등록 종목이 없으면 검색창에 포커스 (screen_spec 10절 "등록 종목 없음")
   useEffect(() => {
@@ -171,6 +192,7 @@ function WatchlistBody() {
       else {
         const item = await api.addWatchlist(stock.code)
         setApiItems((list) => [...list, item])
+        loadWeekly()
       }
       return true
     } catch (e) {
@@ -189,6 +211,7 @@ function WatchlistBody() {
       else {
         await api.removeWatchlist(stock.code)
         setApiItems((list) => list.filter((s) => s.code !== stock.code))
+        loadWeekly()
       }
     } catch (e) {
       setMessage(e.message)
@@ -198,7 +221,6 @@ function WatchlistBody() {
   }
 
   const registered = new Set(items.map((s) => s.code))
-  const weekly = data.profile.watchlist.weeklyQuestions
 
   return (
     <>
@@ -239,8 +261,8 @@ function WatchlistBody() {
 
       {items.length > 0 && (
         <article className="panel block block-lilac row-between">
-          <strong>이번 주 맞춤 문제 {weekly}개</strong>
-          <Link to="/challenge" className="button primary small-button">
+          <strong>이번 주 맞춤 문제{weekly != null && ` ${weekly}개`}</strong>
+          <Link to="/challenge/custom" className="button primary small-button">
             풀기
           </Link>
         </article>

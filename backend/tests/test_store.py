@@ -1,6 +1,6 @@
 '''스토어·코인 지갑 테스트'''
 
-from app.models import UserWallet
+from app.models import StoreItem, UserWallet
 from app.store import service
 from tests.conftest import user_id_of
 
@@ -107,6 +107,25 @@ def test_equip_replaces_and_unequip(client, db_session):
     assert res.json()['equipped'] == {'eyewear': 'eye_monocle'}
     res = client.delete('/api/me/avatar/eyewear')
     assert res.json()['equipped'] == {}
+
+
+def test_retired_item_stays_in_closet_only_for_owner(client, db_session):
+    user_id = user_id_of(client, db_session)
+    give_coins(db_session, user_id, free=500)
+    client.post('/api/store/items/eye_monocle/purchase')
+    client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})
+    with db_session() as db:  # 카탈로그에서 빠져 판매 중지된 상황
+        for item_id in ('eye_monocle', 'eye_sunglasses'):
+            db.get(StoreItem, item_id).is_active = False
+        db.commit()
+    items = {i['item_id']: i for i in client.get('/api/store/items').json()}
+    assert items['eye_monocle']['owned'] and items['eye_monocle']['equipped'] and not items['eye_monocle']['on_sale']
+    assert 'eye_sunglasses' not in items  # 가지지 않은 판매 중지 아이템은 목록에 없음
+    assert items['hat_beret']['on_sale']
+    assert client.post('/api/store/items/eye_sunglasses/purchase').status_code == 404
+    client.delete('/api/me/avatar/eyewear')
+    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})  # 다시 입기 가능
+    assert res.json()['equipped'] == {'eyewear': 'eye_monocle'}
 
 
 def test_coin_charge_with_mock_payment(client):

@@ -1,13 +1,14 @@
 // SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기]). screen_spec 6절
 // - 주소: /lesson/today(오늘의 레슨), /lesson/extra(추가 학습), /lesson/{번호}?mode=review(다시 보기)
 // - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04, 맞힌 수·얻은 경험치·새로 받은 배지·코인)
+//   - 코인 내역은 레슨 완료 응답의 coins(사유·금액·횟수)를 줄 이름으로 바꿔 표시. 합계가 나타날 때 헤더 보유 코인 다시 조회
 // - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
 // - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
 //   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
 // - 체험 모드도 같은 레슨 API(시작·답안·완료) 사용. 서버가 비로그인이면 1장 첫 레슨을 체험 세션에 기록 (app/trial.py)
 // - 테스트 문제가 없는 레슨(단어 문항이 아직 없는 단어만 있음)은 카드 다음에 바로 레슨 완료
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
 import { useAuth } from '../auth.jsx'
@@ -56,11 +57,22 @@ function devComplete(lesson, correct) {
     course_completed: false,
     completed_on: null,
     coins: [
-      { label: '레슨 완료', amount: DEV_COIN_LESSON },
-      { label: `단어 정답 ${correct}개 × ${DEV_COIN_PER_CORRECT}`, amount: correct * DEV_COIN_PER_CORRECT },
+      { reason: 'lesson_complete', amount: DEV_COIN_LESSON, count: 1 },
+      { reason: 'word_correct', amount: correct * DEV_COIN_PER_CORRECT, count: correct },
     ],
   }
 }
+
+// 레슨 완료 응답의 코인 내역 { reason, amount, count } → 결과 화면 한 줄 { label, amount }
+// - 단어 정답은 "단어 정답 N개 × 단가", 7일 연속을 한 번에 여러 번 받으면 "× N"
+function coinLabel({ reason, amount, count }) {
+  if (reason === 'word_correct') return `단어 정답 ${count}개 × ${count ? amount / count : 0}`
+  const name = { lesson_complete: '레슨 완료', chapter_complete: '챕터 완료', streak_7: '7일 연속 학습',
+    course_complete: '수료' }[reason] ?? reason
+  return count > 1 ? `${name} × ${count}` : name
+}
+
+const toCoinRows = (coins) => coins.filter((c) => c.amount > 0).map((c) => ({ label: coinLabel(c), amount: c.amount }))
 
 // SCR-02-E00 레슨 구분 태그
 function kindLabel(mode, lesson) {
@@ -114,6 +126,8 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
   // 틀린 단어: 오답과 건너뛴 문항의 단어 (중복 제거)
   const wrongTerms = [...new Set(graded.filter((g) => g.result !== 'correct').map((g) => g.term))]
   const complete = done.data
+  // useMemo: 응답이 바뀔 때만 새 배열을 만듦. CoinRows의 useEffect가 다시 그릴 때마다 처음부터 다시 시작하지 않게 함
+  const coins = useMemo(() => (complete?.coins ? toCoinRows(complete.coins) : []), [complete])
 
   return (
     <>
@@ -136,7 +150,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
             ))}
           </p>
         )}
-        {complete?.coins && <CoinRows coins={complete.coins} onShown={onCoinsShown} />}
+        {coins.length > 0 && <CoinRows coins={coins} onShown={onCoinsShown} />}
       </article>
 
       {/* 체험 모드: 체험한 단어 5개 / 로그인: 틀린 단어(건너뛴 문항 포함) */}
@@ -275,7 +289,8 @@ function LessonFlow({ mode, lessonKey }) {
     try {
       const result = await api.completeLesson(lesson.lesson_id)
       setDone({ data: result, error: null })
-      reload() // 서버가 지급한 코인을 헤더에 반영
+      // 서버가 지급한 코인을 헤더에 반영. 코인 내역이 있으면 합계가 나타날 때(CoinRows) 반영
+      if (!result.coins?.some((c) => c.amount > 0)) reload()
       if (result.course_completed) reloadGraduated() // 수료로 열리는 탭·화면 잠금 해제
     } catch (e) {
       setDone({ data: null, error: e.message })
@@ -343,7 +358,15 @@ function LessonFlow({ mode, lessonKey }) {
         />
       )}
 
-      {finished && <LessonResult mode={mode} words={lesson.words} graded={graded} done={done} onCoinsShown={previewGain} />}
+      {finished && (
+        <LessonResult
+          mode={mode}
+          words={lesson.words}
+          graded={graded}
+          done={done}
+          onCoinsShown={lesson.devFallback ? previewGain : reload}
+        />
+      )}
     </>
   )
 }
