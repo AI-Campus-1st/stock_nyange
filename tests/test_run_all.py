@@ -1,5 +1,6 @@
 '''run_all.py 단계 실행 테스트 (실제 수집 없이 가짜 단계로 확인)'''
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,25 @@ def test_keyboard_interrupt_stops_run():
 
     with pytest.raises(KeyboardInterrupt):
         run_all.run_steps([('stop', stop)])
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def allowed_schedules(text):
+    '''schedule CHECK 허용 목록 (schedule IN (...) 안의 값)'''
+    found = re.search(r"schedule IN \(([^)]*)\)", text)
+    assert found, '제약을 찾지 못함'
+    return set(re.findall(r"'([a-z_]+)'", found.group(1)))
+
+
+@pytest.mark.parametrize('path', ['docs/schema.sql', 'backend/app/models.py'])
+def test_every_schedule_allowed_by_pipeline_runs_check(path):
+    # 주기를 추가하면 pipeline_runs.schedule 제약도 함께 바꿔야 실행 기록이 남음 (마이그레이션 0016)
+    text = (ROOT / path).read_text(encoding='utf-8')
+    if path.endswith('.sql'):
+        text = text[text.index('CREATE TABLE pipeline_runs'):]
+    assert set(run_all.STEPS) <= allowed_schedules(text)
 
 
 def test_every_schedule_has_unique_step_names():
