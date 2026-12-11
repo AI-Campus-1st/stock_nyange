@@ -10,6 +10,7 @@
   - 7일 연속 학습: 레슨(오늘의 레슨, 추가 학습)을 하나라도 완료한 날이 연속 7일, 14일, 21일...이 될 때마다
     - 날짜는 레슨을 시작한 날(learned_on). 참조 키는 7의 배수가 된 날(streak7:날짜)
   - 수료: 수료일을 처음 기록할 때 1번
+  - 응답의 coins는 이 레슨으로 받은 코인 내역 (단어 정답 코인은 채점 때 지급, lesson_coins)
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
 - 배지: 완료할 때마다 조건을 확인해 새 배지 지급, 응답의 new_badges (app.badges)
@@ -35,16 +36,24 @@ from app.auth import get_current_user_id, get_member_or_guest
 from app.chat.state import unlock_quiz
 from app.db import get_db
 from app.errors import AppError
-from app.models import (LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress, UserWord,
-                        UserWordAnswer)
+from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress,
+                        UserWord, UserWordAnswer)
 from app.badges import Badge, award_badges
 from app.store.service import award_coins
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
 EXTRA_DAILY_LIMIT = 4
+COIN_ORDER = ('lesson_complete', 'word_correct', 'chapter_complete', 'streak_7', 'course_complete')
+COMPLETE_REASONS = ('chapter_complete', 'streak_7', 'course_complete')  # 레슨 완료 API 안에서만 지급하는 사유
 
 router = APIRouter(prefix='/api')
+
+
+class CoinGain(BaseModel):
+    reason: str  # lesson_complete / word_correct / chapter_complete / streak_7 / course_complete
+    amount: int  # 이 사유로 받은 코인 합계
+    count: int  # 지급 횟수 (단어 정답이면 코인을 받은 단어 수)
 
 
 class LessonComplete(BaseModel):
@@ -59,6 +68,7 @@ class LessonComplete(BaseModel):
     level: int
     level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (0 ~ XP_PER_LEVEL - 1)
     new_badges: list[Badge]  # 이번 완료로 새로 받은 배지
+    coins: list[CoinGain] = []  # 이 레슨으로 받은 코인 내역 (결과 화면 SCR-02-E04). 받은 사유만, 아래 COIN_ORDER 순서
 
 
 def today_kst() -> date:
@@ -119,6 +129,46 @@ def remaining_extra(db: Session, user_id: int, today: date) -> int:
     return max(EXTRA_DAILY_LIMIT - sum(kind == 'extra' for kind, _ in rows), 0)
 
 
+def lesson_coins(db: Session, user_id: int, progress: UserLessonProgress) -> list[CoinGain]:
+    '''이 레슨으로 받은 코인 내역 (coin_ledger 기준). 이미 완료한 레슨을 다시 요청해도 같은 내역
+
+    - 레슨 완료: 참조 키 lesson:레슨 번호
+    - 단어 정답: 채점 때 지급. 이 레슨에서 맞힌 단어(xp_gained와 같은 기준) 중 그날이 처음 맞힌 날이고 코인 기록이 있는 단어
+    - 챕터 완료, 7일 연속, 수료: 이 레슨 완료 시각부터 다음 레슨 완료 시각 전까지 기록된 지급
+      - 세 사유는 레슨 완료 API 안에서만 지급하므로, 완료 시각 사이의 기록이 이 레슨 완료로 받은 코인
+    '''
+    rows: list[tuple[str, int]] = []  # (사유, 금액)
+    ledger = select(CoinLedger.reason, CoinLedger.amount).where(CoinLedger.user_id == user_id,
+                                                                 CoinLedger.coin_type == 'free')
+    rows += db.execute(ledger.where(CoinLedger.reason == 'lesson_complete',
+                                    CoinLedger.ref_key == f'lesson:{progress.lesson_id}')).all()
+
+    answered = db.execute(select(UserWordAnswer.term, UserWordAnswer.category).where(
+        UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
+        UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct')).all()
+    for term, category in answered:
+        earlier = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
+            UserWordAnswer.user_id == user_id, UserWordAnswer.term == term, UserWordAnswer.category == category,
+            UserWordAnswer.result == 'correct', UserWordAnswer.solved_on < progress.learned_on))
+        if not earlier:
+            rows += db.execute(ledger.where(CoinLedger.reason == 'word_correct',
+                                            CoinLedger.ref_key == f'word:{category}:{term}')).all()
+
+    if progress.completed_at is not None:
+        later = db.scalar(select(func.min(UserLessonProgress.completed_at)).where(
+            UserLessonProgress.user_id == user_id, UserLessonProgress.completed_at > progress.completed_at))
+        window = ledger.where(CoinLedger.reason.in_(COMPLETE_REASONS), CoinLedger.created_at >= progress.completed_at)
+        if later is not None:
+            window = window.where(CoinLedger.created_at < later)
+        rows += db.execute(window).all()
+
+    gains = {}
+    for reason, amount in rows:
+        amount_sum, count = gains.get(reason, (0, 0))
+        gains[reason] = (amount_sum + amount, count + 1)
+    return [CoinGain(reason=r, amount=gains[r][0], count=gains[r][1]) for r in COIN_ORDER if r in gains]
+
+
 def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> LessonComplete:
     lesson = db.get(LearnLesson, lesson_id)
     if lesson is None:
@@ -159,7 +209,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
                           chapter_completed=chapter_completed, unlocked_chapter=unlocked,
                           course_completed=completed_on is not None, completed_on=completed_on,
                           xp_gained=XP_LESSON + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
-                          level_xp=xp % XP_PER_LEVEL, new_badges=new_badges)
+                          level_xp=xp % XP_PER_LEVEL, new_badges=new_badges,
+                          coins=lesson_coins(db, user_id, progress))
 
 
 def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> int:

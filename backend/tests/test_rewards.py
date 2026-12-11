@@ -175,6 +175,40 @@ def test_streak_coin_resets_after_gap_and_fills_gap(db_session):
         assert streak_refs(db, uid) == [f'streak7:{first + timedelta(days=6)}']
 
 
+# --- 레슨 완료 응답의 코인 내역 ---------------------------------------------
+
+
+def coin_rows(result):
+    return [(c.reason, c.amount, c.count) for c in result.coins]
+
+
+def test_complete_response_coins_per_lesson(db_session):
+    '''레슨마다 그 레슨으로 받은 코인만. 마지막 레슨은 챕터·수료 포함, 다시 요청해도 같은 내역'''
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=2)
+        start(db, uid, lessons[0])
+        first = complete_lesson(db, uid, lessons[0], TODAY)
+        assert coin_rows(first) == [('lesson_complete', 10, 1)]
+        start(db, uid, lessons[1], kind='extra')
+        last = complete_lesson(db, uid, lessons[1], TODAY)
+        assert coin_rows(last) == [('lesson_complete', 10, 1), ('chapter_complete', 100, 1),
+                                   ('course_complete', 300, 1)]
+        assert coin_rows(complete_lesson(db, uid, lessons[0], TODAY)) == [('lesson_complete', 10, 1)]
+        assert coin_rows(complete_lesson(db, uid, lessons[1], TODAY)) == coin_rows(last)
+
+
+def test_complete_response_streak_coin(db_session):
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=2)
+        for i in range(6):
+            past_done(db, uid, TODAY - timedelta(days=6 - i))
+        complete_on(db, uid, lessons[0], TODAY)
+        assert coin_rows(complete_lesson(db, uid, lessons[0], TODAY)) == [('lesson_complete', 10, 1),
+                                                                           ('streak_7', 50, 1)]
+
+
 # --- 수료 보상·모의 계좌 ---------------------------------------------------
 
 
