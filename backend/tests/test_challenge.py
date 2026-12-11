@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from app.chat import state
 from app.models import (Glossary, LearnChallengeSet, LearnChapter, LearnLesson, LearnQuestion, RawPrice, StockSector,
-                        UserChallengeAttempt, UserLearning, UserLessonProgress, UserWatchlist)
+                        UserChallengeAttempt, UserLessonProgress)
 from tests.conftest import user_id_of
 
 
@@ -123,7 +123,7 @@ def test_answer_errors(client, db_session, seeded):
     assert client.get('/api/challenge/sets/999999').status_code == 404
 
 
-# ---------- 실데이터 문항·맞춤 문제 ----------
+# ---------- 실데이터 문항 ----------
 
 def seed_prices(db, codes, closes):
     '''종목마다 2026-12-01부터 같은 종가 목록. 업종 대응표에 종목명 등록'''
@@ -182,67 +182,8 @@ def test_realdata_question_order_and_errors(client, db_session, seeded):
     assert get('vol_pick').status_code == 404  # 같은 사례 문항까지 빠져 남은 문항 없음
 
 
-def graduate(db_session, user_id, codes):
-    with db_session() as db:
-        row = db.get(UserLearning, user_id) or UserLearning(user_id=user_id)
-        row.completed_on = date(2026, 11, 1)
-        db.add(row)
-        for code in codes:
-            db.add(UserWatchlist(user_id=user_id, stock_code=code, added_on=date(2026, 11, 1)))
-        db.commit()
-
-
-def add_custom(db, code, prompt, created_at=None, **kw):
-    q = LearnQuestion(purpose='custom', chapter_no=1, qtype='mdd_range', prompt=prompt, choices=['a', 'b'],
-                      answer='1', explanation='해설', stock_code=code, **kw)
-    if created_at:
-        q.created_at = created_at
-    db.add(q)
-    db.flush()
-    return q.question_id
-
-
-def test_custom_questions(client, db_session, seeded):
-    user = seeded['user']
-    assert client.get('/api/me/custom-questions').json()['error']['code'] == 'COURSE_NOT_COMPLETED'
-    graduate(db_session, user, ['000001'])
-    with db_session() as db:
-        seed_prices(db, ['000001'], {'000001': [100, 110]})
-        ok = {'errors': [], 'warnings': ['정답 길이']}
-        q1 = add_custom(db, '000001', '자동 검사 통과', auto_check=ok, case_key='mdd:000001:1',
-                        materials={'chart': 'line', 'stock': '000001', 'mark_date': '2026-12-02'})
-        q2 = add_custom(db, '000001', '검수 완료', reviewed=True)
-        add_custom(db, '000001', '자동 검사 오류', auto_check={'errors': ['보기 중복']})
-        add_custom(db, '000001', '검사 기록 없음')
-        add_custom(db, '000002', '관심 종목 아님', reviewed=True)
-        add_custom(db, '000001', '지난주 생성', reviewed=True, created_at=datetime(2026, 1, 5, tzinfo=timezone.utc))
-        db.commit()
-    body = client.get('/api/me/custom-questions').json()
-    assert [q['prompt'] for q in body['questions']] == ['자동 검사 통과', '검수 완료']
-    first = body['questions'][0]
-    assert first['stock_name'] == '종목000001' and first['result'] is None and 'answer' not in first
-    assert first['chart']['unit'] == 'won' and first['chart']['mark_date'] == '2026-12-02'
-    assert first['chart']['points'] == [{'date': '2026-12-01', '000001': 100.0}, {'date': '2026-12-02', '000001': 110.0}]
-    assert locked(db_session, user)
-
-    post = lambda qid: client.post('/api/challenge/answers', json={'question_id': qid, 'answer': '2'})
-    assert post(q1).json()['result'] == 'wrong'
-    assert locked(db_session, user)  # 목록 마지막 문항 전에는 잠금 유지
-    post(q2)
-    assert not locked(db_session, user)
-    assert [q['result'] for q in client.get('/api/me/custom-questions').json()['questions']] == ['wrong', 'wrong']
-
-
-def test_custom_answer_requires_graduation(client, db_session, seeded):
-    with db_session() as db:
-        qid = add_custom(db, '000001', '검수 완료', reviewed=True)
-        hidden = add_custom(db, '000001', '검사 기록 없음')
-        db.commit()
-    post = lambda q: client.post('/api/challenge/answers', json={'question_id': q, 'answer': '1'})
-    assert post(qid).json()['error']['code'] == 'COURSE_NOT_COMPLETED'
-    graduate(db_session, seeded['user'], [])
-    assert post(qid).json()['result'] == 'correct'
-    assert post(hidden).status_code == 404  # 출제 조건을 못 넘은 문항
+def test_custom_questions_removed(client, seeded):
+    assert client.get('/api/me/custom-questions').status_code == 404  # 맞춤 문제(F-40) 삭제
 
 
 def pause(db_session, *qids):
@@ -250,20 +191,6 @@ def pause(db_session, *qids):
         for qid in qids:
             db.get(LearnQuestion, qid).paused = True
         db.commit()
-
-
-def test_paused_custom_not_served(client, db_session, seeded):
-    graduate(db_session, seeded['user'], ['000001'])
-    with db_session() as db:
-        auto = add_custom(db, '000001', '자동 검사 통과', auto_check={'errors': []})
-        done = add_custom(db, '000001', '검수 완료', reviewed=True)
-        add_custom(db, '000001', '남는 문항', reviewed=True)
-        db.commit()
-    pause(db_session, auto, done)
-    body = client.get('/api/me/custom-questions').json()
-    assert [q['prompt'] for q in body['questions']] == ['남는 문항']
-    for qid in (auto, done):
-        assert client.post('/api/challenge/answers', json={'question_id': qid, 'answer': '1'}).status_code == 404
 
 
 def test_paused_challenge_not_served(client, db_session, seeded):

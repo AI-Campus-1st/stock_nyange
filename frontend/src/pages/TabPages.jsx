@@ -2,19 +2,19 @@
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
 // - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
-//   이번 주 맞춤 문제 수는 맞춤 문제 API(GET /api/me/custom-questions) 문항 수 (learn/learnHome.js)
+//   학습 탭 수료 후 카드의 추천 도전 문제는 도전 목록 API에서 고름 (learn/learnHome.js, challenge/challengeItems.js)
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
+import { challengeItems } from '../challenge/challengeItems.js'
 import { useAuth } from '../auth.jsx'
 import { GoalBar, ProgressBar } from '../components/Progress.jsx'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import { IconLock } from '../components/icons.jsx'
 import { won } from '../graduation/RewardPickModal.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
-import { useGraduated } from '../learn/graduated.jsx'
 import MascotAvatar from '../store/MascotAvatar.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
@@ -114,22 +114,51 @@ function ChapterProgressCard({ chapter }) {
 }
 
 // SCR-01-E03 수료 후 카드 (E01·E02·E04·E05 대신 표시)
-// - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
+// - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형(장 순서), 모두 풀었으면 정답률이 가장 낮은 것
+//   - 추천할 문제가 없거나 불러오지 못했으면 도전 탭으로 안내
 function GraduatedCard({ info }) {
-  const account = info.account?.stock ? info.account : null
+  const pick = info.challenge
   return (
     <article className="panel block block-lime lesson-card">
-      <p className="eyebrow">수료 후 학습</p>
-      <p className="lesson-card-title">이번 주 내 종목 맞춤 문제 {info.weeklyQuestions}개</p>
-      <Link to="/challenge" className="button primary">
-        풀기
-      </Link>
+      <p className="eyebrow">수료 후 학습 · 추천 도전 문제</p>
+      {pick ? (
+        <>
+          <p className="lesson-card-title">{pick.title}</p>
+          <p className="small">
+            {pick.chapter}장 · {pick.kind} · {pick.meta} ·{' '}
+            {pick.reason === 'new' ? '아직 풀지 않았어요' : `정답률 ${pick.correct_rate}%로 가장 낮아요`}
+          </p>
+          <Link to={pick.to} className="button primary">
+            풀기
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="lesson-card-title">배운 단어를 실제 자료로 확인해 보세요</p>
+          <Link to="/challenge" className="button primary">
+            도전 탭으로
+          </Link>
+        </>
+      )}
+    </article>
+  )
+}
+
+// SCR-01-E06 모의 계좌·관심 종목 카드 (수료 후, E03 아래)
+// - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
+// - 두 버튼 모두 프로필 탭(SCR-08)으로 이동
+// - 바탕은 연보라(block-lilac), 버튼은 검은색(primary). 위 추천 카드(연두)와 구분
+function GraduatedLinksCard({ info }) {
+  const account = info.account?.stock ? info.account : null
+  return (
+    <article className="panel block block-lilac">
+      <p className="eyebrow">내 계좌·관심 종목</p>
       <div className="actions">
-        <Link to="/profile" className="button">
+        <Link to="/profile" className="button primary">
           모의 계좌
           {account && ` ${account.stock} ${account.returnPct > 0 ? '+' : ''}${account.returnPct}%`}
         </Link>
-        <Link to="/profile" className="button">
+        <Link to="/profile" className="button primary">
           관심 종목
         </Link>
       </div>
@@ -154,12 +183,15 @@ export function LearnPage() {
     )
   }
 
-  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도. 수료 후는 E03만
+  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도. 수료 후는 E03 → E06
   return (
     <section className="page">
       <h1 className="page-title">학습</h1>
       {data.graduated ? (
-        <GraduatedCard info={data.afterGraduation} />
+        <>
+          <GraduatedCard info={data.afterGraduation} />
+          <GraduatedLinksCard info={data.afterGraduation} />
+        </>
       ) : (
         <>
           <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
@@ -178,27 +210,7 @@ export function LearnPage() {
 
 /* ---------- SCR-04 도전 탭 ---------- */
 
-// 순서: E01 안내 → E03 내 종목(수료 전에도 같은 자리에 잠금) → E02 챕터별 목록형 (장 제목을 눌러 접고 펼침, 처음에는 모두 접힘)
-// 챕터의 자료 세트와 실데이터 유형을 목록 행 모양으로
-function challengeItems(ch) {
-  const sets = ch.sets.map((x) => ({
-    ...x,
-    id: `set-${x.set_id}`,
-    to: `/challenge/sets/${x.set_id}`,
-    kind: '자료 세트',
-    meta: `${x.question_count}문항`,
-  }))
-  const types = ch.types.map((x) => ({
-    ...x,
-    to: x.data_status === 'ok' ? `/challenge/types/${x.qtype}` : null,
-    id: `type-${x.qtype}`,
-    kind: '실데이터',
-    title: x.name,
-    meta: x.data_status === 'ok' ? `${x.question_count}문항` : '문항 준비 중',
-  }))
-  return [...sets, ...types]
-}
-
+// 순서: E01 안내 → E02 챕터별 목록형 (장 제목을 눌러 접고 펼침, 처음에는 모두 접힘)
 // SCR-04-E02 한 장의 상자. 장 제목 줄 전체가 접기·펼치기 버튼이고, 목록(또는 잠금 안내)은 펼친 장만 그림
 function ChallengeChapter({ ch, expanded, onToggle }) {
   const items = ch.open ? challengeItems(ch) : []
@@ -296,9 +308,7 @@ function useOpenChapters() {
 }
 
 function ChallengeBody() {
-  const { graduated } = useGraduated()
   const { openChapters, toggleChapter } = useOpenChapters()
-  const [customCount, setCustomCount] = useState(null) // 이번 주 맞춤 문제 수 (GET /api/me/custom-questions)
   const [types, setTypes] = useState(null) // GET /api/challenge/types
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -315,42 +325,9 @@ function ChallengeBody() {
     }
   }, [reload])
 
-  useEffect(() => {
-    if (!graduated) return
-    let alive = true
-    api
-      .customQuestions()
-      .then((c) => alive && setCustomCount(c.questions.length))
-      .catch(() => alive && setCustomCount(null))
-    return () => {
-      alive = false
-    }
-  }, [graduated])
-
   return (
     <>
       <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
-
-      {graduated ? (
-        <article className="panel block block-lilac">
-          <p className="eyebrow">내 종목</p>
-          <div className="row-between">
-            <strong className="panel-title">
-              이번 주 맞춤 문제{customCount != null && ` ${customCount}개`}
-            </strong>
-            <Link to="/challenge/custom" className="button primary">
-              풀기
-            </Link>
-          </div>
-        </article>
-      ) : (
-        <article className="panel panel-soft row-between">
-          <strong>내 종목</strong>
-          <span className="lock-text small">
-            <IconLock /> 수료 후 열려요
-          </span>
-        </article>
-      )}
 
       {error && <ErrorState message={error.message} onRetry={() => setReload((n) => n + 1)} />}
       {!error && !types && <Loading />}
@@ -616,12 +593,6 @@ function ProfileSections({ data, user }) {
             </Link>
           </span>
         </div>
-        <p className="small">
-          이번 주 맞춤 문제 {p.watchlist.weeklyQuestions}개{' '}
-          <Link to="/challenge" className="small">
-            풀기
-          </Link>
-        </p>
         {watch.loading && <Loading lines={2} />}
         {watch.error && <p className="small muted">관심 종목을 불러오지 못했어요 · {watch.error}</p>}
         <ul className="watch-list">

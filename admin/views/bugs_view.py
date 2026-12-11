@@ -15,8 +15,8 @@ STATUS = {'new': '새 제보', 'in_progress': '확인 중', 'resolved': '해결'
 CATEGORY = {'error': '오류', 'display': '화면 표시', 'content': '내용(문제·단어)', 'other': '기타'}
 REASON = {'wrong_answer': '정답이 틀렸어요', 'ambiguous_choices': '보기가 헷갈려요',
           'data_mismatch': '자료가 맞지 않아요', 'other': '기타'}
-PURPOSE = {'word': '단어 문항', 'challenge': '도전', 'custom': '맞춤 문제'}
-SERVING = {'paused': '중지', 'reviewed': '중', 'auto': '중 (자동 검사)', 'waiting': '검수 대기'}
+PURPOSE = {'word': '단어 문항', 'challenge': '도전'}
+SERVING = {'paused': '중지', 'reviewed': '중', 'waiting': '검수 대기'}
 
 
 def render():
@@ -128,8 +128,6 @@ def question_tab(admins):
             st.warning('출제 중지 (재개 전까지 출제·재출제하지 않음)')
         elif state == 'reviewed':
             st.success('출제 중 (검수 완료)')
-        elif state == 'auto':
-            st.success('출제 중 (검수 전, 자동 검사 통과한 맞춤 문제)')
         else:
             st.info('출제 안 함 (검수 대기)')
     ticket_form('question', r, admins)
@@ -150,7 +148,7 @@ def serving_form(r):
             if after == 'waiting':
                 st.warning('검수 전 문항이라 재개해도 출제되지 않아요. 검수를 마친 뒤 출제돼요')
         else:
-            st.caption('중지하면 이 문항은 재개 전까지 오늘의 레슨·도전·맞춤 문제·다시 나올 문제에 나오지 않아요')
+            st.caption('중지하면 이 문항은 재개 전까지 오늘의 레슨·도전·다시 나올 문제에 나오지 않아요')
         reason = st.text_input('사유', max_chars=200)
         if st.form_submit_button(label):
             with connection() as conn:
