@@ -20,6 +20,7 @@ class StoreItemOut(BaseModel):
     owned: bool
     equipped: bool
     on_sale: bool  # 판매 중지된 보유 아이템은 False (스토어 탭에서 숨기고 옷장에만 표시)
+    unlock_chapter: int | None = None  # 장 완료 해금 아이템이면 받는 장 번호 (구매 불가)
 
 
 class PurchaseOut(BaseModel):

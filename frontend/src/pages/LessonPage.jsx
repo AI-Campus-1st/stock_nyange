@@ -150,6 +150,17 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
             ))}
           </p>
         )}
+        {complete?.reward_items?.length > 0 && (
+          <p className="small">
+            냥이 꾸미기 아이템을 받았어요{' '}
+            {complete.reward_items.map((i) => (
+              <span key={i.item_id} className="tag">
+                {i.name}
+              </span>
+            ))}{' '}
+            <Link to="/store">입혀 보기</Link>
+          </p>
+        )}
         {coins.length > 0 && <CoinRows coins={coins} onShown={onCoinsShown} />}
       </article>
 

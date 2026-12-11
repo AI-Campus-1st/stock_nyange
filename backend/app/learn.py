@@ -7,6 +7,7 @@
     - 답한 문제 = 그 문항 단어의 마지막 답안일(user_words.last_answered_on)이 레슨 시작일 이후. 삭제된 문항은 제외
 - 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
 - 코인: 레슨 완료, 챕터 완료, 7일 연속 학습, 수료 보상 (같은 사건은 1번만, store.service.award_coins)
+- 장 완료 해금 아이템: 챕터를 끝내면 그 장의 냥이 꾸미기 아이템 지급, 응답의 reward_items (store.service.grant_chapter_items)
   - 7일 연속 학습: 레슨(오늘의 레슨, 추가 학습)을 하나라도 완료한 날이 연속 7일, 14일, 21일...이 될 때마다
     - 날짜는 레슨을 시작한 날(learned_on). 참조 키는 7의 배수가 된 날(streak7:날짜)
   - 수료: 수료일을 처음 기록할 때 1번
@@ -39,7 +40,7 @@ from app.errors import AppError
 from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress,
                         UserWord, UserWordAnswer)
 from app.badges import Badge, award_badges, community_open
-from app.store.service import award_coins
+from app.store.service import award_coins, grant_chapter_items
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
@@ -56,6 +57,11 @@ class CoinGain(BaseModel):
     count: int  # 지급 횟수 (단어 정답이면 코인을 받은 단어 수)
 
 
+class RewardItem(BaseModel):
+    item_id: str
+    name: str
+
+
 class LessonComplete(BaseModel):
     lesson_id: int
     remaining_extra: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이면 0
@@ -68,6 +74,7 @@ class LessonComplete(BaseModel):
     level: int
     level_xp: int  # 현재 레벨 안에서 쌓인 경험치 (0 ~ XP_PER_LEVEL - 1)
     new_badges: list[Badge]  # 이번 완료로 새로 받은 배지
+    reward_items: list[RewardItem] = []  # 이번 장 완료로 받은 냥이 꾸미기 아이템 (결과 화면 안내)
     coins: list[CoinGain] = []  # 이 레슨으로 받은 코인 내역 (결과 화면 SCR-02-E04). 받은 사유만, 아래 COIN_ORDER 순서
 
 
@@ -195,8 +202,11 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
 
     chapter_completed = remaining_lessons(db, user_id, LearnLesson.chapter_no == lesson.chapter_no) == 0
     unlocked = None
+    reward_items = []
     if chapter_completed:
         award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
+        reward_items = [RewardItem(item_id=i.item_id, name=i.name)
+                        for i in grant_chapter_items(db, user_id, {lesson.chapter_no})]
         unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
     completed_on = update_completion(db, user_id, today)
     new_badges = award_badges(db, user_id, today)
@@ -209,7 +219,7 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
                           chapter_completed=chapter_completed, unlocked_chapter=unlocked,
                           course_completed=completed_on is not None, completed_on=completed_on,
                           xp_gained=XP_LESSON + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
-                          level_xp=xp % XP_PER_LEVEL, new_badges=new_badges,
+                          level_xp=xp % XP_PER_LEVEL, new_badges=new_badges, reward_items=reward_items,
                           coins=lesson_coins(db, user_id, progress))
 
 

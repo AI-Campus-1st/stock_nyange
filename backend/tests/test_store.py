@@ -1,6 +1,8 @@
 '''스토어·코인 지갑 테스트'''
 
-from app.models import StoreItem, UserWallet
+from datetime import datetime, timezone
+
+from app.models import LearnChapter, LearnLesson, StoreItem, UserItem, UserLessonProgress, UserWallet
 from app.store import service
 from tests.conftest import user_id_of
 
@@ -71,11 +73,11 @@ def test_purchase_uses_free_coins_first(client, db_session):
 def test_purchase_twice_rejected(client, db_session):
     user_id = user_id_of(client, db_session)
     give_coins(db_session, user_id, free=500)
-    assert client.post('/api/store/items/neck_scarf/purchase').status_code == 200
-    res = client.post('/api/store/items/neck_scarf/purchase')
+    assert client.post('/api/store/items/neck_medal/purchase').status_code == 200
+    res = client.post('/api/store/items/neck_medal/purchase')
     assert res.status_code == 409
     assert res.json()['error']['code'] == 'ALREADY_OWNED'
-    assert client.get('/api/me/wallet').json()['free_coins'] == 420
+    assert client.get('/api/me/wallet').json()['free_coins'] == 400
 
 
 def test_unknown_item(client):
@@ -86,26 +88,26 @@ def test_unknown_item(client):
 def test_equip_requires_ownership_and_slot(client, db_session):
     user_id = user_id_of(client, db_session)
     give_coins(db_session, user_id, free=500)
-    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_sunglasses'})
+    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})
     assert res.status_code == 403
-    client.post('/api/store/items/eye_sunglasses/purchase')
-    res = client.put('/api/me/avatar/hat', json={'item_id': 'eye_sunglasses'})
+    client.post('/api/store/items/eye_monocle/purchase')
+    res = client.put('/api/me/avatar/hat', json={'item_id': 'eye_monocle'})
     assert res.status_code == 422
-    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_sunglasses'})
-    assert res.json() == {'equipped': {'eyewear': 'eye_sunglasses'}}
+    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})
+    assert res.json() == {'equipped': {'eyewear': 'eye_monocle'}}
     items = {i['item_id']: i for i in client.get('/api/store/items').json()}
-    assert items['eye_sunglasses']['owned'] and items['eye_sunglasses']['equipped']
+    assert items['eye_monocle']['owned'] and items['eye_monocle']['equipped']
 
 
 def test_equip_replaces_and_unequip(client, db_session):
     user_id = user_id_of(client, db_session)
     give_coins(db_session, user_id, free=500)
-    client.post('/api/store/items/eye_sunglasses/purchase')
-    client.post('/api/store/items/eye_monocle/purchase')
-    client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_sunglasses'})
-    res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})
-    assert res.json()['equipped'] == {'eyewear': 'eye_monocle'}
-    res = client.delete('/api/me/avatar/eyewear')
+    client.post('/api/store/items/hat_beret/purchase')
+    client.post('/api/store/items/hat_crown/purchase')
+    client.put('/api/me/avatar/hat', json={'item_id': 'hat_beret'})
+    res = client.put('/api/me/avatar/hat', json={'item_id': 'hat_crown'})
+    assert res.json()['equipped'] == {'hat': 'hat_crown'}
+    res = client.delete('/api/me/avatar/hat')
     assert res.json()['equipped'] == {}
 
 
@@ -115,14 +117,14 @@ def test_retired_item_stays_in_closet_only_for_owner(client, db_session):
     client.post('/api/store/items/eye_monocle/purchase')
     client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})
     with db_session() as db:  # 카탈로그에서 빠져 판매 중지된 상황
-        for item_id in ('eye_monocle', 'eye_sunglasses'):
+        for item_id in ('eye_monocle', 'hat_crown'):
             db.get(StoreItem, item_id).is_active = False
         db.commit()
     items = {i['item_id']: i for i in client.get('/api/store/items').json()}
     assert items['eye_monocle']['owned'] and items['eye_monocle']['equipped'] and not items['eye_monocle']['on_sale']
-    assert 'eye_sunglasses' not in items  # 가지지 않은 판매 중지 아이템은 목록에 없음
+    assert 'hat_crown' not in items  # 가지지 않은 판매 중지 아이템은 목록에 없음
     assert items['hat_beret']['on_sale']
-    assert client.post('/api/store/items/eye_sunglasses/purchase').status_code == 404
+    assert client.post('/api/store/items/hat_crown/purchase').status_code == 404
     client.delete('/api/me/avatar/eyewear')
     res = client.put('/api/me/avatar/eyewear', json={'item_id': 'eye_monocle'})  # 다시 입기 가능
     assert res.json()['equipped'] == {'eyewear': 'eye_monocle'}
@@ -216,3 +218,48 @@ def test_concurrent_first_requests_create_one_user(tmp_path):
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+# --- 장 완료 해금 아이템 ----------------------------------------------------
+
+
+def finish_chapter(db_session, user_id, chapter_no):
+    '''그 장 레슨 1개를 만들고 완료 기록 (레슨 완료 API를 거치지 않은 기존 회원 상황)'''
+    with db_session() as db:
+        if db.get(LearnChapter, chapter_no) is None:
+            db.add(LearnChapter(chapter_no=chapter_no, title=f'{chapter_no}장', required_for_completion=True))
+        lesson = LearnLesson(chapter_no=chapter_no, seq=1, title='레슨', drafted_by='team', reviewed=True)
+        db.add(lesson)
+        db.flush()
+        db.add(UserLessonProgress(user_id=user_id, lesson_id=lesson.lesson_id, session_kind='today',
+                                  learned_on=datetime(2026, 12, 1).date(), question_ids=[],
+                                  completed_at=datetime(2026, 12, 1, tzinfo=timezone.utc)))
+        db.commit()
+
+
+def test_unlock_items_not_for_sale(client, db_session):
+    user_id = user_id_of(client, db_session)
+    give_coins(db_session, user_id, free=500)
+    items = {i['item_id']: i for i in client.get('/api/store/items').json()}
+    assert {k: items[k]['unlock_chapter'] for k in ('neck_scarf', 'hand_newspaper', 'eye_sunglasses')} == {
+        'neck_scarf': 1, 'hand_newspaper': 2, 'eye_sunglasses': 3}
+    assert items['hat_beret']['unlock_chapter'] is None
+    assert not items['neck_scarf']['owned'] and items['neck_scarf']['on_sale']  # 잠금 표시로 스토어에 남음
+    res = client.post('/api/store/items/neck_scarf/purchase')
+    assert res.status_code == 403 and res.json()['error']['code'] == 'ITEM_NOT_FOR_SALE'
+    assert client.get('/api/me/wallet').json()['free_coins'] == 500
+
+
+def test_unlock_items_granted_when_store_opens(client, db_session):
+    '''기능 전에 장을 끝낸 회원도 스토어 목록을 불러오면 받음. 끝내지 않은 장의 아이템은 받지 않음'''
+    user_id = user_id_of(client, db_session)
+    finish_chapter(db_session, user_id, 1)
+    finish_chapter(db_session, user_id, 2)
+    items = {i['item_id']: i for i in client.get('/api/store/items').json()}
+    assert items['neck_scarf']['owned'] and items['hand_newspaper']['owned'] and not items['eye_sunglasses']['owned']
+    client.get('/api/store/items')  # 다시 불러와도 중복 지급 없음
+    with db_session() as db:
+        assert db.query(UserItem).filter(UserItem.user_id == user_id).count() == 2
+    res = client.put('/api/me/avatar/neck', json={'item_id': 'neck_scarf'})
+    assert res.json() == {'equipped': {'neck': 'neck_scarf'}}
+    assert client.get('/api/me/wallet').json()['total_coins'] == 0  # 코인 변화 없음
