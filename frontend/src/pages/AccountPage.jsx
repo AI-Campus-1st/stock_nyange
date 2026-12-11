@@ -4,7 +4,7 @@
 // - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) POP-08을 임시 비밀번호 입력란과 함께 열기
-// - 개발 모드 패널: 학습 상태 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
+// - 개발 모드 패널(개발 서버에서만): 학습 상태 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BugReportModal from '../account/BugReportModal.jsx'
@@ -137,54 +137,57 @@ export default function AccountPage() {
         </div>
       )}
 
-      <article className="panel devpanel">
-        <p className="muted small">개발 모드 (예시 데이터 전환)</p>
-        {/* LLM 키가 없는 로컬 백엔드에서 챗봇 확인용. 끄면 실제 오류 화면([다시 시도]) 확인 */}
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={chatSample}
-            onChange={(e) => {
-              setChatSample(e.target.checked)
-              setChatSampleState(e.target.checked)
-            }}
-          />
-          챗봇 예시 답변 사용 (LLM 연결 실패 시)
-        </label>
-        {/* 단어장 API 구현 전: 배운 단어가 없을 때의 안내 확인용 */}
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={wordsEmpty}
-            onChange={(e) => {
-              setWordsEmpty(e.target.checked)
-              setWordsEmptyState(e.target.checked)
-            }}
-          />
-          단어장 빈 상태 보기 (예시 단어 숨김)
-        </label>
-        {/* 학습 API 연동 전: 학습·도전·프로필 탭의 예시 데이터 상태 전환 */}
-        <fieldset className="stage-switch">
-          <legend className="small">학습 상태 미리보기 (예시 데이터)</legend>
-          <div className="chips">
-            {STAGES.map((s) => (
-              <button key={s.id} type="button" aria-pressed={stage === s.id} onClick={() => setStage(s.id)}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-          {/* 프로필 탭 챕터 지도의 레슨 목록 구현 전: 레슨 다시 보기 진입 경로 */}
-          <Link to="/lesson/1?mode=review" className="button">
-            레슨 다시 보기(SCR-02) 미리보기
-          </Link>
-          {/* 결과 화면(SCR-02) [수료 확인하기]는 학습 API 연동 후 사용: 수료 화면 진입 경로 */}
-          {stage === 'graduated' && (
-            <Link to="/graduation" className="button">
-              수료 화면(SCR-05) 미리보기
+      {/* 개발 서버에서만 표시 (운영 빌드에서는 import.meta.env.DEV가 false라 코드째 빠짐) */}
+      {import.meta.env.DEV && (
+        <article className="panel devpanel">
+          <p className="muted small">개발 모드 (예시 데이터 전환)</p>
+          {/* LLM 키가 없는 로컬 백엔드에서 챗봇 확인용. 끄면 실제 오류 화면([다시 시도]) 확인 */}
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={chatSample}
+              onChange={(e) => {
+                setChatSample(e.target.checked)
+                setChatSampleState(e.target.checked)
+              }}
+            />
+            챗봇 예시 답변 사용 (LLM 연결 실패 시)
+          </label>
+          {/* 단어장 API 구현 전: 배운 단어가 없을 때의 안내 확인용 */}
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={wordsEmpty}
+              onChange={(e) => {
+                setWordsEmpty(e.target.checked)
+                setWordsEmptyState(e.target.checked)
+              }}
+            />
+            단어장 빈 상태 보기 (예시 단어 숨김)
+          </label>
+          {/* 학습 API 연동 전: 학습·도전·프로필 탭의 예시 데이터 상태 전환 */}
+          <fieldset className="stage-switch">
+            <legend className="small">학습 상태 미리보기 (예시 데이터)</legend>
+            <div className="chips">
+              {STAGES.map((s) => (
+                <button key={s.id} type="button" aria-pressed={stage === s.id} onClick={() => setStage(s.id)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {/* 프로필 탭 챕터 지도의 레슨 목록 구현 전: 레슨 다시 보기 진입 경로 */}
+            <Link to="/lesson/1?mode=review" className="button">
+              레슨 다시 보기(SCR-02) 미리보기
             </Link>
-          )}
-        </fieldset>
-      </article>
+            {/* 결과 화면(SCR-02) [수료 확인하기]는 학습 API 연동 후 사용: 수료 화면 진입 경로 */}
+            {stage === 'graduated' && (
+              <Link to="/graduation" className="button">
+                수료 화면(SCR-05) 미리보기
+              </Link>
+            )}
+          </fieldset>
+        </article>
+      )}
 
       {modal?.type === 'login' && <LoginModal initialTab={modal.tab} onClose={close} onDone={handleLoggedIn} />}
       {modal?.type === 'newPassword' && (
