@@ -71,15 +71,25 @@ def recent_login_failures(conn, username, minutes=security.LOGIN_LOCK_MINUTES):
     return row['n']
 
 
+USERNAME_MAX = 30  # admin_users.username, admin_audit_logs.username 열 길이 (VARCHAR(30))
+
+
 def login(conn, username, password):
-    '''성공하면 관리자 dict, 실패하면 (None, 사유). 실패·성공 모두 감사 기록'''
+    '''성공하면 관리자 dict, 실패하면 (None, 사유). 실패·성공 모두 감사 기록
+
+    - 아이디가 USERNAME_MAX자를 넘으면 그런 관리자는 없으므로 실패. 앞 USERNAME_MAX자를 잠금 확인·실패 기록 키로 사용
+      (그대로 기록하면 열 길이를 넘어 INSERT 오류)
+    '''
     username = (username or '').strip()
-    if security.is_locked(recent_login_failures(conn, username)):
+    too_long = len(username) > USERNAME_MAX
+    key = username[:USERNAME_MAX]
+    if security.is_locked(recent_login_failures(conn, key)):
         return None, f'로그인 실패가 많아 {security.LOGIN_LOCK_MINUTES}분 동안 잠겼어요'
-    row = conn.execute('SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
-                       (username,)).fetchone()
+    row = None if too_long else conn.execute(
+        'SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
+        (username,)).fetchone()
     if row is None or not row['is_active'] or not security.verify_password(row['password_hash'], password or ''):
-        audit(conn, {'username': username or '(빈 아이디)'}, 'login_failed')
+        audit(conn, {'username': key or '(빈 아이디)'}, 'login_failed', detail={'username_too_long': True} if too_long else None)
         conn.commit()
         return None, '아이디 또는 비밀번호가 맞지 않아요'
     conn.execute('UPDATE admin_users SET last_login_at = now() WHERE admin_id = %s', (row['admin_id'],))
