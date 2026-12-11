@@ -8,12 +8,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
-import Modal from '../components/Modal.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
-import WordCard from '../lesson/WordCard.jsx'
-import { useGlossary } from '../glossary/glossary.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { PrereqChips, TermModal } from './PrereqTerms.jsx'
 
 /* ---------- 자료 (제목 영역 + 접을 수 있는 본문) ---------- */
 
@@ -58,41 +56,6 @@ function SetPassage({ set, open, onToggle }) {
         </div>
       )}
     </section>
-  )
-}
-
-/* ---------- 선수 용어 칩과 단어 카드 ---------- */
-
-function PrereqChips({ prereq, onPick }) {
-  if (!prereq?.length) return null
-  return (
-    <div className="prereq">
-      <span className="small muted">먼저 알아 둘 단어</span>
-      {prereq.map((p) => (
-        <button key={`${p.term}-${p.category}`} type="button" className="chip-button" onClick={() => onPick(p)}>
-          {p.term}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function TermModal({ term, onClose }) {
-  // 용어 사전을 불러오기 전이거나 사전에 없는 용어면 안내만
-  const word = useGlossary()?.byTerm.get(term.term)
-  return (
-    <Modal title="단어 카드" onClose={onClose}>
-      {word ? (
-        <>
-          <WordCard word={word} />
-          <p className="small muted">
-            분류 · {word.subcategory ? `${word.category} > ${word.subcategory}` : word.category}
-          </p>
-        </>
-      ) : (
-        <p className="muted">{term.term} 풀이를 준비 중이에요</p>
-      )}
-    </Modal>
   )
 }
 
