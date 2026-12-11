@@ -321,7 +321,7 @@ Nov 30, 2026 · @안현우
 | 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 무작위 토큰(`secrets.token_urlsafe(32)`)을 `HttpOnly`·`SameSite=Lax` 쿠키 `sn_session`으로 전달하고(운영은 `Secure`), 테이블의 세션 ID는 토큰의 SHA-256 해시만 저장. 로그인·가입할 때마다 새 세션 ID 발급(세션 고정 방지). 로그인 세션 연장은 마지막 연장 후 1시간이 지난 요청에서만 기록. 정지된 계정의 세션은 삭제 후 `403 ACCOUNT_SUSPENDED`. 만료 세션은 배치에서 주기적으로 삭제 |
 | 세션 만료 | 체험: 만료 시각 없는 쿠키(창을 닫으면 브라우저가 삭제)로 전달하고, 서버의 `expires_at`은 마지막 요청 후 24시간. 로그인: 쿠키와 `expires_at` 모두 마지막 요청 후 30일, 요청할 때마다 연장. 만료된 세션 요청은 체험이면 `UI-SESSION-EXPIRED`, 로그인이면 `401`(`UI-AUTH-EXPIRED`). 만료된 세션 행(로그인·체험·개발용)은 가입·로그인에 성공할 때 함께 삭제 |
 | 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자·밑줄(_)(밑줄만으로는 불가, 공백·다른 특수문자 불가), 영문 대소문자 구분 없이 중복 판정(`uq_users_nickname_lower`, 중복 `409 NICKNAME_TAKEN`), 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422 INVALID_NICKNAME` / `422 INVALID_PASSWORD`. 비밀번호는 Argon2id 해시 저장(관리자 웹과 같은 방식). 이메일·실명·전화번호 미수집. 가입하면 바로 로그인. 로그인 실패는 닉네임이 없을 때와 비밀번호가 틀릴 때 같은 문구(`401 LOGIN_FAILED`). 정지 계정(`users.status = suspended`)은 비밀번호가 맞을 때만 `403 ACCOUNT_SUSPENDED`로 알림 |
-| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제. 가입·로그인에 성공할 때 15분이 지난 실패 기록 전체 삭제 |
+| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제. 가입·로그인에 성공할 때 15분이 지난 실패 기록 전체 삭제. IP는 접속 주소이고, 접속 주소가 신뢰 프록시(`TRUSTED_PROXIES`)면 `X-Forwarded-For`를 오른쪽부터 보며 신뢰 프록시가 아닌 첫 주소 사용(클라이언트가 넣은 왼쪽 값과 신뢰 프록시가 아닌 곳의 헤더는 무시). 프록시 설정은 9-3 |
 | 요청 위조(CSRF) 방어 | `SameSite=Lax` 쿠키 + 변경 요청(POST·PUT·PATCH·DELETE)의 `Origin` 헤더 확인. `Origin`이 있으면 `ALLOWED_ORIGINS`에 있는 주소만 허용(`403 ORIGIN_NOT_ALLOWED`), 없는 요청(앱 밖 도구)은 통과. Vite 개발 서버와 nginx는 `/api`를 넘길 때 `Host` 헤더를 backend 주소로 바꾸므로 `Host` 비교 대신 허용 주소 목록 사용. 화면과 API가 같은 주소라 CSRF 토큰을 따로 주고받지 않음 |
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
 | 비밀번호 변경 | 계정 화면(SCR-09) POP-11. 현재 비밀번호 확인 후 새 비밀번호 저장(가입 규칙과 같고 현재 값과 같으면 거절). 현재 비밀번호가 틀리면 `400 WRONG_PASSWORD`, 실패 횟수는 로그인 시도 제한과 같이 셈. 성공하면 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 |
@@ -1265,6 +1265,10 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | `admin` | `./admin` 빌드 (Streamlit 관리자 웹) | 127.0.0.1:8502 → 8501 (외부 미개방, SSH 터널) | 상시 (`admin` 프로필) | - |
 
 - 모든 상시 서비스 `restart: unless-stopped`. EC2 보안 그룹은 80·443(및 관리용 22)만 개방
+- 클라이언트 IP 전달: backend는 nginx를 거친 요청만 받으므로 접속 주소가 모두 nginx 주소. 그대로 쓰면 로그인 시도 제한의 IP 기준(15분 20회)이 전체 사용자에게 걸림 (6-4)
+  - nginx `/api` 위치에 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`와 `proxy_set_header X-Real-IP $remote_addr;` 설정
+  - backend `.env`의 `TRUSTED_PROXIES`에 nginx 컨테이너 주소 대역 지정 (Compose 네트워크 대역, 예: `172.18.0.0/16`. `docker network inspect`로 확인하거나 Compose `networks`에 대역 고정)
+  - backend 포트(8000)는 외부에 열지 않음 (nginx를 거치지 않는 접속 경로 차단)
 - PWA 설치와 서비스 워커는 HTTPS에서만 동작(로컬 개발의 `localhost`는 예외). 배포 시 도메인과 Let's Encrypt TLS 인증서를 nginx에 적용하고 80은 443으로 전환 (도메인 이름은 배포 시점에 결정, 11-2)
 - 서비스 워커는 앱 틀·정적 파일만 캐시하고 `/api` 응답은 캐시하지 않음 (학습 기록·채점은 항상 서버 기준). 새 버전 배포 시 캐시 갱신 확인
 - EC2 권장 사양: t3.medium(메모리 4GB) 이상 (PostgreSQL + pgvector, FastAPI, nginx 동시 실행)
