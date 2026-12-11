@@ -5,6 +5,12 @@ import { api } from '../api.js'
 import MascotAvatar from './MascotAvatar.jsx'
 import { SLOTS, SLOT_NAME } from './catalog.js'
 
+// 구매 실패 중 화면 목록이 서버보다 뒤처졌다는 뜻의 오류 코드: 안내와 함께 목록을 다시 불러옴
+// - ALREADY_OWNED: 다른 기기에서 이미 산 아이템
+// - ITEM_NOT_FOUND: 운영자가 판매를 중지한 아이템 (다시 불러오면 스토어에서 빠지고 옷장에만 남음)
+// - ITEM_NOT_FOR_SALE: 장 완료로 받는 아이템 (다시 불러오면 받은 경우 보유로 표시)
+const RELOAD_ON_ERROR = new Set(['ALREADY_OWNED', 'ITEM_NOT_FOUND', 'ITEM_NOT_FOR_SALE'])
+
 // 목적격 조사: 마지막 글자에 받침이 있으면 '을', 없으면 '를'. 한글로 끝나지 않으면 '을(를)'
 function withObject(word) {
   const code = word.charCodeAt(word.length - 1) - 0xac00
@@ -55,8 +61,8 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
       setMessage({ type: 'ok', text: successText })
     } catch (e) {
       setMessage({ type: 'error', text: e.message, code: e.code })
-      // 다른 기기에서 이미 산 아이템: 화면 목록이 서버보다 뒤처졌으므로 다시 불러옴
-      if (e.code === 'ALREADY_OWNED') await load()
+      // 화면 목록이 서버보다 뒤처진 경우 다시 불러옴 (RELOAD_ON_ERROR)
+      if (RELOAD_ON_ERROR.has(e.code)) await load()
     } finally {
       setBusy(false)
     }
