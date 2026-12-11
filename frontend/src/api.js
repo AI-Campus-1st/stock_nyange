@@ -63,6 +63,8 @@ export const api = {
 
   // 학습 탭 (SCR-01): 오늘의 레슨, 추가 학습, 주간 목표, 챕터 진도
   learnToday: () => request('/api/learn/today'),
+  // 학습 탭 레슨 목록 (SCR-01-E07): 장별 레슨과 완료 여부
+  learnChapters: () => request('/api/learn/chapters'),
   // 프로필 탭 (SCR-08, F-34·F-38). learning params: { month: 'YYYY-MM', offset, limit }
   profile: () => request('/api/me/profile'),
   learning: (params = {}) => request(`/api/me/learning?${new URLSearchParams(params)}`),
