@@ -107,10 +107,13 @@ def create_admin(conn, username, display_name, password):
 def change_admin_password(conn, admin, current, new):
     '''비밀번호 변경. 성공하면 None, 실패하면 오류 문구
     - 다른 브라우저에 열려 있던 같은 관리자의 화면은 다음 갱신 때 로그아웃 (app.py가 비밀번호 해시 변경을 확인)
+    - 현재 비밀번호와 같은 값은 거절 (회원 앱 비밀번호 변경의 SAME_PASSWORD와 같은 규칙)
     '''
     row = conn.execute('SELECT password_hash FROM admin_users WHERE admin_id = %s', (admin['admin_id'],)).fetchone()
     if row is None or not security.verify_password(row['password_hash'], current):
         return '현재 비밀번호가 맞지 않아요'
+    if new == current:
+        return '현재 비밀번호와 다른 비밀번호로 정해 주세요'
     conn.execute('UPDATE admin_users SET password_hash = %s WHERE admin_id = %s', (security.hash_password(new), admin['admin_id']))
     audit(conn, admin, 'admin_password_change', 'admin', admin['admin_id'])
     conn.commit()
