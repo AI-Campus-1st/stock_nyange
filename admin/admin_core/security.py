@@ -17,7 +17,8 @@ TEMP_PASSWORD_LENGTH = 12
 TEMP_PASSWORD_HOURS = 24
 ADMIN_PASSWORD_MIN = 10
 LOGIN_FAIL_LIMIT = 5          # 관리자 로그인 실패 허용 횟수
-LOGIN_LOCK_MINUTES = 15       # 위 횟수를 넘으면 이 시간 동안 같은 아이디 로그인 차단
+LOGIN_FAIL_WINDOW_MINUTES = 15  # 이 시간 안에 위 횟수만큼 실패하면 잠금
+LOGIN_LOCK_MINUTES = 15       # 잠금 시간: 횟수를 채운 실패 시각부터 같은 아이디 로그인 차단
 
 _AMBIGUOUS = set('0O1lI')
 TEMP_ALPHABET = ''.join(c for c in string.ascii_letters + string.digits if c not in _AMBIGUOUS)
@@ -61,6 +62,22 @@ def admin_password_problem(password, password2):
     return None
 
 
-def is_locked(recent_failures, limit=LOGIN_FAIL_LIMIT):
-    '''최근 LOGIN_LOCK_MINUTES 동안의 실패 횟수로 로그인 차단 여부 판단'''
-    return recent_failures >= limit
+def lock_remaining(failures, now, limit=LOGIN_FAIL_LIMIT,
+                   window=timedelta(minutes=LOGIN_FAIL_WINDOW_MINUTES), lock=timedelta(minutes=LOGIN_LOCK_MINUTES)):
+    '''남은 잠금 시간(timedelta). 잠기지 않았으면 None
+
+    - failures: 실패 시각 목록 (오래된 순)
+    - 연속한 limit회 실패가 window 안에 들면, 그 마지막 실패(limit번째) 시각부터 lock 동안 잠금
+    - 가장 오래된 실패가 window를 벗어나도 잠금 끝 시각까지는 유지 (최근 실패 횟수만 세면 일찍 풀림)
+    - 잠긴 동안의 시도는 기록하지 않으므로(db.login) 잠금이 끝나면 다시 limit회 실패해야 잠김
+    '''
+    ends = [failures[i] + lock for i in range(limit - 1, len(failures))
+            if failures[i] - failures[i - limit + 1] <= window]
+    end = max(ends, default=None)
+    return end - now if end and end > now else None
+
+
+def lock_message(remaining):
+    '''잠금 안내 문구. 남은 시간은 분 단위로 올림 (30초 남으면 1분)'''
+    minutes = max(1, -(-int(remaining.total_seconds()) // 60))
+    return f'로그인 실패가 많아 잠겼어요. {minutes}분 뒤에 다시 시도해 주세요'
