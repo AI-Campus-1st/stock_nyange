@@ -6,7 +6,10 @@
   - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING (화면이 부르는 API에서만 확인)
     - 답한 문제 = 그 문항 단어의 마지막 답안일(user_words.last_answered_on)이 레슨 시작일 이후. 삭제된 문항은 제외
 - 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
-- 코인: 레슨 완료, 챕터 완료 보상 (같은 레슨·챕터는 1번만, store.service.award_coins)
+- 코인: 레슨 완료, 챕터 완료, 7일 연속 학습, 수료 보상 (같은 사건은 1번만, store.service.award_coins)
+  - 7일 연속 학습: 레슨(오늘의 레슨, 추가 학습)을 하나라도 완료한 날이 연속 7일, 14일, 21일...이 될 때마다
+    - 날짜는 레슨을 시작한 날(learned_on). 참조 키는 7의 배수가 된 날(streak7:날짜)
+  - 수료: 수료일을 처음 기록할 때 1번
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
 - 배지: 완료할 때마다 조건을 확인해 새 배지 지급, 응답의 new_badges (app.badges)
@@ -85,7 +88,27 @@ def update_completion(db: Session, user_id: int, today: date) -> date | None:
         db.add(learning)
     learning.completed_on = today
     db.commit()
+    award_coins(db, user_id, 'course_complete', 'course')
     return today
+
+
+def award_streak_coins(db: Session, user_id: int, day: date) -> None:
+    '''day에 레슨을 완료한 직후 호출. day가 든 연속 학습 구간에서 7의 배수 번째 날마다 7일 연속 코인 지급
+
+    - 연속 학습일: 레슨(종류 무관)을 하나라도 완료한 학습일(learned_on)이 하루도 빠짐없이 이어진 날들
+    - 비어 있던 날을 나중에 채워 두 구간이 이어질 수 있어, day 뒤쪽 날짜까지 구간 전체를 확인
+    - 이미 지급한 날은 award_coins가 참조 키로 걸러냄
+    '''
+    days = set(db.scalars(select(UserLessonProgress.learned_on).where(
+        UserLessonProgress.user_id == user_id, UserLessonProgress.completed_at.is_not(None))))
+    first = day
+    while first - timedelta(days=1) in days:
+        first -= timedelta(days=1)
+    d = day
+    while d in days:
+        if ((d - first).days + 1) % 7 == 0:
+            award_coins(db, user_id, 'streak_7', f'streak7:{d.isoformat()}')
+        d += timedelta(days=1)
 
 
 def remaining_extra(db: Session, user_id: int, today: date) -> int:
@@ -103,7 +126,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     progress = db.get(UserLessonProgress, (user_id, lesson_id))
     if progress is None:
         raise AppError(409, 'LESSON_NOT_STARTED', '레슨을 먼저 시작해 주세요')
-    if progress.completed_at is None:
+    first_completion = progress.completed_at is None
+    if first_completion:
         progress.completed_at = datetime.now(timezone.utc)
         add_xp(db, user_id, XP_LESSON)
         if progress.session_kind == 'today':
@@ -116,6 +140,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
             update_streak(db, user_id, progress.learned_on, done_days)
         db.commit()
     award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
+    if first_completion:
+        award_streak_coins(db, user_id, progress.learned_on)
 
     chapter_completed = remaining_lessons(db, user_id, LearnLesson.chapter_no == lesson.chapter_no) == 0
     unlocked = None
