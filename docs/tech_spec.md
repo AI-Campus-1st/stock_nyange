@@ -424,11 +424,12 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 진입 | 하단 [프로필] 탭(SCR-08)의 [냥이 꾸미기] 버튼 또는 탭 화면 헤더의 보유 코인(SCR-00-E08) → SCR-12. 코인 잔액(학습 코인 · 충전 코인)·충전 버튼은 SCR-12 위쪽에 표시. 보유 코인 합계는 모든 화면 헤더(SCR-00-E08)에도 표시하고, 레슨 결과에서 코인을 받으면 헤더 값 갱신 (`GET /api/me/wallet`) |
-| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
+| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림, 장 완료 해금 아이템이면 `unlock_chapter`), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
 | 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
 | 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
 | 적립 (F-51) | `award_coins(user_id, reason, ref_key)`를 서버 내부에서만 호출(레슨 완료 API 등). 사유별 금액은 카탈로그 `earn_rules`. 같은 사유·참조는 `coin_ledger` UNIQUE 키로 1회만 지급. 클라이언트가 직접 적립하는 API 없음 |
 | 구매 (F-50) | 판매 중 아이템 확인 → 보유 여부 확인 → 지갑 행 잠금(SELECT ... FOR UPDATE) → 잔액 확인 → 원장(음수) 기록·잔액 차감·보유 추가를 한 트랜잭션에서 처리. 동시 구매는 `user_items` 기본 키로 1회만 성공 |
+| 장 완료 해금 아이템 | 카탈로그에 `unlock_chapter`가 있는 아이템(1장 빨간 목도리 `neck_scarf`, 2장 경제 신문 `hand_newspaper`, 3장 선글라스 `eye_sunglasses`)은 구매 불가(`403 ITEM_NOT_FOR_SALE`). 그 장의 검수 완료 레슨을 모두 끝내면 `user_items`에 무료 지급(코인 원장 기록 없음). 레슨 완료 API가 장을 끝낼 때 지급하고, `GET /api/store/items`가 완료한 장을 확인해 빠진 아이템도 지급(기능 전에 장을 끝낸 회원, 수료한 회원 포함). 이미 코인으로 산 회원은 그대로 보유 |
 | 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
 | 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
 | 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
@@ -724,8 +725,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
-| GET | `/api/store/items` | 아이템 목록과 보유·착용·판매 여부(`on_sale`). 판매 중인 아이템과, 판매 중지됐어도 이미 가진 아이템 | 로그인 | F-50 |
-| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
+| GET | `/api/store/items` | 아이템 목록과 보유·착용·판매 여부(`on_sale`), 장 완료 해금 아이템이면 받는 장 번호(`unlock_chapter`, 아니면 `null`). 판매 중인 아이템과, 판매 중지됐어도 이미 가진 아이템. 조회 때 완료한 장의 해금 아이템 중 빠진 것을 지급 | 로그인 | F-50 |
+| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `403 ITEM_NOT_FOR_SALE`(장 완료 해금 아이템), `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
 | GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-50 |
 | PUT | `/api/me/avatar/{slot}` | 착용 (`item_id`). `403 ITEM_NOT_OWNED`, `422 SLOT_MISMATCH` | 로그인 | F-50 |
 | DELETE | `/api/me/avatar/{slot}` | 착용 해제 | 로그인 | F-50 |
@@ -787,6 +788,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - `xp_gained`는 이 레슨에서 얻은 경험치: 레슨 완료 20 + 그 레슨 문제 중 기록에 반영된 정답 수 × 10. 이미 완료한 레슨을 다시 요청해도 같은 값을 응답하지만 경험치는 다시 주지 않음
 - `xp`는 누적 경험치, `level`은 `xp // 100 + 1`, `level_xp`는 현재 레벨 안에서 쌓인 경험치(`xp % 100`)
 - `new_badges`는 이번 완료로 새로 받은 배지 (없으면 빈 목록)
+- `reward_items`는 이번 장 완료로 받은 냥이 꾸미기 아이템(`item_id`, `name`). 장을 끝낸 레슨이 아니거나 이미 가진 아이템이면 빈 목록
 
 ```json
 {
@@ -800,7 +802,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
   "xp": 230,
   "level": 3,
   "level_xp": 30,
-  "new_badges": [{"code": "chapter_1", "name": "1장 완료", "earned_on": "2026-12-09"}]
+  "new_badges": [{"code": "chapter_1", "name": "1장 완료", "earned_on": "2026-12-09"}],
+  "reward_items": []
 }
 ```
 
@@ -1181,6 +1184,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `INVALID_CURSOR` | 422 | 커뮤니티 목록의 `cursor` 형식이 잘못됨 (심화) |
 | `ALREADY_REPORTED` | 409 | 같은 대상 중복 신고 또는 본인 글 신고 (심화) |
 | `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
+| `ITEM_NOT_FOR_SALE` | 403 | 장 완료 해금 아이템 구매 (그 장을 끝내면 무료 지급) |
 | `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
 | `INSUFFICIENT_COINS` | 409 | 코인 부족 (부족한 개수 안내) |
 | `ITEM_NOT_OWNED` | 403 | 보유하지 않은 아이템 착용 |

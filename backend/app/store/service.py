@@ -3,6 +3,9 @@
 - 잔액 변경은 반드시 원장(coin_ledger) 기록과 같은 트랜잭션에서 수행
 - 잔액 행은 SELECT ... FOR UPDATE로 잠가 동시 구매 시 잔액이 음수가 되지 않게 함
 - 같은 적립·구매·충전이 두 번 처리되지 않도록 원장 UNIQUE 키와 상태 값으로 막음
+- 장 완료 해금 아이템(catalog.unlock_items)은 구매 대신 지급 (grant_chapter_items)
+  - 레슨 완료 API가 장을 끝낼 때 지급하고, 스토어 목록을 불러올 때도 완료한 장을 확인해 빠진 아이템 지급
+  - 기능 전에 장을 끝낸 회원과 수료해 더 완료할 레슨이 없는 회원도 받음
 '''
 
 import uuid
@@ -12,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.badges import done_chapters
 from app.errors import AppError
 from app.models import CoinLedger, CoinOrder, StoreItem, UserEquipped, UserItem, UserWallet
 from app.payments import PaymentProvider
@@ -77,15 +81,38 @@ def coin_history(db: Session, user_id: int, limit: int = 50) -> list[dict]:
 # --- 스토어 -----------------------------------------------------------------
 
 
+def grant_chapter_items(db: Session, user_id: int, chapters: set[int]) -> list[StoreItem]:
+    '''완료한 장의 해금 아이템 중 아직 없는 것을 지급하고 새로 준 아이템 반환 (커밋은 호출한 쪽에서)'''
+    unlocks = catalog.unlock_items()
+    wanted = sorted((ch, item_id) for item_id, ch in unlocks.items() if ch in chapters)
+    owned = set(db.scalars(select(UserItem.item_id).where(UserItem.user_id == user_id,
+                                                          UserItem.item_id.in_([i for _, i in wanted]))))
+    new = []
+    for _, item_id in wanted:
+        item = db.get(StoreItem, item_id)
+        if item_id in owned or item is None:  # 이미 가짐 (구매했던 회원 포함) 또는 카탈로그 동기화 전
+            continue
+        try:
+            with db.begin_nested():  # 동시 요청이 먼저 지급하면 이 부분만 되돌림
+                db.add(UserItem(user_id=user_id, item_id=item_id))
+        except IntegrityError:
+            continue
+        new.append(item)
+    return new
+
+
 def list_items(db: Session, user_id: int) -> list[dict]:
     '''판매 중인 아이템 + 판매 중지됐어도 이미 가진 아이템 (옷장에서 계속 착용, screen_spec SCR-12)'''
+    grant_chapter_items(db, user_id, done_chapters(db, user_id))
+    db.commit()
+    unlocks = catalog.unlock_items()
     owned = set(db.scalars(select(UserItem.item_id).where(UserItem.user_id == user_id)))
     equipped = {e.item_id for e in db.scalars(select(UserEquipped).where(UserEquipped.user_id == user_id))}
     items = db.scalars(select(StoreItem).where(or_(StoreItem.is_active.is_(True), StoreItem.item_id.in_(owned)))
                        .order_by(StoreItem.sort_order))
     return [{'item_id': i.item_id, 'slot': i.slot, 'name': i.name, 'description': i.description,
              'price': i.price, 'owned': i.item_id in owned, 'equipped': i.item_id in equipped,
-             'on_sale': i.is_active} for i in items]
+             'on_sale': i.is_active, 'unlock_chapter': unlocks.get(i.item_id)} for i in items]
 
 
 def purchase_item(db: Session, user_id: int, item_id: str) -> dict:
@@ -93,6 +120,9 @@ def purchase_item(db: Session, user_id: int, item_id: str) -> dict:
     item = db.get(StoreItem, item_id)
     if item is None or not item.is_active:
         raise AppError(404, 'ITEM_NOT_FOUND', '판매 중인 아이템이 아니에요')
+    chapter = catalog.unlock_items().get(item_id)
+    if chapter is not None:
+        raise AppError(403, 'ITEM_NOT_FOR_SALE', f'{chapter}장을 마치면 받는 아이템이에요')
     if db.get(UserItem, (user_id, item_id)) is not None:
         raise AppError(409, 'ALREADY_OWNED', '이미 가지고 있는 아이템이에요')
 

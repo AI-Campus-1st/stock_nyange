@@ -43,7 +43,7 @@
       "svg": "<path d='M160 430 Q470 360 730 420 L790 1130 Q470 1180 120 1130 Z' fill='#f4d03f' opacity='0.93'/><g fill='#b7950b'><circle cx='460' cy='560' r='14'/><circle cx='460' cy='700' r='14'/><circle cx='460' cy='840' r='14'/><circle cx='460' cy='980' r='14'/></g>"
     },
     {
-      "item_id": "neck_scarf", "slot": "neck", "name": "빨간 목도리", "price": 80, "sort_order": 50,
+      "item_id": "neck_scarf", "slot": "neck", "name": "빨간 목도리", "price": 80, "unlock_chapter": 1, "sort_order": 50,
       "description": "포근한 겨울 목도리",
       "svg": "<path d='M350 380 Q480 450 610 360 L620 425 Q480 515 345 445 Z' fill='#d6453d'/><path d='M540 425 L595 610 L530 620 L500 445 Z' fill='#b83228'/>"
     },
@@ -53,7 +53,7 @@
       "svg": "<path d='M420 400 L470 555 L520 400' fill='none' stroke='#2e6fd6' stroke-width='18'/><circle cx='470' cy='585' r='44' fill='#f2c230' stroke='#a87a00' stroke-width='6'/><circle cx='470' cy='585' r='24' fill='none' stroke='#a87a00' stroke-width='4'/>"
     },
     {
-      "item_id": "eye_sunglasses", "slot": "eyewear", "name": "선글라스", "price": 90, "sort_order": 70,
+      "item_id": "eye_sunglasses", "slot": "eyewear", "name": "선글라스", "price": 90, "unlock_chapter": 3, "sort_order": 70,
       "description": "햇빛 강한 날의 필수품",
       "svg": "<ellipse cx='410' cy='282' rx='60' ry='46' fill='#1d1d2b' opacity='0.92'/><ellipse cx='538' cy='232' rx='60' ry='46' fill='#1d1d2b' opacity='0.92'/><line x1='466' y1='268' x2='484' y2='246' stroke='#1d1d2b' stroke-width='10'/>"
     },
@@ -73,7 +73,7 @@
       "svg": "<ellipse cx='470' cy='120' rx='200' ry='82' fill='#c0392b' transform='rotate(-14 470 120)'/><circle cx='478' cy='40' r='16' fill='#922b21'/>"
     },
     {
-      "item_id": "hand_newspaper", "slot": "handheld", "name": "경제 신문", "price": 60, "sort_order": 110,
+      "item_id": "hand_newspaper", "slot": "handheld", "name": "경제 신문", "price": 60, "unlock_chapter": 2, "sort_order": 110,
       "description": "오늘의 경제 뉴스",
       "svg": "<g transform='rotate(-10 620 780)'><rect x='545' y='680' width='160' height='200' fill='#fdfcf5' stroke='#555555' stroke-width='5'/><rect x='560' y='700' width='130' height='26' fill='#333333'/><g stroke='#999999' stroke-width='6'><line x1='560' y1='750' x2='690' y2='750'/><line x1='560' y1='780' x2='690' y2='780'/><line x1='560' y1='810' x2='650' y2='810'/><line x1='560' y1='840' x2='690' y2='840'/></g></g>"
     },
