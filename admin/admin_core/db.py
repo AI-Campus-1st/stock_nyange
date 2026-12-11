@@ -89,6 +89,13 @@ def login(conn, username, password):
     return admin, None
 
 
+def admin_state(conn, admin_id):
+    '''로그인 유지 확인용 관리자 계정 상태 {'is_active', 'password_hash'}. 계정이 없으면 None
+    - 화면을 다시 그릴 때마다 호출해 비활성화·비밀번호 변경을 반영 (app.py)
+    '''
+    return conn.execute('SELECT is_active, password_hash FROM admin_users WHERE admin_id = %s', (admin_id,)).fetchone()
+
+
 def create_admin(conn, username, display_name, password):
     row = conn.execute('INSERT INTO admin_users (username, display_name, password_hash) VALUES (%s, %s, %s) RETURNING admin_id',
                        (username, display_name, security.hash_password(password))).fetchone()
@@ -98,6 +105,9 @@ def create_admin(conn, username, display_name, password):
 
 
 def change_admin_password(conn, admin, current, new):
+    '''비밀번호 변경. 성공하면 None, 실패하면 오류 문구
+    - 다른 브라우저에 열려 있던 같은 관리자의 화면은 다음 갱신 때 로그아웃 (app.py가 비밀번호 해시 변경을 확인)
+    '''
     row = conn.execute('SELECT password_hash FROM admin_users WHERE admin_id = %s', (admin['admin_id'],)).fetchone()
     if row is None or not security.verify_password(row['password_hash'], current):
         return '현재 비밀번호가 맞지 않아요'
@@ -474,7 +484,8 @@ def serving_state(q):
 def set_question_serving(conn, admin, question_id, serve, reason):
     '''문항 출제 중지(serve = False) 또는 재개(True). 사유 필수
     - 중지: paused = TRUE (검수 여부는 그대로, 문항 재적재가 바꾸지 않음)
-    - 재개: paused = FALSE, 재검수 완료로 reviewed = TRUE와 검수자·시각 기록
+    - 재개: paused = FALSE만 바꿔 중지 전 출제 상태로 되돌림 (검수 여부·검수자·시각은 그대로)
+      - 검수 전(waiting) 문항은 재개해도 출제되지 않음
     '''
     if not reason:
         return '사유를 입력해 주세요'
@@ -483,11 +494,7 @@ def set_question_serving(conn, admin, question_id, serve, reason):
         return '문항을 찾지 못했어요'
     if row['paused'] != serve:
         return '이미 그 상태예요'
-    if serve:
-        conn.execute('''UPDATE learn_questions SET paused = FALSE, reviewed = TRUE, reviewed_by = %s, reviewed_at = now()
-                        WHERE question_id = %s''', (admin['username'], question_id))
-    else:
-        conn.execute('UPDATE learn_questions SET paused = TRUE WHERE question_id = %s', (question_id,))
+    conn.execute('UPDATE learn_questions SET paused = %s WHERE question_id = %s', (not serve, question_id))
     audit(conn, admin, 'question_resume' if serve else 'question_pause', 'question', question_id, {'reason': reason})
     conn.commit()
     return None
