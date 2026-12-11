@@ -103,9 +103,13 @@ export default function AccountPage() {
       <article className="panel account-head">
         <img src="/icons/mascot_face.webp" alt="" width="56" height="56" />
         {isLoggedIn ? (
-          <p>
-            <strong>{user.nickname}</strong> 님으로 이용 중이에요
-          </p>
+          <div>
+            <p>
+              <strong>{user.nickname}</strong> 님으로 이용 중이에요
+            </p>
+            {/* SCR-09-E02 가입일 (한국 시간 기준) */}
+            {user.joinedOn && <p className="small muted">가입일 {user.joinedOn}</p>}
+          </div>
         ) : (
           <p>체험 모드예요. 로그인하면 기록이 저장돼요</p>
         )}
