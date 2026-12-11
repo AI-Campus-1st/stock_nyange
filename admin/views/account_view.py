@@ -27,10 +27,13 @@ def render():
                 else:
                     with connection() as conn:
                         error = db.change_admin_password(conn, admin(), current, new)
+                        state = None if error else db.admin_state(conn, admin()['admin_id'])
                     if error:
                         st.error(error)
                     else:
-                        st.success('비밀번호를 바꿨어요')
+                        # 이 화면은 로그인 유지: 저장한 해시를 새 값으로 바꿈 (다른 브라우저의 화면만 로그아웃, app.py)
+                        st.session_state.admin_password_hash = state['password_hash']
+                        st.success('비밀번호를 바꿨어요. 다른 브라우저에 열려 있던 관리자 화면은 로그아웃돼요')
     st.subheader('감사 기록')
     action = st.selectbox('작업 종류', ACTIONS)
     with connection() as conn:
