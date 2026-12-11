@@ -34,9 +34,12 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
     load()
   }, [load])
 
+  // 판매 중지 아이템은 스토어에서 숨기고 옷장에만 표시
   const visible = useMemo(
     () =>
-      items.filter((i) => (tab === 'closet' ? i.owned : i.on_sale))  // 판매 중지 아이템은 스토어에서 숨기고 옷장에만.filter((i) => slotFilter === 'all' || i.slot === slotFilter),
+      items
+        .filter((i) => (tab === 'closet' ? i.owned : i.on_sale))
+        .filter((i) => slotFilter === 'all' || i.slot === slotFilter),
     [items, tab, slotFilter],
   )
 
