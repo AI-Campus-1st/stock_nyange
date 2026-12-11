@@ -992,7 +992,7 @@ CREATE INDEX idx_question_reports_status ON question_reports (status, created_at
 -- - running으로 남은 행은 실행 중이거나 비정상 종료된 단계
 CREATE TABLE pipeline_runs (
     run_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'local')),
+    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'community', 'local')), -- run_all.py --schedule 값
     step            VARCHAR(40)  NOT NULL,            -- run_all.py STEPS 이름 (예: collect_prices)
     status          VARCHAR(10)  NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'failed')),
     started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),

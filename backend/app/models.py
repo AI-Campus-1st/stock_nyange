@@ -185,7 +185,7 @@ class PipelineRun(Base):
 
     __tablename__ = 'pipeline_runs'
     __table_args__ = (
-        CheckConstraint("schedule IN ('daily', 'weekly', 'local')", name='ck_pipeline_runs_schedule'),
+        CheckConstraint("schedule IN ('daily', 'weekly', 'community', 'local')", name='ck_pipeline_runs_schedule'),
         CheckConstraint("status IN ('running', 'success', 'failed')", name='ck_pipeline_runs_status'),
     )
 
