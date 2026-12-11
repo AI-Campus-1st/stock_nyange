@@ -6,7 +6,7 @@
 //   - 받았는지 여부: GET /api/me/mock-account 응답(받음) / REWARD_NOT_CLAIMED 오류(아직 안 받음)
 //   - 보상 API 병합 전(개발 서버에 API 없음)에는 "아직 안 받음"으로 시작. 개발 모드 지급 결과는 이 화면을 떠나면 사라짐
 // - E03 다음 단계: [관심 종목 등록하기] → SCR-06, [도전 보기] → SCR-04
-// - 흐름 화면(AppLayout variant="flow"): 탭 바 없이 [닫기]
+// - 탭 화면(AppLayout variant="tabs"): 하단 탭 바·챗봇 버튼 표시 (screen_spec 4절)
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'

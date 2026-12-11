@@ -47,18 +47,19 @@ export default function App() {
             <Route path="account" element={<AccountPage />} />
             <Route path="store" element={<StoreScreen />} />
             <Route path="watchlist" element={<WatchlistPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Route>
-          <Route element={<AppLayout variant="flow" />}>
-            <Route path="lesson/:lessonId" element={<LessonPage />} />
             <Route path="graduation" element={<GraduationPage />} />
-            <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
-            <Route path="challenge/types/:qtype" element={<RealDataPage />} />
             <Route path="stocks/:code/peers" element={
                 <Suspense fallback={<Loading />}>
                   <PeersPage />
                 </Suspense>
               } />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+          {/* 흐름 화면은 레슨(SCR-02)과 도전 문제 풀이(SCR-04-E04·E06)만 (screen_spec 4절) */}
+          <Route element={<AppLayout variant="flow" />}>
+            <Route path="lesson/:lessonId" element={<LessonPage />} />
+            <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
+            <Route path="challenge/types/:qtype" element={<RealDataPage />} />
           </Route>
         </Routes>
       </BrowserRouter>
