@@ -101,9 +101,9 @@ def test_api_requires_login(client):
     assert TestClient(app).get('/api/analyst/sectors').status_code == 401
 
 
-def test_api_requires_graduation(client):
+def test_api_requires_community_access(client):
     res = client.get('/api/analyst/sectors')
-    assert res.status_code == 403 and res.json()['error']['code'] == 'COURSE_NOT_COMPLETED'
+    assert res.status_code == 403 and res.json()['error']['code'] == 'COMMUNITY_LOCKED'
 
 
 def test_api_summary_headline(client, db_session):

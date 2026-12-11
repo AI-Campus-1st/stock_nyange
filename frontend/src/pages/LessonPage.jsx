@@ -291,7 +291,8 @@ function LessonFlow({ mode, lessonKey }) {
       setDone({ data: result, error: null })
       // 서버가 지급한 코인을 헤더에 반영. 코인 내역이 있으면 합계가 나타날 때(CoinRows) 반영
       if (!result.coins?.some((c) => c.amount > 0)) reload()
-      if (result.course_completed) reloadGraduated() // 수료로 열리는 탭·화면 잠금 해제
+      // 수료나 2주 연속 배지로 열리는 탭·화면 잠금 해제
+      if (result.course_completed || result.new_badges?.some((b) => b.code === 'streak_2')) reloadGraduated()
     } catch (e) {
       setDone({ data: null, error: e.message })
     }

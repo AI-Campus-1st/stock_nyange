@@ -38,7 +38,7 @@ from app.db import get_db
 from app.errors import AppError
 from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress,
                         UserWord, UserWordAnswer)
-from app.badges import Badge, award_badges
+from app.badges import Badge, award_badges, community_open
 from app.store.service import award_coins
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
@@ -217,6 +217,13 @@ def get_graduated_user_id(user_id: int = Depends(get_current_user_id), db: Sessi
     '''수료 사용자만 통과시키는 의존성'''
     if db.scalar(select(UserLearning.completed_on).where(UserLearning.user_id == user_id)) is None:
         raise AppError(403, 'COURSE_NOT_COMPLETED', '1~3장을 모두 마치면 열려요')
+    return user_id
+
+
+def get_community_user_id(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)) -> int:
+    '''커뮤니티 이용 회원만 통과시키는 의존성: 수료했거나 2주 연속 배지가 있음 (app.badges.community_open)'''
+    if not community_open(db.get(UserLearning, user_id)):
+        raise AppError(403, 'COMMUNITY_LOCKED', '주간 목표를 2주 연속 달성하거나 1~3장을 모두 마치면 열려요')
     return user_id
 
 
