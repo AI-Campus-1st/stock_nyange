@@ -10,7 +10,7 @@
   - 표시 기간(1개월) 안에 만든 요약본만. 오늘 생성이 실패했으면 직전 요약본을 생성일과 함께 응답
   - 한 줄 요약(headline, SCR-10-E11)은 같은 요약본 행의 값. 없으면 null
 - 조회일은 한국 시간 기준 날짜
-- 수료 사용자만 (커뮤니티 탭 이용 조건. 비로그인 401, 수료 전 403 COURSE_NOT_COMPLETED)
+- 커뮤니티가 열린 회원만 (커뮤니티 탭 이용 조건: 수료 또는 2주 연속 배지. 비로그인 401, 그 밖 403 COMMUNITY_LOCKED)
 
 관심 종목 의견 (POP-10)
 - 최근 1주일(7일, 경계일 포함) 안의 증권사별 최신 의견. 없으면 기간과 관계없이 그 종목의 가장 최신 의견 1건(latest_only)
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
-from app.learn import get_graduated_user_id
+from app.learn import get_community_user_id
 from app.models import MartAnalystSummary, RawAnalystOpinion, UserWatchlist
 
 SECTOR_OPINIONS = ['비중확대', '중립', '비중축소']
@@ -142,7 +142,7 @@ def stock_opinions(db: Session, stock_code: str, today: date) -> StockOpinionLis
 
 
 @router.get('/analyst/sectors', response_model=SectorOpinionList)
-def get_sector_opinions(_: int = Depends(get_graduated_user_id), db: Session = Depends(get_db)):
+def get_sector_opinions(_: int = Depends(get_community_user_id), db: Session = Depends(get_db)):
     return sector_opinions(db, datetime.now(KST).date())
 
 

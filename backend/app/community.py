@@ -1,7 +1,7 @@
 '''커뮤니티 게시판: 글·댓글·좋아요와 등록·수정 판별 (F-46, F-47, F-49, docs/tech_spec.md 6-8)
 
 권한
-- 모든 기능이 수료 사용자만 (get_graduated_user_id: 비로그인 401, 수료 전 403 COURSE_NOT_COMPLETED)
+- 모든 기능이 커뮤니티가 열린 회원만: 수료했거나 2주 연속 배지가 있음 (get_community_user_id: 비로그인 401, 그 밖 403 COMMUNITY_LOCKED)
 - 수정·삭제는 본인 글·댓글만 (403 FORBIDDEN)
 - 숨긴 글·댓글은 작성자 본인에게만 보이고, 다른 회원에게는 없는 글과 같음 (404 POST_NOT_FOUND)
 
@@ -45,7 +45,7 @@ from sqlalchemy.orm import Session
 from app.analyst import KST, months_before
 from app.db import get_db
 from app.errors import AppError
-from app.learn import get_graduated_user_id
+from app.learn import get_community_user_id
 from app.chat.llm import LLMClient
 from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityReport,
                         CommunityRestriction, StockSector, User)
@@ -428,66 +428,66 @@ def report(db: Session, user_id: int, body: ReportIn) -> None:
 
 # ---------- 라우터 ----------
 
-Graduated = Annotated[int, Depends(get_graduated_user_id)]
+Member = Annotated[int, Depends(get_community_user_id)]
 Db = Annotated[Session, Depends(get_db)]
 Moderator = Annotated[LLMClient | None, Depends(get_moderation_llm)]
 
 
 @router.get('/community/posts', response_model=PostPage)
-def get_posts(user_id: Graduated, db: Db, stock: str | None = None,
+def get_posts(user_id: Member, db: Db, stock: str | None = None,
               sort: Literal['popular', 'latest'] = 'popular', cursor: str | None = None):
     return list_posts(db, user_id, stock or None, sort, cursor)
 
 
 @router.get('/me/community/posts', response_model=PostPage)
-def get_my_posts(user_id: Graduated, db: Db, cursor: str | None = None):
+def get_my_posts(user_id: Member, db: Db, cursor: str | None = None):
     return my_posts(db, user_id, cursor)
 
 
 @router.get('/community/posts/{post_id}', response_model=PostDetail)
-def get_post(post_id: int, user_id: Graduated, db: Db):
+def get_post(post_id: int, user_id: Member, db: Db):
     return post_detail(db, user_id, find_post(db, user_id, post_id))
 
 
 @router.post('/community/posts', response_model=PostDetail, status_code=201)
-def post_post(body: PostIn, user_id: Graduated, db: Db, llm: Moderator):
+def post_post(body: PostIn, user_id: Member, db: Db, llm: Moderator):
     return post_detail(db, user_id, create_post(db, llm, user_id, body))
 
 
 @router.patch('/community/posts/{post_id}', response_model=PostDetail)
-def patch_post(post_id: int, body: PostIn, user_id: Graduated, db: Db, llm: Moderator):
+def patch_post(post_id: int, body: PostIn, user_id: Member, db: Db, llm: Moderator):
     return post_detail(db, user_id, edit_post(db, llm, user_id, post_id, body))
 
 
 @router.delete('/community/posts/{post_id}', status_code=204)
-def delete_post(post_id: int, user_id: Graduated, db: Db):
+def delete_post(post_id: int, user_id: Member, db: Db):
     db.delete(own_post(db, user_id, post_id))  # 댓글·좋아요 등은 DB의 ON DELETE CASCADE로 함께 삭제
     db.commit()
     return Response(status_code=204)
 
 
 @router.post('/community/posts/{post_id}/comments', response_model=CommentItem, status_code=201)
-def post_comment(post_id: int, body: CommentIn, user_id: Graduated, db: Db, llm: Moderator):
+def post_comment(post_id: int, body: CommentIn, user_id: Member, db: Db, llm: Moderator):
     return add_comment(db, llm, user_id, post_id, body)
 
 
 @router.patch('/community/comments/{comment_id}', response_model=CommentItem)
-def patch_comment(comment_id: int, body: CommentIn, user_id: Graduated, db: Db, llm: Moderator):
+def patch_comment(comment_id: int, body: CommentIn, user_id: Member, db: Db, llm: Moderator):
     return edit_comment(db, llm, user_id, comment_id, body)
 
 
 @router.delete('/community/comments/{comment_id}', status_code=204)
-def remove_comment(comment_id: int, user_id: Graduated, db: Db):
+def remove_comment(comment_id: int, user_id: Member, db: Db):
     delete_comment(db, user_id, comment_id)
     return Response(status_code=204)
 
 
 @router.post('/community/posts/{post_id}/like', response_model=LikeOut)
-def post_like(post_id: int, user_id: Graduated, db: Db):
+def post_like(post_id: int, user_id: Member, db: Db):
     return toggle_like(db, user_id, post_id)
 
 
 @router.post('/community/reports', status_code=201)
-def post_report(body: ReportIn, user_id: Graduated, db: Db):
+def post_report(body: ReportIn, user_id: Member, db: Db):
     report(db, user_id, body)
     return {'reported': True}

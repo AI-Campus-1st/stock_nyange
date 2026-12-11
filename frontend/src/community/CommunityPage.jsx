@@ -1,5 +1,5 @@
 // SCR-10 커뮤니티 탭 (심화: F-46, F-47, F-54)
-// - 이용 조건: 수료 사용자만. 비로그인은 "로그인하면 열려요", 수료 전은 "수료 후 열려요" 잠금
+// - 이용 조건: 수료했거나 2주 연속 배지를 받은 회원. 비로그인은 "로그인하면 열려요", 그 밖은 "주간 목표를 2주 연속 달성하면 열려요" 잠금
 // - 하위 탭(E07): [게시판](기본) / [애널리스트 의견]. 주소의 ?view=analyst로 구분해 뒤로 가기로 돌아올 수 있게 함
 // - [게시판] 전환(E01)과 종목도 주소에 남김 (?board=stock&stock=005930&name=삼성전자): 글 상세의 종목 태그에서 바로 이동
 // - [게시판] [전체]: 맨 위 한 줄 요약 카드(E11, 누르면 [애널리스트 의견]) → 안내(E06) → 정렬(E03) → 글 목록(E05)
@@ -358,15 +358,15 @@ function CommunityBody() {
   )
 }
 
-// 수료 확인 (learn/graduated.jsx). 불러오는 중이면 로딩. 글 상세(PostPage)에서도 사용
-export function RequireGraduated({ children }) {
-  const { graduated } = useGraduated()
-  if (graduated === null) return <Loading lines={3} />
-  if (graduated) return children
+// 커뮤니티 이용 확인 (learn/graduated.jsx의 communityOpen: 수료 또는 2주 연속 배지). 불러오는 중이면 로딩. 글 상세(PostPage)에서도 사용
+export function RequireCommunity({ children }) {
+  const { communityOpen } = useGraduated()
+  if (communityOpen === null) return <Loading lines={3} />
+  if (communityOpen) return children
   return (
     <Locked
       title="커뮤니티"
-      condition="수료 후 열려요. 1~3장 레슨을 모두 마치면 다른 학습자와 이야기를 나눌 수 있어요"
+      condition="해금 조건: 주간 목표(한 주 5일 학습)를 2주 연속 달성하거나 1~3장 레슨을 모두 마치면 열려요"
       action={
         <Link to="/learn" className="button primary">
           레슨 하러 가기
@@ -381,9 +381,9 @@ export default function CommunityPage() {
     <section className="page">
       <h1 className="page-title">커뮤니티</h1>
       <RequireLogin title="커뮤니티">
-        <RequireGraduated>
+        <RequireCommunity>
           <CommunityBody />
-        </RequireGraduated>
+        </RequireCommunity>
       </RequireLogin>
     </section>
   )

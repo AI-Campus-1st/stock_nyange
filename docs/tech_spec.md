@@ -363,7 +363,7 @@ Nov 30, 2026 · @안현우
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음. 단어 상세의 테스트 기록은 `user_word_answers`(채점 때 기록에 반영한 답안, 단어마다 하루 1행) |
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일. 실데이터 문항은 유형별로 1문항씩 출제: 최근 30일 안에 푼 문항과 같은 사례 문항을 빼고 안 푼 문항 먼저, 같으면 최신 문항. 유형에 문항이 없으면 `data_status = not_available` |
-| 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 7개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지 → `user_learning` |
+| 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 8개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 2주 연속(주간 목표 2주 연속 달성, 커뮤니티 해금), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지 → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
 | 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 `409 QUESTIONS_REMAINING`(답한 문제 = 문항 단어의 마지막 답안일이 레슨 시작일 이후, 삭제된 문항 제외. 체험 레슨도 같음), 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
@@ -405,7 +405,7 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 최신 업종표(`stock_sectors`, 종목 검색과 같은 기준)에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`). 커서는 마지막 글의 정렬 값(인기순 `좋아요 수|작성 시각|글 ID`, 최신순 `작성 시각|글 ID`)이고 응답의 `next_cursor`를 그대로 보냄(마지막 페이지면 `null`). 구현: `backend/app/community.py` |
-| 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 수료 사용자만. 비로그인 `401 UNAUTHORIZED`, 수료 전 `403 COURSE_NOT_COMPLETED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
+| 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 커뮤니티가 열린 회원만: 수료했거나 2주 연속(`streak_2`) 또는 4주 연속(`streak_4`) 배지가 있음. 비로그인 `401 UNAUTHORIZED`, 그 밖 `403 COMMUNITY_LOCKED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
 | 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
 | 판별 구현 | 프롬프트·판별 유형·금칙어(정규식)·프롬프트 버전은 `shared/community_moderation.json` 한 파일에 두고 backend(`backend/app/moderation.py`, 등록·수정 판별)와 스캔 배치(`pipeline/llm/scan_community.py`)가 함께 읽음. 모델은 챗봇과 같은 `LLM_CHAT_MODEL`. 등록·수정 판별은 재시도 없이 `LLM_MODERATION_TIMEOUT_SECONDS`(기본 5초)만 기다리고, LLM 호출을 DB 쓰기 전에 끝내 트랜잭션을 열어 둔 채 기다리지 않음. 숨긴 댓글은 `comment_count`에서 빠지고 수정·재판별로 상태가 바뀌면 그만큼 조정. 판별 품질은 `backend/eval/moderation_eval.py`로 측정(`docs/experiments.md`) |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
@@ -696,7 +696,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | --- | --- | --- | --- | --- |
 | GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부. 수료 후 카드의 추천 도전 문제는 `/api/challenge/types`, 모의 계좌 수익률은 `/api/me/mock-account`로 화면이 따로 조회. 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-44 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
-| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
+| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부, 커뮤니티 이용 가능 여부 | 로그인 | F-38, F-34 |
 | GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
@@ -718,7 +718,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/me/watchlist` | 관심 종목 목록 | 로그인 (수료) | F-02 |
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
-| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 한 줄 요약 `headline`(없으면 `null`), 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 (수료) | F-54 |
+| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 한 줄 요약 `headline`(없으면 `null`), 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-54 |
 | GET | `/api/analyst/stocks/{code}` | 관심 종목 의견: 기준일(`as_of`), 증권사별 최신 의견(`broker`, 5단계 `level`, `published_at`), 단계별 증권사 수(`counts`: 매우부정·부정·중립·긍정·매우긍정), 1주일 안의 의견이 없어 가장 최신 의견 1건을 보냈는지(`latest_only`). 관심 종목이 아니면 `404`. 심화 | 로그인 (수료) | F-54, F-02 |
 | GET | `/api/community/interest` | 업종 관심도: 시가총액 기준 거래일(`price_date`), 뉴스 기간(`news_from`, `news_to`), 애널리스트 기간(`analyst_from`, `analyst_to`), 업종별 종목 수(`stock_count`)·시가총액(`market_cap`, 원)·시가총액 변화율(`cap_change`: `1m`·`3m`, 비율, 비교할 시세가 없으면 null)·뉴스 수(`news_count`)·애널리스트 글 수(`analyst_count`), 시가총액 큰 순 | 로그인 | F-55 |
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
@@ -747,17 +747,17 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
-| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, `sort=popular`(기본, 최근 1개월 좋아요순)·`latest`(최신순), 20개씩). 심화 | 로그인 (수료) | F-46, F-47 |
-| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 (수료) | F-46, F-48 |
-| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료) | F-46, F-47, F-49 |
-| PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 (수료) | F-46, F-49 |
-| DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료) | F-46, F-49 |
-| PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 (수료) | F-46, F-49 |
-| DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/reports` | 글 또는 댓글 신고 (대상, 사유). 기록만 하고 게시 상태는 바꾸지 않음, 다음 DB 스캔에서 우선 재판별. 심화 | 로그인 (수료) | F-48 |
-| GET | `/api/me/community/posts` | 내가 쓴 글 (숨김 포함, 숨김 사유 표시). 심화 | 로그인 (수료) | F-46, F-48 |
+| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, `sort=popular`(기본, 최근 1개월 좋아요순)·`latest`(최신순), 20개씩). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47 |
+| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-48 |
+| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47, F-49 |
+| PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/reports` | 글 또는 댓글 신고 (대상, 사유). 기록만 하고 게시 상태는 바꾸지 않음, 다음 DB 스캔에서 우선 재판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-48 |
+| GET | `/api/me/community/posts` | 내가 쓴 글 (숨김 포함, 숨김 사유 표시). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-48 |
 
 설계 결정
 
@@ -973,7 +973,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 프로필 응답 예시 (`GET /api/me/profile`)
 
 - `study_days`는 총 학습일 (레슨을 1개 이상 완료한 날짜 수, 수료 화면 SCR-05-E01)
-- `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). `recent_badge`는 가장 최근에 받은 배지, `badges_earned` / `badges_total`은 받은 배지 수 / 전체 배지 수(7)
+- `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). `recent_badge`는 가장 최근에 받은 배지, `badges_earned` / `badges_total`은 받은 배지 수 / 전체 배지 수(8). `community_open`은 커뮤니티 이용 가능 여부(수료 또는 2주 연속 배지)
 - `week`는 학습 홈과 같은 계산. `chapters[].status`: `done`(레슨 모두 완료) / `open` / `locked`, `correct` / `total`은 맞힌 단어 수 / 레슨 단어 수
 - 챕터별 레슨 목록과 레슨 상태는 `GET /api/learn/chapters`
 
@@ -981,7 +981,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 {
   "graduated": false, "completed_on": null, "study_days": 2, "level": 1, "xp": 70, "level_xp": 70, "level_xp_total": 100,
   "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
-  "recent_badge": {"code": "first_lesson", "name": "첫 레슨", "earned_on": "2026-12-09"}, "badges_earned": 1, "badges_total": 7,
+  "recent_badge": {"code": "first_lesson", "name": "첫 레슨", "earned_on": "2026-12-09"}, "badges_earned": 1, "badges_total": 8, "community_open": false,
   "chapters": [
     {"chapter_no": 1, "title": "주식", "status": "open", "correct": 1, "total": 148, "lessons_done": 1, "lessons_total": 30},
     {"chapter_no": 2, "title": "금융", "status": "locked", "correct": 0, "total": 114, "lessons_done": 0, "lessons_total": 23}
@@ -994,7 +994,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - `month`(YYYY-MM, 기본 이번 달), `offset`(기본 0), `limit`(1~50, 기본 10)
 - `calendar.done_dates`는 그 달의 오늘의 레슨 완료일, `weeks`는 그 달에 걸친 주(월~일)별 완료일 수와 목표 달성(5일 이상) 여부
 - `lessons`는 완료한 레슨 최근 순. `correct`는 그 레슨 문제 중 시작일에 정답으로 기록된 수, `total`은 출제한 문제 수, `retry_words`는 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수 (`user_word_answers` 기준). 더 오래된 기록이 있으면 `has_more = true`
-- `badges`는 전체 배지 7개. 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
+- `badges`는 전체 배지 8개. 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
 
 ```json
 {
@@ -1162,6 +1162,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
 | `TRIAL_NOT_FOUND` | 404 | 이관할 체험 기록이 없음 (마치지 않았거나 이미 이관·삭제) |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
+| `COMMUNITY_LOCKED` | 403 | 커뮤니티 기능(글·댓글·좋아요·신고, 업계 분석)에 수료 전이면서 2주 연속 배지 없이 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
