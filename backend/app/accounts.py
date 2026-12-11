@@ -19,11 +19,15 @@
 - 최근 15분 로그인 실패가 닉네임 기준 5회 또는 IP 기준 20회 이상이면 429 (가장 오래된 실패가 15분을 넘기면 다시 시도 가능)
 - 실패만 기록. 성공하면 그 닉네임의 실패 기록 삭제
 - 없는 닉네임도 같은 실패로 기록하고 같은 문구로 응답 (닉네임 존재 여부를 알려 주지 않음)
-- shortcut: IP는 접속한 주소(request.client.host). 배포 프록시 뒤에서는 프록시 주소가 되므로 X-Forwarded-For 신뢰 설정 필요
+- IP: 접속한 주소(request.client.host). 접속 주소가 신뢰 프록시(TRUSTED_PROXIES, 예: nginx)면 X-Forwarded-For의 실제 클라이언트 주소
+  - 프록시 뒤에서 접속 주소를 그대로 쓰면 모든 사용자가 같은 IP가 되어 IP 기준 제한이 전체 로그인을 막음
+  - X-Forwarded-For를 오른쪽부터 보며 신뢰 프록시가 아닌 첫 주소를 사용. 클라이언트가 넣은 왼쪽 값(위조 가능)은 쓰지 않음
+  - 신뢰 프록시가 아닌 곳에서 온 요청의 X-Forwarded-For는 무시
 - 가입·로그인에 성공할 때 판단 기간(15분)이 지난 실패 기록과 만료된 세션(로그인·체험·개발용)을 함께 삭제 (purge_stale)
   - shortcut: expires_at·attempted_at 단독 인덱스가 없어 표 전체를 훑음, 행이 많아져 로그인이 느려지면 인덱스 추가
 '''
 
+import ipaddress
 from datetime import date, timedelta
 from typing import Literal
 
@@ -37,6 +41,7 @@ from app.activity import KST, record_activity
 from app.auth import (aware, clear_session_cookie, current_session, get_current_user_id, get_optional_user_id,
                       get_pending_user_id, now_utc,
                       start_session)
+from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
 from app.models import (LearnLesson, LoginAttempt, ServerSession, User, UserLearning, UserLessonProgress,
@@ -82,8 +87,30 @@ class PasswordChange(BaseModel):
     new_password: str = Field(max_length=200)
 
 
+def parse_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+
+
+def is_trusted_proxy(value: str) -> bool:
+    ip = parse_ip(value)
+    return ip is not None and any(ip in net for net in get_settings().trusted_proxies)
+
+
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else 'unknown'
+    '''로그인 시도 제한에 쓰는 클라이언트 IP (위 docstring의 IP 규칙)'''
+    peer = request.client.host if request.client else 'unknown'
+    if not is_trusted_proxy(peer):
+        return peer
+    forwarded = [v.strip() for h in request.headers.getlist('x-forwarded-for') for v in h.split(',') if v.strip()]
+    for value in reversed(forwarded):
+        if is_trusted_proxy(value):  # 프록시가 여러 단계면 다음 프록시가 넣은 값으로 넘어감
+            continue
+        ip = parse_ip(value)
+        return str(ip) if ip is not None else peer  # 형식이 틀린 값은 쓰지 않고 프록시 주소로 셈
+    return peer
 
 
 def nickname_key(nickname: str) -> str:

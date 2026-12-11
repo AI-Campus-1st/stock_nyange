@@ -1,12 +1,18 @@
 '''가입·로그인·로그아웃·계정 정보·비밀번호 변경·회원탈퇴와 세션 인증 테스트 (F-03)'''
 
+from dataclasses import replace
 from datetime import timedelta
+from ipaddress import ip_network
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 from sqlalchemy import func, select, text
 
+from app import accounts
+from app.accounts import client_ip
 from app.auth import SESSION_COOKIE, now_utc, token_hash
+from app.config import get_settings
 from app.db import get_db
 from app.main import app
 from app.models import (BugReport, LearnChapter, LearnLesson, LoginAttempt, ServerSession, User, UserLearning,
@@ -159,6 +165,65 @@ def test_login_rate_limit_by_ip(web):
     signup(web)
     web.post('/api/auth/logout')
     assert login(web).status_code == 429
+
+
+@pytest.fixture
+def trusted_proxy(monkeypatch):
+    '''nginx 컨테이너 대역(172.18.0.0/16)을 신뢰 프록시로 지정 (TRUSTED_PROXIES)'''
+    settings = replace(get_settings(), trusted_proxies=(ip_network('172.18.0.0/16'),))
+    monkeypatch.setattr(accounts, 'get_settings', lambda: settings)
+
+
+def request_from(peer, forwarded=None):
+    headers = [(b'x-forwarded-for', forwarded.encode())] if forwarded else []
+    return Request({'type': 'http', 'client': (peer, 50000), 'headers': headers})
+
+
+@pytest.mark.parametrize('peer, forwarded, expected', [
+    ('172.18.0.5', '203.0.113.7', '203.0.113.7'),  # nginx가 넣은 실제 클라이언트 주소
+    ('172.18.0.5', '1.2.3.4, 203.0.113.7', '203.0.113.7'),  # 클라이언트가 넣은 왼쪽 값(위조 가능)은 무시
+    ('172.18.0.5', '203.0.113.7, 172.18.0.9', '203.0.113.7'),  # 프록시 2단계
+    ('172.18.0.5', None, '172.18.0.5'),  # 헤더가 없으면 프록시 주소
+    ('172.18.0.5', 'not-an-ip', '172.18.0.5'),  # 형식이 틀린 값은 쓰지 않음
+    ('198.51.100.2', '203.0.113.7', '198.51.100.2'),  # 신뢰 프록시가 아닌 곳에서 온 헤더는 무시
+    ('testclient', '203.0.113.7', 'testclient'),
+])
+def test_client_ip_behind_trusted_proxy(trusted_proxy, peer, forwarded, expected):
+    assert client_ip(request_from(peer, forwarded)) == expected
+
+
+def test_client_ip_ignores_forwarded_without_trusted_proxy():
+    '''TRUSTED_PROXIES를 비우면(기본) 헤더를 믿지 않고 접속 주소 사용'''
+    assert client_ip(request_from('172.18.0.5', '203.0.113.7')) == '172.18.0.5'
+
+
+def test_ip_limit_per_client_behind_proxy(db_session, trusted_proxy):
+    '''nginx 뒤에서 한 클라이언트의 실패 20회가 다른 클라이언트의 로그인을 막지 않음'''
+    def _get_db():
+        db = db_session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _get_db
+    try:
+        nginx = TestClient(app, client=('172.18.0.5', 50000))  # 모든 요청이 nginx 주소에서 옴
+        attacker, member = {'X-Forwarded-For': '203.0.113.7'}, {'X-Forwarded-For': '198.51.100.9'}
+        for i in range(20):
+            res = nginx.post('/api/auth/login', json={'nickname': f'없는닉{i}', 'password': 'wrong-pass'}, headers=attacker)
+            assert res.status_code == 401
+        res = nginx.post('/api/auth/login', json={'nickname': '없는닉', 'password': 'wrong-pass'}, headers=attacker)
+        assert res.status_code == 429  # 실패한 클라이언트만 차단
+        assert nginx.post('/api/auth/signup', json={'nickname': '냥이1', 'password': PASSWORD},
+                          headers=member).status_code == 200
+        nginx.post('/api/auth/logout', headers=member)
+        res = nginx.post('/api/auth/login', json={'nickname': '냥이1', 'password': PASSWORD}, headers=member)
+        assert res.status_code == 200
+        with db_session() as db:
+            assert set(db.scalars(select(LoginAttempt.ip))) == {'203.0.113.7'}
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_suspended_and_temp_password(web, db_session):
