@@ -262,6 +262,8 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .chat-input p { margin: 0; }
 .chat-input-row { display: flex; gap: var(--space-xs); }
 .chat-input-row input { flex: 1; min-width: 0; }
+.chat-count { text-align: right; }
+.chat-count.is-full { color: var(--accent-magenta); font-weight: 600; }
 /* 비로그인 잠금 안내: 버튼 바로 위 작은 말풍선 */
 .chat-lock {
   position: fixed;

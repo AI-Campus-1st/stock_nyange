@@ -1138,17 +1138,23 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
-오류 응답 형식 (제안): `{"error": {"code": "...", "message": "..."}}`
+오류 응답 형식: `{"error": {"code": "...", "message": "..."}}` (`backend/app/errors.py`)
+
+- 서비스 오류(`AppError`)와 요청 형식 검사 실패, 본문 해석 실패 모두 같은 형식. 입력 값은 응답에 넣지 않음
+- 요청 형식 검사 실패는 잘못된 필드 이름 목록 `fields`를 함께 응답: `{"error": {"code": "VALIDATION_ERROR", "message": "입력 값을 확인해 주세요", "fields": ["category"]}}`
+- 없는 경로(404)·허용하지 않는 메서드(405)는 FastAPI 기본 형식 `{"detail": ...}` 유지 (화면의 개발용 준비 중 판별에 사용)
 
 | 코드 | HTTP | 상황 |
 | --- | --- | --- |
+| `VALIDATION_ERROR` | 422 | 요청 형식 검사 실패 (필수 값 누락, 타입·허용 값·길이 위반). `fields`에 필드 이름 |
+| `INVALID_BODY` | 400 | 본문을 해석하지 못함 (JSON 문법 오류, UTF-8이 아닌 문자) |
 | `STOCK_NOT_FOUND` | 404 | 검색·등록한 종목을 찾지 못함 |
 | `WATCHLIST_FULL` | 409 | 관심 종목 30개 초과 등록 |
 | `SECTOR_NOT_FOUND` | 404 | 업종 대장주 비교에서 거래소 업종분류에 없는 종목 |
 | `LLM_UNAVAILABLE` | 503 | LLM API 실패 |
 | `RATE_LIMITED` | 429 | 일일 요청 수 초과 |
 | `QUIZ_IN_PROGRESS` | 409 | 오늘의 테스트·도전 문제를 푸는 중 챗봇 질문 |
-| `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문 / 500자 초과 질문 |
+| `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문(공백만 포함) / 500자 초과 질문 (둘 다 앞뒤 공백을 지운 뒤 판단) |
 | `UNAUTHORIZED` | 401 | 로그인 필요 기능 |
 | `TEMP_PASSWORD_EXPIRED` | 401 | 임시 비밀번호 유효 시간(24시간)이 지난 뒤 로그인 |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 (비밀번호 변경·계정 정보·로그아웃 제외) |
