@@ -135,17 +135,35 @@ def make(key, level, correct, others, answer=1):
     return ('t.jsonl', 1, q)
 
 
-def test_term_counts_and_middle_overlap():
+def test_term_counts_and_middle_answers_may_repeat():
     low = [make(f'W1-상장-{i}', '하수', f'정답{i}', [f'오답{i}a', f'오답{i}b', f'오답{i}c']) for i in range(1, 4)]
     mid = [make('W1-상장-4', '중수', '거래 가능', ['a', 'b', 'c']),
            make('W1-상장-5', '중수', '공시 확인', ['거래 가능', 'd', 'e'])]
     results, global_errors = wq.check_all(low + mid, GLOSSARY)
     assert any('중수 문항 2개' in e for e in global_errors)
-    assert any('W1-상장-4' in e for e in results['W1-상장-5']['errors'])
+    # 지문 자료가 다르면 다른 중수 문항의 정답이 오답 선택지에 있어도 됨
+    assert results['W1-상장-5']['errors'] == []
     results, global_errors = wq.check_all(low[:2], GLOSSARY)
     assert any('하수 문항 2개' in e for e in global_errors)
     dup = wq.check_all(low + [low[0]], GLOSSARY)[0]
     assert any('중복' in e for e in dup['W1-상장-1']['errors'])
+
+
+@pytest.mark.parametrize('term, choices, message', [
+    ('수익률', ['-40%', '-80%', '+60%', '+10%'], None),
+    ('수익률', ['-40%', '-80%', '+60%', '+15%'], '10% 단위'),
+    ('수익률', ['-40%', '-50%', '+60%', '+10%'], '±20%'),
+    ('수익률', ['-40%', '-80%', '-90%', '+10%'], '+ 값 2개'),
+    ('배당수익률', ['4%', '1%', '7%', '9%'], None),
+    ('배당수익률', ['4%', '5%', '7%', '9%'], '±1%'),
+    ('배당수익률', ['4%', '1%', '12%', '9%'], '1~10%'),
+    ('최대낙폭', ['-40%', '-10%', '-70%', '-90%'], None),
+    ('최대낙폭', ['-40%', '-60%', '-80%', '-10%'], '±20%'),
+    ('최대낙폭', ['-40%', '+10%', '-70%', '-90%'], '-90~-10%'),
+])
+def test_ratio_choices(term, choices, message):
+    errors = [e for e in errors_of(term=term, choices=choices, answer=1) if '비율' in e]
+    assert (errors == []) if message is None else any(message in e for e in errors)
 
 
 def test_row_of_maps_columns():

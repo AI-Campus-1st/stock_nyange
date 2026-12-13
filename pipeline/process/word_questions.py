@@ -4,7 +4,12 @@
 - 문항 양식 (docs/quiz/quiz.md)
   - 하수: 질문문 없이 지문만 제시. 뜻 맞추기(meaning)는 물을 단어에 밑줄(`underline`), 빈 칸 채우기(blank)는 빈칸 `(   )`
   - 중수: 질문문(`prompt`) + 지문
-- 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수, 중수 정답 중복
+- 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수
+  - 비율 문항(선택지가 모두 % 값): 10% 단위, -100~100% 범위, 오답은 정답 ±20% 범위 밖, + 값 2개와 - 값 2개(0% 없음)
+    - 예외(SMALL_RATIO_TERMS, 예: 배당수익률): 1% 단위, 1~10% 범위, 오답은 정답 ±1% 범위 밖
+    - 예외(NEGATIVE_RATIO_TERMS, 예: 최대낙폭): 10% 단위, -90~-10% 범위(모두 - 값), 오답은 정답 ±20% 범위 밖
+    (docs/quiz/quiz.md '비율 용어 중수 문항')
+  - 가격 문항(선택지가 모두 'N원' 값): 지문 자료의 가격 지표 값이 선택지이므로 정답 노출 검사 제외 (docs/quiz/quiz.md '가격 용어 중수 문항')
   - 오류(errors)가 하나라도 있으면 적재하지 않음. 경고(warnings)는 적재하고 auto_check에 기록
 - 적재(load): `learn_questions`에 question_key 기준 upsert (재적재해도 question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지
@@ -40,6 +45,10 @@ BLANK = '(   )'
 MIN_PER_LEVEL = 3          # 용어당 하수 문항 수, 최고 수준이 중수 이상인 용어의 중수 문항 수
 LONG_ANSWER_RATIO = 1.5    # 정답 길이가 오답 평균 길이의 이 배수를 넘으면 경고
 KEY_PATTERN = re.compile(r'^W(\d)-(.+)-(\d+)$')
+PERCENT = re.compile(r'^([+-]?\d+)%$')  # 비율 문항 선택지 (예: +30%, -20%, 0%)
+SMALL_RATIO_TERMS = {'배당수익률'}  # 음수가 없고 값이 작은 비율 용어 (선택지 예외)
+NEGATIVE_RATIO_TERMS = {'최대낙폭'}  # 값이 항상 - 인 비율 용어 (선택지 예외)
+PRICE = re.compile(r'^\d{1,3}(,\d{3})*원$')  # 가격 문항 선택지 (예: 12,000원)
 EMOJI = re.compile('[\U0001F000-\U0001FAFF☀-➿️]')
 EXPLAIN_REF = re.compile(r'^(\d)번')
 REQUIRED = ['question_key', 'chapter', 'category', 'subcategory', 'term', 'level', 'stage', 'qtype',
@@ -115,6 +124,27 @@ def check_one(q, glossary):
         return errors + ['정답은 1~4 정수'], warnings
     if len(set(choices)) != 4:
         errors.append('중복 선택지')
+    values = [PERCENT.match(c) for c in choices]
+    if all(values) and q['term'] in SMALL_RATIO_TERMS:
+        values = [int(v.group(1)) for v in values]
+        if any(not 1 <= v <= 10 for v in values):
+            errors.append('비율 선택지는 1~10% 범위의 1% 단위 (선택지 예외 용어)')
+        if any(i != answer and abs(v - values[answer - 1]) <= 1 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±1% 범위 밖의 값 (선택지 예외 용어)')
+    elif all(values) and q['term'] in NEGATIVE_RATIO_TERMS:
+        values = [int(v.group(1)) for v in values]
+        if any(v % 10 or not -90 <= v <= -10 for v in values):
+            errors.append('비율 선택지는 -90~-10% 범위의 10% 단위 (선택지 예외 용어)')
+        if any(i != answer and abs(v - values[answer - 1]) <= 20 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±20% 범위 밖의 값')
+    elif all(values):
+        values = [int(v.group(1)) for v in values]
+        if any(v % 10 or not -100 <= v <= 100 for v in values):
+            errors.append('비율 선택지는 -100~100% 범위의 10% 단위')
+        if any(i != answer and abs(v - values[answer - 1]) <= 20 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±20% 범위 밖의 값')
+        if sum(v > 0 for v in values) != 2 or sum(v < 0 for v in values) != 2:
+            errors.append('비율 선택지는 + 값 2개와 - 값 2개 (0% 없음)')
 
     notes = q.get('review_notes')
     if notes is not None and not (isinstance(notes, dict) and set(notes) == REVIEW_NOTE_KEYS
@@ -173,7 +203,7 @@ def check_one(q, glossary):
     else:
         if BLANK in sentence:
             errors.append('빈 칸이 있는 지문은 blank 유형만')
-        if correct in sentence:
+        if correct in sentence and not all(PRICE.match(c) for c in choices):
             errors.append('정답 선택지가 지문에 그대로 있음')
         if q['qtype'] == 'meaning' and q['term'] not in sentence:
             errors.append('뜻 맞추기 지문에 용어가 없음')
@@ -239,7 +269,7 @@ def check_all(items, glossary):
         results[q.get('question_key') or f'{name}:{line_no}'] = {'errors': errors, 'warnings': warnings,
                                                                 'where': f'{name} {line_no}행'}
 
-    # 용어당 개수와 중수 정답 중복
+    # 용어당 개수
     by_term = defaultdict(list)
     for _, _, q in items:
         if 'term' in q and 'level' in q:
@@ -251,14 +281,6 @@ def check_all(items, glossary):
             global_errors.append(f'({term}, {category}) 하수 문항 {count["하수"]}개 (최소 {MIN_PER_LEVEL})')
         if LEVEL_ORDER.get(max_level or '', 0) >= 2 and count['중수'] < MIN_PER_LEVEL:
             global_errors.append(f'({term}, {category}) 최고 수준 {max_level}인데 중수 문항 {count["중수"]}개 (최소 {MIN_PER_LEVEL})')
-        middle = [q for q in qs if q['level'] == '중수' and isinstance(q.get('choices'), list) and len(q['choices']) == 4]
-        corrects = {q['question_key']: q['choices'][q['answer'] - 1] for q in middle if isinstance(q.get('answer'), int)}
-        if len(set(corrects.values())) != len(corrects):
-            global_errors.append(f'({term}, {category}) 중수 문항끼리 정답이 같음')
-        for q in middle:
-            for other_key, other_correct in corrects.items():
-                if other_key != q['question_key'] and other_correct in q['choices']:
-                    results[q['question_key']]['errors'].append(f'다른 중수 문항({other_key})의 정답이 오답 선택지로 들어감')
     return results, global_errors
 
 
