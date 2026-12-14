@@ -75,7 +75,8 @@ def test_types_list(client, db_session, seeded):
     assert ch1['sets'] == [{'set_id': seeded['set1'], 'title': '1장 세트', 'question_count': 2,
                             'solved': 0, 'correct_rate': None}]  # 검수 전 문항은 세지 않음
     status = {t['qtype']: (t['data_status'], t['question_count']) for t in ch1['types']}
-    assert status == {'vol_pick': ('ok', 1), 'mdd_range': ('not_available', 0), 'mcap_order': ('not_available', 0)}
+    assert status == {'vol_pick': ('ok', 1), 'mdd_range': ('not_available', 0), 'mcap_order': ('not_available', 0),
+                      'limit_event': ('not_available', 0)}
     assert ch2['types'] == []
 
 

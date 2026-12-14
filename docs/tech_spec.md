@@ -230,7 +230,7 @@ Nov 30, 2026 · @안현우
 | 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 일 (`run_all.py` daily `sector_trend`. 업종 구성은 KRICS 파일을 새로 받기 전까지 고정) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 8-1 | `reward_options` | `pipeline/process` (`reward_options.py`) | 일 (`sector_trend` 뒤) | `mart_sector_leaders` (최신 기준일) | 수료 보상 지급 종목 갱신: 업종별 시가총액 1위만 사용, 나머지는 사용 안 함으로 표시(지급 기록이 참조해 삭제하지 않음). 업종 대장주가 없으면 변경 없음 | `reward_stock_options` |
 | 9 | `price_jumps` | `pipeline/process` | 주 (`run_all.py` 미등록: `price_jumps.py`가 파일 결과를 만들고 `load_realdata_inputs.py jumps`가 `mart_price_jumps`에 수동 적재) | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
-| 10 | `build_questions` | `pipeline/process` (`build_questions.py`) | 주 (`run_all.py` 미등록: 현재 `jump_cause` 유형만 구현, `--load` 수동 실행) | `raw_prices`, mart 테이블 | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재 (6-7) | `learn_questions` |
+| 10 | `build_questions` | `pipeline/process` (`build_questions.py`) | 주 (`run_all.py` 미등록: 현재 `jump_cause`와 B형 7개 유형 구현, `--load` 수동 실행) | `raw_prices`, mart 테이블 | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재 (6-7) | `learn_questions` |
 | 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
 | 11 | `embed_documents` | `pipeline/llm` (`rag_index.py`) | 일 (`run_all.py` daily 마지막 단계. 바뀐 문서만 임베딩) | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
 | 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (`run_all.py --schedule community`, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
@@ -243,7 +243,7 @@ Nov 30, 2026 · @안현우
 
 단계 목록 보완 필요 사항
 
-- `run_all.py`에 아직 없는 단계: 5 `build_corp_master`, 6 `classify_disclosures`, 9 `price_jumps`, 10 `build_questions` (위 표의 미등록 표시). 9·10은 수동 실행으로 적재 가능하나 9의 파일 생성과 적재가 나뉘어 있고 10은 `jump_cause`만 구현됨. 단계별 모듈이 준비되면 daily(6)·weekly(5, 9, 10)에 등록하고 EC2 배포 전에 다시 확인
+- `run_all.py`에 아직 없는 단계: 5 `build_corp_master`, 6 `classify_disclosures`, 9 `price_jumps`, 10 `build_questions` (위 표의 미등록 표시). 9·10은 수동 실행으로 적재 가능하나 9의 파일 생성과 적재가 나뉘어 있고 10은 `vol_pick`·`mdd_range`·`mcap_order`·`risk_type`이 미구현. 단계별 모듈이 준비되면 daily(6)·weekly(5, 9, 10)에 등록하고 EC2 배포 전에 다시 확인
 - 2장 금리 단어 카드 예시용 ECOS 국고채 금리는 선택 항목. 쓰기로 하면 `collect_ecos`를 추가하고 `raw_indicators`에 적재
 - 7 `load_bigkinds`는 1회 적재라 cron 대상이 아님
 - KIND는 클라우드 IP 접속 차단이 확인됨(이슈 #4) → `collect_kind`는 국내 IP 환경(팀원 PC)에서 실행하고 적재 결과만 이전. EC2에서 접속 가능한지는 미확인이며, 불가하면 F-23 자동 갱신 중 KIND 부분이 수동 실행에 의존
@@ -383,6 +383,13 @@ Nov 30, 2026 · @안현우
 | `mcap_order` 시가총액 순서 | 1 | 4개 종목 주가·발행주식수(기준일 표시) | 시가총액 순서 | 인접 순위 시가총액 차이 10% 이상 (작은 쪽 기준) |
 | `jump_cause` 원인 공시 | 3 | 종목 차트(급변일 앞 40거래일 \~ 뒤 20거래일, 급변일 표시), 같은 시기 공시 제목 4개 | `mart_price_jumps.cause_rcept_no` | `usable = TRUE`, 오답 공시 3건 확보, 선택지 4개 중복 없음, 선택지 합계 150자 미만, 질문문 물음표 종결, 오답별 해설 번호 일치, 선수 용어가 3장 이하 용어 사전에 있음, 하위 분류가 용어 사전에 있음, 이모지·'~다' 종결 없음. 경고(적재하고 `auto_check.warnings`에 기록): 정답 길이가 오답 평균의 1.5배 초과, 선택지에 숫자 포함 |
 | `risk_type` 공시 위험 유형 | 3 | 공시 제목 + 3줄 요약 | `mart_disclosure_labels.risk_type` (`reviewed = TRUE`) | 요약에 유형명이 그대로 나오지 않음 |
+| `limit_event` 상한가·하한가 | 1 | 종목 차트(표시일 앞 40거래일 \~ 뒤 20거래일) + 전 거래일·표시일 종가·거래량 표 | KRX 종가 일 수익률 절댓값 29.5% 이상 → 상한가 / 하한가 (보기: 상한가, 하한가, 거래정지, 서킷브레이커) | 권리락·분할·병합일 제외, 전 거래일 시세 있음, 상장주식수 변화 없음, 거래량 있음 |
+| `profit_turn` 영업이익 흐름 | 3 | 2개년 매출액·영업이익 표(억 원, 연결) | `raw_financials` 사업보고서 연결 영업이익의 전기·당기 부호 → 흑자전환 / 적자전환 / 흑자 지속 / 적자 지속 | 유가·코스닥 상장사, 2023년 이후 사업연도, 두 해 영업이익 절댓값 1억 원 이상 |
+| `rights_method` 유상증자 방식 | 3 | 유상증자결정 본문의 신주배정기준일, 1주당 신주배정주식수, 제3자배정 정관 근거 (증자방식 항목은 숨김) | 증자방식 → 주주배정(실권주 일반공모 포함) / 주주우선공모 / 일반공모 / 제3자배정 | 표의 세 항목으로 다시 판정한 방식이 증자방식과 같음 |
+| `rights_dilution` 신주 발행 규모 | 3 | 유상증자결정 본문의 보통주 신주 수, 증자 전 발행주식총수 | 신주 수 ÷ 증자 전 주식 수 → 10% 미만 / 10\~25% / 25\~50% / 50% 이상 | 비율이 구간 경계와 2%p 이상 떨어짐 |
+| `reduction_type` 감자 방식 | 3 | 감자결정 본문의 감자비율, 감자 전후 자본금, 1주당 지급 대금, 감자사유 (감자방법은 숨김) | 감자방법의 무상·유상(결손 보전 목적 주식병합은 무상) → 무상감자 / 유상감자 (보기: 주식병합, 액면분할 포함) | 자기주식 소각 제외, 자본금 감소, 유상감자는 1주당 지급 대금 있음·무상감자는 없음 |
+| `split_type` 회사분할 방식 | 3 | 회사분할결정 본문의 분할설립회사 재상장신청 여부, 신주배정조건, 주주 주식수 비례여부 (분할방법은 숨김) | 분할방법의 인적·물적 → 방식과 신설회사 주식을 받는 쪽의 조합 4개 중 하나 | 인적·물적 중 하나만 나옴, 인적분할은 재상장신청 예·물적분할은 아니오 |
+| `adjust_event` 주가 조정 사건 | 3 | 종목 차트(표시일 앞 40거래일 \~ 뒤 20거래일) + 전 거래일·표시일 종가·상장주식수 표 | `mart_price_adjust_events.kind` → 액면분할 / 주식병합 / 권리락 (보기: 하한가 포함) | 액면분할은 주식수 1.5배 이상·주가 하락, 주식병합은 주식수 1.5분의 1 이하·주가 상승, 권리락은 주식수 그대로·주가 -10% 이하이고 하한가 미만 |
 
 | 항목 | 명세 |
 | --- | --- |
@@ -397,7 +404,9 @@ Nov 30, 2026 · @안현우
 | 위험 유형 검수 (`risk_type`) | 사람이 검수를 마친 라벨(`mart_disclosure_labels.reviewed = TRUE`)만 정답 근거로 사용 |
 | 생성 주기·상태 | 매주 생성, `question_key` 기준 upsert로 `reviewed = FALSE` 적재. 검수 화면(또는 스프레드시트 내보내기)에서 검수자가 승인하면 `reviewed = TRUE`. 재생성 때 문항 내용이 같고 검수 기록(`reviewed_at`)이 있으면 검수 상태 유지(단어 문항 `word_questions.py`와 같은 규칙). 이번 생성에서 빠진 같은 유형 문항은 지우지 않고 `reviewed = FALSE`로 출제만 제외(풀이 기록 보존). 자동 검사 오류 문항은 적재하지 않고 탈락 사유 출력 |
 | 재현성 | 생성 규칙 버전(`rule_version`)과 정답 근거(`evidence`)를 문항과 함께 저장해 기준이 바뀌면 재생성 대상 식별. 오답 선택과 정답 위치는 사례 키(`case_key`) + 규칙 버전으로 정한 시드로 고정해 재실행해도 같은 문항 생성 |
-| 구현 (`build_questions.py`) | 현재 `jump_cause`만 구현(규칙 버전 `jump-cause-1`, 입력 급변일은 `mart_price_jumps.rule_version = 'rule-v1'`). `--load` 없이 실행하면 생성·검사 결과만 출력하고 `data/processed/questions_jump_cause.jsonl`에 저장(DB는 읽기만), `--load`면 `learn_questions`에 적재 |
+| 공통 틀 | 유형마다 사례 → 사실 → 정답 → 오답 → 자료 → 검사. 자료에는 정답을 정한 항목을 넣지 않고 근거 항목만 넣음. 자동 검사와 적재는 모든 유형이 같음 |
+| B형(닫힌 라벨) | 선택지가 정해진 라벨 4개인 유형(`limit_event`, `profit_turn`, `rights_method`, `rights_dilution`, `reduction_type`, `split_type`, `adjust_event`). 오답은 나머지 라벨, 오답 해설은 라벨 뜻풀이. 자료 항목으로 다시 판정한 정답이 실제 값과 다르면 탈락. 정답 라벨별 최대 10문항만 적재(사례 키 + 규칙 버전 해시 순서로 고정 선택), 선택지 길이·숫자 경고는 하지 않음. 수치는 구간 라벨(경계 여유 2%p)로만 물음 |
+| 구현 (`build_questions.py`) | `jump_cause`(규칙 버전 `jump-cause-1`, 입력 급변일은 `mart_price_jumps.rule_version = 'rule-v1'`)와 B형 7개 유형(규칙 버전 `<유형>-1`). `--types`로 유형 선택(생략 시 전체). `--load` 없이 실행하면 생성·검사 결과만 출력하고 `data/processed/questions_<유형>.jsonl`에 저장(DB는 읽기만), `--load`면 `learn_questions`에 적재 |
 | 품질 기록 | 유형별 자동 생성 건수, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록 |
 | 해설 원칙 | `jump_cause`는 "같은 시기에 나온 공시"로만 설명 |
 

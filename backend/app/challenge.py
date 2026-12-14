@@ -53,8 +53,11 @@ CASE_GAP_DAYS = 30  # 같은 사례(case_key)는 같은 사용자에게 30일 �
 
 # 실데이터 문항 유형 (docs/tech_spec.md 6-7): 챕터 → [(qtype, 이름)]
 REALDATA_TYPES = {
-    1: [('vol_pick', '변동폭 큰 종목'), ('mdd_range', '최대낙폭 구간'), ('mcap_order', '시가총액 순서')],
-    3: [('jump_cause', '원인 공시'), ('risk_type', '공시 위험 유형')],
+    1: [('vol_pick', '변동폭 큰 종목'), ('mdd_range', '최대낙폭 구간'), ('mcap_order', '시가총액 순서'),
+        ('limit_event', '상한가·하한가')],
+    3: [('jump_cause', '원인 공시'), ('risk_type', '공시 위험 유형'), ('profit_turn', '영업이익 흐름'),
+        ('rights_method', '유상증자 방식'), ('rights_dilution', '신주 발행 규모'), ('reduction_type', '감자 방식'),
+        ('split_type', '회사분할 방식'), ('adjust_event', '주가 조정 사건')],
 }
 
 
