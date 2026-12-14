@@ -614,3 +614,14 @@ def test_keyword_anchor_adds_top_keyword_chunk_only_when_missing():
     three = ('개인투자자', '공매도', '담보비율')
     assert [c.doc_id for c in keyword_anchor([guide], [hit], three)] == [5, 3]
     assert keyword_anchor([hit], [guide], three) == [hit]
+
+
+def test_answer_prompt_includes_today(client, use, monkeypatch):
+    '''답변 프롬프트에 오늘 날짜(KST)를 넣음. 예정일이 지난 근거를 '예정이다'로 옮기지 않게 하는 규칙의 기준'''
+    from app.chat import service
+    monkeypatch.setattr(service, 'today_kst', lambda: date(2026, 12, 14))
+    llm, _ = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
+                 FakeRetriever([chunk(1, 'press', score=0.60)]))
+    ask(client, 'KOSPI 200 정기변경은 언제 반영돼?')
+    assert next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)[-1]['content'].startswith('[오늘]\n2026-12-14')
+    assert '[오늘]' in prompts.ANSWER_SYSTEM

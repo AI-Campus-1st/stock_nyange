@@ -39,3 +39,6 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# 관리자 웹 문항 미리보기 빌드 결과 (frontend: npm run build:preview)
+admin/question_preview/

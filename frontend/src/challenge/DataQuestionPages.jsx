@@ -16,7 +16,7 @@ import { PrereqChips, TermModal } from './PrereqTerms.jsx'
 const MaterialChart = lazy(() => import('./MaterialChart.jsx'))
 
 // 문항 자료: 차트 → 풀이용 표 (표만으로도 풀 수 있게 만든 자료)
-function QuestionMaterials({ q }) {
+export function QuestionMaterials({ q }) {
   if (!q.chart && !q.table) return null
   return (
     <section className="panel" aria-label="자료">

@@ -15,7 +15,7 @@ import { PrereqChips, TermModal } from './PrereqTerms.jsx'
 
 /* ---------- 자료 (제목 영역 + 접을 수 있는 본문) ---------- */
 
-function SetPassage({ set, open, onToggle }) {
+export function SetPassage({ set, open, onToggle }) {
   const s = set.source
   // list 형식은 '항목: 값' 한 줄씩, text 형식은 문단. "(중략)" 줄은 흐리게
   const lines = set.passage.split('\n')
