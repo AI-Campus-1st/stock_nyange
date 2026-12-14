@@ -13,8 +13,8 @@ from sqlalchemy import select
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
-from app.chat.service import clean_web_text, web_source_cards
-from app.chat.retrieval import KEYWORD_BOOST, RECENCY_BOOST, Chunk, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
+from app.chat.service import clean_web_text, korean_amounts, web_source_cards
+from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User
 from tests.conftest import user_id_of
@@ -56,8 +56,10 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None):
+    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None):
         self.by_keyword, self.keywords = by_keyword or [], None
+        self.by_title, self.title_words = by_title or [], None
+        self.by_followup, self.followup_args = by_followup or [], None
         self.chunks, self.corp, self.searched, self.heads = chunks, corp, [], heads or []
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
@@ -74,6 +76,14 @@ class FakeRetriever:
     def keyword_search(self, vector, keywords, limit):
         self.keywords = keywords
         return self.by_keyword
+
+    def title_search(self, vector, words, limit):
+        self.title_words = words
+        return self.by_title
+
+    def followup_search(self, vector, words, after, dates, limit):
+        self.followup_args = (after, dates)
+        return self.by_followup
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -128,11 +138,11 @@ def test_app_help_returns_fixed_guide(client, use):
 
 
 def test_grounded_answer_with_source_cards(client, use):
-    chunks = [chunk(1), chunk(2, 'disclosure'), chunk(3, 'press')]
+    chunks = [chunk(1), chunk(2, 'press'), chunk(3, 'press')]
     use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '유상증자는 ... [1][2]', 'citations': [1, 2, 2, 9]}), FakeRetriever(chunks))
     body = ask(client, '유상증자가 뭐야?').json()
     assert body['answer_type'] == 'answer'
-    assert [(s['n'], s['label']) for s in body['sources']] == [(1, '학습 자료'), (2, '공시')]  # 없는 번호 9, 중복 2 제거
+    assert [(s['n'], s['label']) for s in body['sources']] == [(1, '학습 자료'), (2, '보도자료')]  # 없는 번호 9, 중복 2 제거
 
 
 def test_fact_question_needs_official_source(client, use):
@@ -165,7 +175,7 @@ def test_fact_without_evidence_is_refused(client, use):
 def test_advice_detected_by_rule_even_if_llm_misses(client, use):
     '''LLM이 advice=false라고 해도 "사도 돼"는 매매 권유로 처리 (F-18)'''
     route = {**ROUTE_FACT, 'advice': False}
-    llm, _ = use(FakeLLM(route, answer={'answer': '참고 내용 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')]))
+    llm, _ = use(FakeLLM(route, answer={'answer': '참고 내용 [1]', 'citations': [1]}), FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     body = ask(client, '가나전자 지금 사도 돼?').json()
     assert body['answer_type'] == 'advice' and body['answer'].startswith(apply_nyang(prompts.ADVICE_NOTICE))
     assert llm.kinds() == ['router', 'advice']
@@ -473,13 +483,14 @@ def test_rerank_prefers_recent_official_docs_for_fact():
 
 
 def test_question_without_company_adds_search_without_disclosures(client, use):
-    '''회사 없는 질문은 공시를 뺀 검색을 더해 보도자료가 공시에 밀려 빠지지 않음'''
+    '''회사 없는 질문은 공시를 뺀 검색을 더하고 공시는 근거에서 제외 (보도자료가 최근 공시에 밀려 빠지지 않음)'''
     disclosures = [chunk(n, 'disclosure', score=0.70) for n in range(1, 6)]
-    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...[3]', 'citations': [3]}),
+    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...[1]', 'citations': [1]}),
                          FakeRetriever(disclosures + [chunk(9, 'press', score=0.60)]))
     body = ask(client, '공매도 금지 기간 알려줘').json()
     assert 'no_disclosures' in retriever.searched and body['answer_type'] == 'answer'
-    assert '문서 9' in str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    assert '문서 9' in prompt and '문서 1' not in prompt
     _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     ask(client, '가나전자 최근 공시 알려줘')
@@ -513,3 +524,93 @@ def test_rerank_caps_disclosures_when_no_company():
               chunk(4, 'press', score=0.55)]
     assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True, max_disclosures=2)] == [1, 2, 4]
     assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True)] == [1, 2, 3, 4]
+
+
+def test_korean_amounts():
+    '''100만 이상 금액·주식 수만 단위 표기를 앞에 붙이고 원래 숫자는 괄호에 남김'''
+    assert korean_amounts('혐의 발생 금액은 1,500,000,000원이다.') == '혐의 발생 금액은 15억 원(1,500,000,000원)이다.'
+    assert korean_amounts('15,495,000,000원') == '154억 9,500만 원(15,495,000,000원)'
+    assert korean_amounts('1234567890123원') == '1조 2,345억 6,789만 123 원(1234567890123원)'
+    assert korean_amounts('1,500,000원') == '150만 원(1,500,000원)'
+    assert korean_amounts('신주 15,000,000주를 발행') == '신주 1,500만 주(15,000,000주)를 발행'
+    # 100만 미만, 이미 병기된 값, 원·주가 아닌 수치는 그대로
+    for text in ('2,190원', '999,999주', '15억 원(1,500,000,000원)', '1,500,000명'):
+        assert korean_amounts(text) == text
+
+
+def press(n, title, day, score=0.5):
+    return replace(chunk(n, 'press', score=score), title=title, published_at=day)
+
+
+def test_rerank_caps_chunks_of_same_press_release():
+    '''같은 날짜·같은 제목의 보도자료(기관별 중복 게시 포함)는 MAX_PRESS_CHUNKS_PER_DOC청크까지만 근거에 넣음'''
+    day = date(2024, 6, 13)
+    same = [press(1, "공매도 금지 조치를 '25.3.30일(일)까지 연장합니다", day, 0.60),
+            press(2, '[보도참고] 공매도 금지 조치를 ’25.3.30일(일)까지 연장합니다.', day, 0.59),
+            press(3, "공매도 금지 조치를 '25.3.30일(일)까지 연장합니다", day, 0.58)]
+    assert press_key(same[0]) == press_key(same[1])
+    other = press(4, '3월 31일부터 공매도를 전면 재개합니다', date(2025, 3, 21), 0.50)
+    assert MAX_PRESS_CHUNKS_PER_DOC == 2 and [c.doc_id for c in rerank(same + [other], set(), 0.3)] == [1, 2, 4]
+
+
+def test_topic_extras_adds_related_press_once_per_release():
+    '''근거에 없는 같은 주제 보도자료만 문서당 1청크씩, 정해진 수까지 붙임'''
+    base = [press(1, '공매도 금지 조치 연장', date(2024, 6, 13))]
+    related = [press(2, '공매도 금지 조치 연장', date(2024, 6, 13)), press(3, '공매도 전면 금지', date(2023, 11, 6)),
+               press(4, '공매도 전면 금지', date(2023, 11, 6)), press(5, '공매도 금지 종료', date(2025, 3, 21)),
+               press(6, '공매도 금지 기타', date(2025, 4, 1))]
+    assert [c.doc_id for c in topic_extras(base, related, limit=2)] == [1, 3, 5]
+    assert title_words(('공매도 금지', '공매도', '기간', 'x')) == ('공매도', '금지', '기간')
+    assert title_words(('공매도 재개일', '시행기간', '휴일')) == ('공매도', '재개', '시행', '휴일')  # 날짜·기간 접미어 제거, 남는 말이 1글자면 그대로
+
+
+def test_question_without_company_adds_topic_press(client, use):
+    '''회사 없는 질문은 사실·개념과 관계없이 제목이 같은 주제인 보도자료를 근거 뒤에 더함. 유사도 기준 미만은 제외'''
+    route = {**ROUTE_CONCEPT, 'keywords': ['공매도 금지', '기간']}
+    llm, retriever = use(FakeLLM(route, answer={'answer': '...', 'citations': [1]}),
+                         FakeRetriever([chunk(1, 'press', score=0.60)],
+                                       by_title=[press(8, '공매도 전면 금지', date(2023, 11, 6), 0.45), press(9, '공매도 금지 무관', date(2023, 1, 1), 0.1)]))
+    ask(client, '공매도 금지 기간 알려줘')
+    assert retriever.title_words == ('공매도', '금지', '기간')
+    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    assert '공매도 전면 금지' in prompt and '공매도 금지 무관' not in prompt
+    assert retriever.followup_args is None  # '예정' 근거가 없으면 뒤 자료를 찾지 않음
+
+
+def test_scheduled_followup_finds_due_date():
+    '''제목에 예정일이 있으면 예정일과 본문 표기, 없으면 본문에 '예정'이 있는 보도자료의 발표일'''
+    ats = press(1, '3월 4일 대체거래소(ATS) 출범 예정', date(2025, 2, 5))
+    assert scheduled_followup([chunk(9), ats]) == (date(2025, 3, 4), ('3.4일', '3월 4일'))
+    assert scheduled_followup([press(2, '1월 5일 시행 예정', date(2025, 12, 20))])[0] == date(2026, 1, 5)
+    plan = replace(press(3, '공매도 제도개선', date(2024, 9, 27)), content='105%로 인하될 예정')
+    later = replace(press(6, '소비자경보', date(2026, 5, 1)), content='출시 예정')
+    assert scheduled_followup([later, plan]) == (date(2024, 9, 27), ())  # 가장 이른 '예정' 보도자료 기준
+    assert scheduled_followup([press(4, '공매도 재개', date(2025, 3, 21)), chunk(5)]) is None
+
+
+def test_scheduled_press_adds_later_confirmation(client, use):
+    '''예정 보도자료가 근거면 그 뒤 실제 출범 보도자료 1건을 더함. 예정일 표기가 맞으면 유사도 기준 미만도 인정'''
+    route = {**ROUTE_FACT, 'stock': None, 'keywords': ['대체거래소', '출범']}
+    llm, retriever = use(FakeLLM(route, answer={'answer': '...', 'citations': [1]}),
+                         FakeRetriever([press(1, '3월 4일 대체거래소 출범 예정', date(2025, 2, 5), 0.6)],
+                                       by_followup=[press(8, '거래한도 규제 유예', date(2025, 9, 3), 0.2),
+                                                    press(9, '다른 후속 자료', date(2025, 9, 4), 0.2)]))
+    ask(client, '대체거래소는 언제 출범했어?')
+    assert retriever.followup_args == (date(2025, 3, 4), ('3.4일', '3월 4일'))
+    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    assert '거래한도 규제 유예' in prompt and '다른 후속 자료' not in prompt
+
+
+def test_keyword_anchor_adds_top_keyword_chunk_only_when_missing():
+    '''키워드 검색 최상위 청크가 근거보다 핵심 단어를 많이 담을 때만 1건 추가 (이미 있는 문서 제외)'''
+    noise = [replace(chunk(1, 'press'), content='개인투자자 유의 소비자경보'), replace(chunk(2, 'press'), content='레버리지 상품')]
+    hit = replace(chunk(3, 'press'), content='개인투자자의 공매도 담보비율 105%')
+    words = ('개인투자자', '공매도 담보비율')
+    assert [c.doc_id for c in keyword_anchor(noise, [noise[0], hit, chunk(4)], words)] == [1, 2, 3]
+    assert keyword_anchor([hit], [chunk(4)], words) == [hit]
+    assert keyword_anchor(noise, [hit], ()) == noise
+    # 단어 3개: 근거가 2개(개인투자자·공매도)를 담아도 3개를 담은 자료가 있으면 추가
+    guide = replace(chunk(5, 'press'), content='개인투자자 공매도 가이드라인')
+    three = ('개인투자자', '공매도', '담보비율')
+    assert [c.doc_id for c in keyword_anchor([guide], [hit], three)] == [5, 3]
+    assert keyword_anchor([hit], [guide], three) == [hit]

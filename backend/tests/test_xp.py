@@ -100,7 +100,8 @@ def test_complete_response_word_coins(user, db_session):
         answer(db, user, lesson)  # 5문제 모두 정답
         done = complete_lesson(db, user, lesson.lesson_id, DAY)
         assert [(c.reason, c.amount, c.count) for c in done.coins] == [('lesson_complete', 10, 1),
-                                                                         ('word_correct', 10, 5)]
+                                                                         ('word_correct', 10, 5),
+                                                                         ('badge', 20, 1)]  # 첫 레슨 배지
         extra = start(db, user, kind='extra')
         answer(db, user, extra, ans='2')  # 모두 오답
         done = complete_lesson(db, user, extra.lesson_id, DAY)

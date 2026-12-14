@@ -16,6 +16,16 @@
     "streak_7": 50,
     "course_complete": 300
   },
+  "badge_rewards": {
+    "first_lesson": 20,
+    "chapter_1": 50,
+    "chapter_2": 50,
+    "chapter_3": 50,
+    "course": 100,
+    "first_week_goal": 30,
+    "streak_2": 50,
+    "streak_4": 100
+  },
   "coin_packages": [
     {"package_id": "coins_100", "coins": 100, "price_krw": 1000},
     {"package_id": "coins_550", "coins": 550, "price_krw": 5000},

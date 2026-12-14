@@ -5,12 +5,16 @@
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
+   - 회사 없는 질문은 공시를 근거에서 빼고, 핵심 단어 2개 이상을 제목에 담은 보도자료를 근거 뒤에 2건까지 더함 (같은 주제의 시작·변경·종료 보도)
+   - 키워드 검색 최상위 청크가 근거보다 핵심 단어를 많이 담으면 그 1건을 더함 (keyword_anchor)
+   - 근거에 '예정' 보도자료가 있으면 그 뒤에 발표한 실제 시행·출범 보도자료를 1건 더함 (scheduled_followup)
 5. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
    - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 근거 없음 안내 (F-15, F-16)
      - 화면의 [일반 정보 찾아보기] 버튼 → web_search 요청 → 웹 검색 답변 (#257). 직전 답변이 같은 질문의 근거 없음일 때만 허용
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
-6. 냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
+6. 큰 수 읽기 보조: 100만 이상 금액·주식 수 앞에 만·억·조 단위 표기를 붙임 (예: 1,500,000,000원 → 15억 원(1,500,000,000원))
+   냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
 '''
 
@@ -25,8 +29,9 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
-                                merge_results, question_dates, rerank, source_cards, valid_citations, with_heads)
+from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
+                                keyword_anchor, merge_results, question_dates, rerank, scheduled_followup, source_cards, title_words, topic_extras,
+                                valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
 
@@ -74,7 +79,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
             result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
-    result.answer = apply_nyang(result.answer)
+    result.answer = apply_nyang(korean_amounts(result.answer))
     result.remaining_today = remaining
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
                                     'sources': result.sources, 'term_notes': result.term_notes, 'at': state.now_utc().isoformat()})
@@ -117,6 +122,20 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind != 'fact':
         chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
+    if not corp_code:
+        # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
+        chunks = keyword_anchor(chunks, [c for c in by_keyword if c.score >= min_score], tuple(route.keywords))
+        # 기간·경과 질문은 시작·연장·종료 보도가 따로 나와 유사도 상위에 한 건만 들어오기 쉬움. 제목이 같은 주제인 보도자료를 더함
+        # 분류 LLM이 사실·개념을 오가도 같게 적용하고, 사전 근거를 합쳐 TOP_K로 자른 뒤에 붙임
+        related = retriever.title_search(vectors[0], title_words(route.keywords), SEARCH_LIMIT)
+        chunks = topic_extras(chunks, [c for c in related if c.score >= min_score])
+        # '예정' 보도자료만 있으면 실제 시행 여부를 모름. 시행·출범 사실은 다른 주제 보도자료 본문 중간에 있어 유사도가 낮음
+        followup = scheduled_followup(chunks)
+        if followup:
+            after, due_dates = followup
+            later = retriever.followup_search(vectors[0], title_words(route.keywords), after, due_dates, SEARCH_LIMIT)
+            # 예정일 표기까지 맞으면 유사도 기준 없이 인정 (본문 한 문장이라 유사도가 기준 아래로 나옴)
+            chunks = topic_extras(chunks, [c for c in later if due_dates or c.score >= min_score], limit=MAX_FOLLOWUPS)
 
     if route.advice:
         return _advice(question, route.search_query, chunks, llm)
@@ -150,6 +169,28 @@ _MD_SOURCE = re.compile(r'\s*\(\[[^\]]*\]\([^)]*\)\)')  # ([사이트](주소)) 
 _MD_LINK = re.compile(r'\[([^\]]*)\]\([^)]*\)')          # [글](주소) → 글
 _MD_BOLD = re.compile(r'\*\*(.+?)\*\*')
 _BARE_URL = re.compile(r'\s*\(?https?://[^\s)]+\)?')
+
+
+# 100만 이상 금액·주식 수: 쉼표 숫자 또는 7자리 이상 숫자 + 원·주. 이미 괄호 안에 병기된 숫자는 제외
+_BIG_NUMBER = re.compile(r'(?<![\d,(])(\d{1,3}(?:,\d{3}){2,}|\d{7,})\s?(원|주)')
+
+
+def korean_amounts(text: str) -> str:
+    '''100만 이상 금액·주식 수 앞에 조·억·만 단위 표기를 붙임. 원래 숫자는 괄호에 그대로 남겨 값을 바꾸지 않음'''
+    def repl(match: re.Match) -> str:
+        digits, unit_word = match.groups()
+        n = int(digits.replace(',', ''))
+        if n < 10 ** 6:
+            return match.group(0)
+        parts = []
+        for unit, size in (('조', 10 ** 12), ('억', 10 ** 8), ('만', 10 ** 4)):
+            if n >= size:
+                parts.append(f'{n // size:,}{unit}')
+                n %= size
+        if n:
+            parts.append(f'{n:,}')
+        return f'{" ".join(parts)} {unit_word}({digits}{unit_word})'
+    return _BIG_NUMBER.sub(repl, text)
 
 
 def clean_web_text(text: str) -> str:
