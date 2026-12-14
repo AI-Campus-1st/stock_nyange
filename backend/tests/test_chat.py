@@ -569,3 +569,14 @@ def test_question_without_company_adds_topic_press(client, use):
     assert retriever.title_words == ('공매도', '금지', '기간')
     prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
     assert '공매도 전면 금지' in prompt and '공매도 금지 무관' not in prompt
+
+
+def test_answer_prompt_includes_today(client, use, monkeypatch):
+    '''답변 프롬프트에 오늘 날짜(KST)를 넣음. 예정일이 지난 근거를 '예정이다'로 옮기지 않게 하는 규칙의 기준'''
+    from app.chat import service
+    monkeypatch.setattr(service, 'today_kst', lambda: date(2026, 12, 14))
+    llm, _ = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
+                 FakeRetriever([chunk(1, 'press', score=0.60)]))
+    ask(client, 'KOSPI 200 정기변경은 언제 반영돼?')
+    assert next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)[-1]['content'].startswith('[오늘]\n2026-12-14')
+    assert '[오늘]' in prompts.ANSWER_SYSTEM

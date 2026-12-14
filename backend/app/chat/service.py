@@ -31,6 +31,7 @@ from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, SEARCH_LIMIT, SOURCE_LA
                                 merge_results, question_dates, rerank, source_cards, title_words, topic_extras, valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
+from app.learn import today_kst
 
 ROUTER_TOKENS = 300
 LEARNING_PUBLISHER = '스톡냥이 학습 자료'  # 파이프라인 rag_docs와 같은 값
@@ -242,4 +243,6 @@ def _advice(question: str, search_query: str, chunks, llm: LLMClient) -> ChatRes
 
 
 def _user_prompt(question: str, search_query: str, chunks) -> str:
-    return f'[근거]\n{context_block(chunks)}\n\n[질문]\n{question}\n\n[질문 뜻]\n{search_query}'
+    # 오늘 날짜: 예정일이 지난 근거를 '예정이다'로 옮기지 않게 함 (ANSWER_SYSTEM 규칙)
+    return (f'[오늘]\n{today_kst().isoformat()}\n\n[근거]\n{context_block(chunks)}\n\n[질문]\n{question}'
+            f'\n\n[질문 뜻]\n{search_query}')
