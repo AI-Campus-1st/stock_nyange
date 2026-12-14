@@ -6,11 +6,13 @@
   - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING (화면이 부르는 API에서만 확인)
     - 답한 문제 = 그 문항 단어의 마지막 답안일(user_words.last_answered_on)이 레슨 시작일 이후. 삭제된 문항은 제외
 - 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
-- 코인: 레슨 완료, 챕터 완료, 7일 연속 학습, 수료 보상 (같은 사건은 1번만, store.service.award_coins)
+- 코인: 레슨 완료, 챕터 완료, 7일 연속 학습, 수료, 배지 보상 (같은 사건은 1번만, store.service.award_coins)
 - 장 완료 해금 아이템: 챕터를 끝내면 그 장의 냥이 꾸미기 아이템 지급, 응답의 reward_items (store.service.grant_chapter_items)
   - 7일 연속 학습: 레슨(오늘의 레슨, 추가 학습)을 하나라도 완료한 날이 연속 7일, 14일, 21일...이 될 때마다
     - 날짜는 레슨을 시작한 날(learned_on). 참조 키는 7의 배수가 된 날(streak7:날짜)
   - 수료: 수료일을 처음 기록할 때 1번
+  - 배지: 새로 받은 배지마다 배지별 코인(shared/store_items.json badge_rewards) 1번. 챕터 완료·수료 코인과 별도
+    - 참조 키는 badge:배지 코드:lesson:레슨 번호. 기능 추가 전에 받은 배지는 지급하지 않음 (store.service.award_badge_coins)
   - 응답의 coins는 이 레슨으로 받은 코인 내역 (단어 정답 코인은 채점 때 지급, lesson_coins)
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
@@ -40,19 +42,19 @@ from app.errors import AppError
 from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress,
                         UserWord, UserWordAnswer)
 from app.badges import Badge, award_badges, community_open
-from app.store.service import award_coins, grant_chapter_items
+from app.store.service import award_badge_coins, award_coins, grant_chapter_items
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
 EXTRA_DAILY_LIMIT = 4
-COIN_ORDER = ('lesson_complete', 'word_correct', 'chapter_complete', 'streak_7', 'course_complete')
+COIN_ORDER = ('lesson_complete', 'word_correct', 'chapter_complete', 'streak_7', 'course_complete', 'badge')
 COMPLETE_REASONS = ('chapter_complete', 'streak_7', 'course_complete')  # 레슨 완료 API 안에서만 지급하는 사유
 
 router = APIRouter(prefix='/api')
 
 
 class CoinGain(BaseModel):
-    reason: str  # lesson_complete / word_correct / chapter_complete / streak_7 / course_complete
+    reason: str  # lesson_complete / word_correct / chapter_complete / streak_7 / course_complete / badge
     amount: int  # 이 사유로 받은 코인 합계
     count: int  # 지급 횟수 (단어 정답이면 코인을 받은 단어 수)
 
@@ -143,12 +145,15 @@ def lesson_coins(db: Session, user_id: int, progress: UserLessonProgress) -> lis
     - 단어 정답: 채점 때 지급. 이 레슨에서 맞힌 단어(xp_gained와 같은 기준) 중 그날이 처음 맞힌 날이고 코인 기록이 있는 단어
     - 챕터 완료, 7일 연속, 수료: 이 레슨 완료 시각부터 다음 레슨 완료 시각 전까지 기록된 지급
       - 세 사유는 레슨 완료 API 안에서만 지급하므로, 완료 시각 사이의 기록이 이 레슨 완료로 받은 코인
+    - 배지: 참조 키 badge:배지 코드:lesson:레슨 번호. 받은 배지 수만큼 합산 (count = 이 레슨으로 받은 배지 수)
     '''
     rows: list[tuple[str, int]] = []  # (사유, 금액)
     ledger = select(CoinLedger.reason, CoinLedger.amount).where(CoinLedger.user_id == user_id,
                                                                  CoinLedger.coin_type == 'free')
     rows += db.execute(ledger.where(CoinLedger.reason == 'lesson_complete',
                                     CoinLedger.ref_key == f'lesson:{progress.lesson_id}')).all()
+    rows += db.execute(ledger.where(CoinLedger.reason == 'badge',
+                                    CoinLedger.ref_key.like(f'badge:%:lesson:{progress.lesson_id}'))).all()
 
     answered = db.execute(select(UserWordAnswer.term, UserWordAnswer.category).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
@@ -210,7 +215,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
     completed_on = update_completion(db, user_id, today)
     new_badges = award_badges(db, user_id, today)
-    db.commit()
+    db.commit()  # 배지 저장과 user_learning 행 잠금 해제를 먼저 끝낸 뒤 코인 지급
+    award_badge_coins(db, user_id, [b.code for b in new_badges], lesson_id)
     correct = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
         UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct'))

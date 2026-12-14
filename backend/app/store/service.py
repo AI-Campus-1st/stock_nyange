@@ -48,13 +48,15 @@ def wallet_view(db: Session, user_id: int) -> dict:
             'total_coins': wallet.free_coins + wallet.paid_coins}
 
 
-def award_coins(db: Session, user_id: int, reason: str, ref_key: str) -> bool:
+def award_coins(db: Session, user_id: int, reason: str, ref_key: str, amount: int | None = None) -> bool:
     '''학습 보상 코인 적립. 같은 사유·참조로 이미 지급했으면 False
 
     - 레슨 완료 API 등 서버 내부에서만 호출 (클라이언트가 직접 호출하는 API 없음)
+    - amount를 주지 않으면 사유별 금액(earn_rules) 사용. 배지처럼 참조마다 금액이 다르면 직접 전달
     - 예: award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
     '''
-    amount = catalog.earn_amount(reason)
+    if amount is None:
+        amount = catalog.earn_amount(reason)
     exists = db.scalar(select(CoinLedger.ledger_id).where(
         CoinLedger.user_id == user_id, CoinLedger.reason == reason,
         CoinLedger.ref_key == ref_key, CoinLedger.coin_type == 'free'))
@@ -69,6 +71,22 @@ def award_coins(db: Session, user_id: int, reason: str, ref_key: str) -> bool:
         db.rollback()  # 동시에 같은 적립이 들어온 경우
         return False
     return True
+
+
+def award_badge_coins(db: Session, user_id: int, codes: list[str], lesson_id: int) -> None:
+    '''새로 받은 배지마다 배지별 코인 적립 (사유 badge, 참조 badge:배지 코드:lesson:레슨 번호). 배지마다 1번만 지급
+
+    - 레슨 완료 API가 배지를 지급하고 커밋한 뒤 호출 (award_coins가 배지마다 커밋)
+    - 참조 키에 배지를 받은 레슨 번호를 넣어 레슨 완료 응답의 코인 내역이 시각 대신 참조 키로 찾음
+    - 참조 키가 레슨마다 달라 원장 UNIQUE로는 중복을 못 막으므로, 같은 배지의 기록이 있으면 건너뜀
+    - 기능 추가 전에 받은 배지는 새로 받은 배지가 아니므로 지급하지 않음
+    '''
+    for code in codes:
+        paid = db.scalar(select(CoinLedger.ledger_id).where(
+            CoinLedger.user_id == user_id, CoinLedger.reason == 'badge',
+            CoinLedger.ref_key.like(f'badge:{code}:%'), CoinLedger.coin_type == 'free'))
+        if paid is None:
+            award_coins(db, user_id, 'badge', f'badge:{code}:lesson:{lesson_id}', catalog.badge_amount(code))
 
 
 def coin_history(db: Session, user_id: int, limit: int = 50) -> list[dict]:

@@ -1,7 +1,7 @@
 '''스토어 카탈로그: shared/store_items.json을 단일 기준으로 사용
 
 - 아이템 그림(svg)은 화면에서만 쓰므로 DB에는 이름·슬롯·가격만 동기화
-- 코인 적립 규칙과 충전 상품도 같은 파일에서 읽음
+- 코인 적립 규칙(earn_rules), 배지별 코인(badge_rewards), 충전 상품도 같은 파일에서 읽음
 - unlock_chapter가 있는 아이템은 그 장을 끝내면 무료로 받는 해금 아이템 (구매 불가. price는 DB 제약(price > 0)과 이전 구매 기록 때문에 남김)
 '''
 
@@ -29,6 +29,14 @@ def earn_amount(reason: str) -> int:
     if reason not in rules:
         raise ValueError(f'정의되지 않은 적립 사유: {reason}')
     return rules[reason]
+
+
+def badge_amount(code: str) -> int:
+    '''배지를 받을 때 주는 코인 (badge_rewards, 배지 코드 -> 코인)'''
+    rewards = load_catalog()['badge_rewards']
+    if code not in rewards:
+        raise ValueError(f'코인이 정의되지 않은 배지: {code}')
+    return rewards[code]
 
 
 def unlock_items() -> dict[str, int]:

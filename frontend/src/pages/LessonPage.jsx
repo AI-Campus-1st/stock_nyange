@@ -65,11 +65,12 @@ function devComplete(lesson, correct) {
 }
 
 // 레슨 완료 응답의 코인 내역 { reason, amount, count } → 결과 화면 한 줄 { label, amount }
-// - 단어 정답은 "단어 정답 N개 × 단가", 7일 연속을 한 번에 여러 번 받으면 "× N"
+// - 단어 정답은 "단어 정답 N개 × 단가", 7일 연속·배지를 한 번에 여러 번 받으면 "× N"
+// - 배지 코인은 배지마다 금액이 달라 받은 배지 수만 표시 (금액은 합계)
 function coinLabel({ reason, amount, count }) {
   if (reason === 'word_correct') return `단어 정답 ${count}개 × ${count ? amount / count : 0}`
   const name = { lesson_complete: '레슨 완료', chapter_complete: '챕터 완료', streak_7: '7일 연속 학습',
-    course_complete: '수료' }[reason] ?? reason
+    course_complete: '수료', badge: '배지 획득' }[reason] ?? reason
   return count > 1 ? `${name} × ${count}` : name
 }
 
