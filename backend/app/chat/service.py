@@ -5,6 +5,7 @@
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
+   - 회사 없는 질문은 공시를 근거에서 빼고, 핵심 단어 2개 이상을 제목에 담은 보도자료를 근거 뒤에 2건까지 더함 (같은 주제의 시작·변경·종료 보도)
 5. 근거로 답변 생성(LLM). 실제로 있는 근거 번호만 인정
    - 사실 질문: 공시·보도자료(또는 그 원문을 지문으로 담은 심화 문제) 근거를 인용하지 않으면 근거 없음 안내 (F-15, F-16)
      - 화면의 [일반 정보 찾아보기] 버튼 → web_search 요청 → 웹 검색 답변 (#257). 직전 답변이 같은 질문의 근거 없음일 때만 허용
@@ -26,7 +27,7 @@ from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
-                                merge_results, question_dates, rerank, source_cards, valid_citations, with_heads)
+                                merge_results, question_dates, rerank, source_cards, title_words, topic_extras, valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
 
@@ -117,6 +118,11 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind != 'fact':
         chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
+    if not corp_code:
+        # 기간·경과 질문은 시작·연장·종료 보도가 따로 나와 유사도 상위에 한 건만 들어오기 쉬움. 제목이 같은 주제인 보도자료를 더함
+        # 분류 LLM이 사실·개념을 오가도 같게 적용하고, 사전 근거를 합쳐 TOP_K로 자른 뒤에 붙임
+        related = retriever.title_search(vectors[0], title_words(route.keywords), SEARCH_LIMIT)
+        chunks = topic_extras(chunks, [c for c in related if c.score >= min_score])
 
     if route.advice:
         return _advice(question, route.search_query, chunks, llm)
