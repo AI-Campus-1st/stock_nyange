@@ -10,7 +10,8 @@
      - 화면의 [일반 정보 찾아보기] 버튼 → web_search 요청 → 웹 검색 답변 (#257). 직전 답변이 같은 질문의 근거 없음일 때만 허용
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
-6. 냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
+6. 큰 수 읽기 보조: 100만 이상 금액·주식 수 앞에 만·억·조 단위 표기를 붙임 (예: 1,500,000,000원 → 15억 원(1,500,000,000원))
+   냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
 '''
 
@@ -74,7 +75,7 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
             result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
-    result.answer = apply_nyang(result.answer)
+    result.answer = apply_nyang(korean_amounts(result.answer))
     result.remaining_today = remaining
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
                                     'sources': result.sources, 'term_notes': result.term_notes, 'at': state.now_utc().isoformat()})
@@ -150,6 +151,28 @@ _MD_SOURCE = re.compile(r'\s*\(\[[^\]]*\]\([^)]*\)\)')  # ([사이트](주소)) 
 _MD_LINK = re.compile(r'\[([^\]]*)\]\([^)]*\)')          # [글](주소) → 글
 _MD_BOLD = re.compile(r'\*\*(.+?)\*\*')
 _BARE_URL = re.compile(r'\s*\(?https?://[^\s)]+\)?')
+
+
+# 100만 이상 금액·주식 수: 쉼표 숫자 또는 7자리 이상 숫자 + 원·주. 이미 괄호 안에 병기된 숫자는 제외
+_BIG_NUMBER = re.compile(r'(?<![\d,(])(\d{1,3}(?:,\d{3}){2,}|\d{7,})\s?(원|주)')
+
+
+def korean_amounts(text: str) -> str:
+    '''100만 이상 금액·주식 수 앞에 조·억·만 단위 표기를 붙임. 원래 숫자는 괄호에 그대로 남겨 값을 바꾸지 않음'''
+    def repl(match: re.Match) -> str:
+        digits, unit_word = match.groups()
+        n = int(digits.replace(',', ''))
+        if n < 10 ** 6:
+            return match.group(0)
+        parts = []
+        for unit, size in (('조', 10 ** 12), ('억', 10 ** 8), ('만', 10 ** 4)):
+            if n >= size:
+                parts.append(f'{n // size:,}{unit}')
+                n %= size
+        if n:
+            parts.append(f'{n:,}')
+        return f'{" ".join(parts)} {unit_word}({digits}{unit_word})'
+    return _BIG_NUMBER.sub(repl, text)
 
 
 def clean_web_text(text: str) -> str:
