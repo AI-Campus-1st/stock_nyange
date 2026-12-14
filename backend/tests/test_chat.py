@@ -234,9 +234,21 @@ def test_history_is_kept_and_sent_as_context(client, use):
     assert all('tester' not in str(m) for _, m in llm.calls)  # 닉네임은 LLM에 보내지 않음 (8-2)
 
 
-def test_question_length_limit(client, use):
+@pytest.mark.parametrize('question, code', [
+    ('', 'EMPTY_QUESTION'),
+    ('   ', 'EMPTY_QUESTION'),
+    ('가' * 501, 'QUESTION_TOO_LONG'),
+])
+def test_question_length_limit(client, use, question, code):
     use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([]))
-    assert ask(client, '가' * 501).status_code == 422
+    res = ask(client, question)
+    assert res.status_code == 422 and res.json()['error']['code'] == code
+
+
+def test_question_length_counts_after_strip(client, use):
+    '''앞뒤 공백을 지운 뒤 500자 이하면 통과'''
+    use(FakeLLM(ROUTE_CONCEPT), FakeRetriever([]))
+    assert ask(client, '  ' + '가' * 500 + '  ').status_code == 200
 
 
 def test_rerank_threshold_and_completed_chapter_boost():

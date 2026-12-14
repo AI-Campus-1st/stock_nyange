@@ -47,9 +47,32 @@ def test_admin_password_policy(pw, pw2, ok):
     assert (security.admin_password_problem(pw, pw2) is None) is ok
 
 
-def test_lock_after_limit():
-    assert not security.is_locked(security.LOGIN_FAIL_LIMIT - 1)
-    assert security.is_locked(security.LOGIN_FAIL_LIMIT)
+T0 = datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc)
+
+
+def at(*minutes):
+    return [T0 + timedelta(minutes=m) for m in minutes]
+
+
+@pytest.mark.parametrize('failures, now_min, remaining_min', [
+    (at(0, 1, 2, 3), 4, None),                  # 4회: 잠기지 않음
+    (at(0, 1, 2, 3, 4), 4, 15),                 # 5번째 실패 시각부터 15분
+    (at(0, 1, 2, 3, 4), 18, 1),
+    (at(0, 1, 2, 3, 4), 19, None),              # 5번째 실패 + 15분에 풀림
+    (at(0, 14, 14, 14, 14), 15.5, 13.5),        # 가장 오래된 실패가 15분을 넘겨도 잠금 유지 (#403)
+    (at(0, 14, 14, 14, 14), 29, None),
+    (at(0, 1, 2, 3, 15.5), 16, None),           # 5회가 15분 안에 들지 않음
+    (at(0, 1, 2, 3, 4, 20, 21, 22, 23), 24, None),  # 잠금이 끝난 뒤 실패는 새로 5회를 채워야 잠김
+    (at(0, 1, 2, 3, 4, 20, 21, 22, 23, 24), 24, 15),
+])
+def test_lock_remaining(failures, now_min, remaining_min):
+    remaining = security.lock_remaining(failures, T0 + timedelta(minutes=now_min))
+    assert remaining == (None if remaining_min is None else timedelta(minutes=remaining_min))
+
+
+@pytest.mark.parametrize('seconds, minutes', [(30, 1), (60, 1), (61, 2), (13.5 * 60, 14), (15 * 60, 15)])
+def test_lock_message_rounds_up(seconds, minutes):
+    assert security.lock_message(timedelta(seconds=seconds)) == f'로그인 실패가 많아 잠겼어요. {minutes}분 뒤에 다시 시도해 주세요'
 
 
 def test_validate_word_ok_and_clean():

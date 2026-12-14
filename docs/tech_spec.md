@@ -47,7 +47,7 @@ Nov 30, 2026 · @안현우
 
 ## 2. 시스템 개요
 
-스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 관심 종목 맞춤 문제(도전 탭)와 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 레슨·도전 문제 풀이 화면을 제외한 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
+스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 학습 탭에서 도전 문제를 추천하고 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 레슨·도전 문제 풀이 화면을 제외한 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
 
 | 항목 | 내용 |
 | --- | --- |
@@ -73,7 +73,6 @@ Nov 30, 2026 · @안현우
 | F-36 | 실데이터 문항 생성 (자동 생성 + 사람 검수) | 필수 | pipeline/process |
 | F-38 | 진도·주 5회 학습 목표(연속 달성 주)·배지 | 필수 | backend, frontend |
 | F-39 | 수료와 보상 (모의 계좌 주식 지급) | 필수 | backend, frontend |
-| F-40 | 수료 후 맞춤 문제 | 필수 | pipeline/process, backend |
 | F-27 | 쉬운 말·용어 풀이 | 필수 | shared, frontend |
 | F-33 | 업종 대장주 비교 (업종 시가총액 상위 3개) | 필수 | pipeline/process, backend, frontend |
 | F-06 | 공시 위험 유형 분류·3줄 요약 | 필수 | pipeline/llm |
@@ -231,7 +230,7 @@ Nov 30, 2026 · @안현우
 | 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 일 (`run_all.py` daily `sector_trend`. 업종 구성은 KRICS 파일을 새로 받기 전까지 고정) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 8-1 | `reward_options` | `pipeline/process` (`reward_options.py`) | 일 (`sector_trend` 뒤) | `mart_sector_leaders` (최신 기준일) | 수료 보상 지급 종목 갱신: 업종별 시가총액 1위만 사용, 나머지는 사용 안 함으로 표시(지급 기록이 참조해 삭제하지 않음). 업종 대장주가 없으면 변경 없음 | `reward_stock_options` |
 | 9 | `price_jumps` | `pipeline/process` | 주 (`run_all.py` 미등록: `price_jumps.py`가 파일 결과를 만들고 `load_realdata_inputs.py jumps`가 `mart_price_jumps`에 수동 적재) | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
-| 10 | `build_questions` | `pipeline/process` (`build_questions.py`) | 주 (`run_all.py` 미등록: 현재 `jump_cause` 유형만 구현, `--load` 수동 실행) | `raw_prices`, mart 테이블, `user_watchlist` | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 (6-7) | `learn_questions` |
+| 10 | `build_questions` | `pipeline/process` (`build_questions.py`) | 주 (`run_all.py` 미등록: 현재 `jump_cause` 유형만 구현, `--load` 수동 실행) | `raw_prices`, mart 테이블 | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 적재 (6-7) | `learn_questions` |
 | 10-1 | `scan_term_examples` | `pipeline/process` (`extract_term_examples.py`) | 주 | `raw_news`, `raw_disclosures`(본문), `raw_press_releases`(본문·첨부 텍스트, 한국거래소 제외), `glossary` | 단어 문항 용례 후보 증분 추출. 용어·출처별 마지막 검색 날짜(겹침 7일)부터 새 자료만 검색해 완결 문장을 후보로 저장. 문항 작성·적재는 `word_questions.py`(사람 검수) | `learn_term_examples`, `learn_example_scans` |
 | 11 | `embed_documents` | `pipeline/llm` (`rag_index.py`) | 일 (`run_all.py` daily 마지막 단계. 바뀐 문서만 임베딩) | 검수 완료 레슨·용어 사전, 위험 유형 공시, 보도자료 | 청킹, 임베딩 | `public_docs` |
 | 12 | `scan_community` (심화) | `pipeline/llm` | 30분 (`run_all.py --schedule community`, 다른 단계와 별도 cron) | `community_posts`, `community_comments` | DB 스캔으로 판별 대기·마지막 판별 이후 신고된 글·이전 프롬프트 버전 글을 골라 LLM 재판별, 게시 상태 갱신 (6-8) | `community_posts`, `community_comments`, `community_moderations` |
@@ -293,7 +292,7 @@ Nov 30, 2026 · @안현우
 | 질문 임베딩 | `RAG_EMBED_MODEL`(기본 `text-embedding-3-small`). 적재와 같은 모델이어야 하며, 바꾸면 전체 재적재 |
 | LLM 호출 수 | 질문 1개에 분류 1회 + 임베딩 1회 + 답변 1회. 개념 질문의 근거 답변이 실패하면 일반 설명 1회 추가 (최대 3회). 웹 검색 요청은 웹 검색 답변 1회만 (검색 결과가 입력에 들어가 입력 토큰이 큼, 약 8,500) |
 | 대화 맥락 (F-19) | 세션 대화 중 최근 3개(질문·답변 문장)를 분류 단계에 함께 보냄. 대화와 문제 풀이 잠금은 요청 쿠키의 로그인 세션에 보관해 기기(브라우저)별로 따로이고, 로그아웃하거나 세션이 만료되면 사라짐. 로그인 세션이 없는 개발 모드 `X-Dev-User` 요청은 회원별 고정 개발용 세션 사용 |
-| 문제 풀이 중 잠금 | 오늘의 테스트·도전 문제를 시작하면 세션에 잠금(`quiz_lock_until`, 30분 뒤 자동 해제), 끝내면 해제. 회원 레슨(오늘의 레슨·추가 학습)은 레슨 시작 API에서 잠그고 레슨 완료 API에서 해제, 도전 자료 세트는 세트 조회에서 잠그고 세트 마지막 문항 답안에서 해제, 실데이터 문항은 문항 조회에서 잠그고 그 문항 답안에서 해제, 맞춤 문제는 목록 조회에서 잠그고 이번 주 목록 마지막 문항 답안에서 해제(`app/chat/state.py`의 `lock_for_quiz`·`unlock_quiz`). 체험 레슨은 잠금 없음. 화면은 잠금 동안 챗봇 버튼 비활성 |
+| 문제 풀이 중 잠금 | 오늘의 테스트·도전 문제를 시작하면 세션에 잠금(`quiz_lock_until`, 30분 뒤 자동 해제), 끝내면 해제. 회원 레슨(오늘의 레슨·추가 학습)은 레슨 시작 API에서 잠그고 레슨 완료 API에서 해제, 도전 자료 세트는 세트 조회에서 잠그고 세트 마지막 문항 답안에서 해제, 실데이터 문항은 문항 조회에서 잠그고 그 문항 답안에서 해제(`app/chat/state.py`의 `lock_for_quiz`·`unlock_quiz`). 체험 레슨은 잠금 없음. 화면은 잠금 동안 챗봇 버튼 비활성 |
 | 요청 수 차감 | 잠금·형식 오류가 아닌 요청은 LLM 실패와 관계없이 1회 차감 (실패 요청 반복으로 비용이 나가는 것 방지) |
 | 품질 목표 | 질문 40건(학습 자료 15, 공시 15, 보도자료 10) 근거 일치 80% 이상, 출처 유형 표기 100%, 거절 대상 15건 중 13건 이상 거절, 잡담 차단 |
 | 질문 유형 라우팅 (F-20, 심화) | 수치 질문은 DB 조회, 서술 질문은 RAG로 분기 (미구현) |
@@ -322,13 +321,13 @@ Nov 30, 2026 · @안현우
 | 세션 저장 | PostgreSQL `sessions` 테이블 (세션 ID, 세션 데이터 JSONB, `user_id`, `expires_at`). 무작위 토큰(`secrets.token_urlsafe(32)`)을 `HttpOnly`·`SameSite=Lax` 쿠키 `sn_session`으로 전달하고(운영은 `Secure`), 테이블의 세션 ID는 토큰의 SHA-256 해시만 저장. 로그인·가입할 때마다 새 세션 ID 발급(세션 고정 방지). 로그인 세션 연장은 마지막 연장 후 1시간이 지난 요청에서만 기록. 정지된 계정의 세션은 삭제 후 `403 ACCOUNT_SUSPENDED`. 만료 세션은 배치에서 주기적으로 삭제 |
 | 세션 만료 | 체험: 만료 시각 없는 쿠키(창을 닫으면 브라우저가 삭제)로 전달하고, 서버의 `expires_at`은 마지막 요청 후 24시간. 로그인: 쿠키와 `expires_at` 모두 마지막 요청 후 30일, 요청할 때마다 연장. 만료된 세션 요청은 체험이면 `UI-SESSION-EXPIRED`, 로그인이면 `401`(`UI-AUTH-EXPIRED`). 만료된 세션 행(로그인·체험·개발용)은 가입·로그인에 성공할 때 함께 삭제 |
 | 가입·로그인 | 닉네임 + 비밀번호. 닉네임 2~20자 한글·영문·숫자·밑줄(_)(밑줄만으로는 불가, 공백·다른 특수문자 불가), 영문 대소문자 구분 없이 중복 판정(`uq_users_nickname_lower`, 중복 `409 NICKNAME_TAKEN`), 가입 후 변경 불가. 비밀번호 8~64자, 조합 규칙 없음. 규칙 위반은 `422 INVALID_NICKNAME` / `422 INVALID_PASSWORD`. 비밀번호는 Argon2id 해시 저장(관리자 웹과 같은 방식). 이메일·실명·전화번호 미수집. 가입하면 바로 로그인. 로그인 실패는 닉네임이 없을 때와 비밀번호가 틀릴 때 같은 문구(`401 LOGIN_FAILED`). 정지 계정(`users.status = suspended`)은 비밀번호가 맞을 때만 `403 ACCOUNT_SUSPENDED`로 알림 |
-| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제. 가입·로그인에 성공할 때 15분이 지난 실패 기록 전체 삭제 |
+| 로그인 시도 제한 | `login_attempts`에 실패 1건당 1행. 최근 15분 실패가 닉네임(소문자) 기준 5회 또는 IP 기준 20회 이상이면 `429 RATE_LIMITED` (가장 오래된 실패가 15분을 넘기면 다시 시도 가능). 없는 닉네임의 실패도 기록. 로그인에 성공하면 그 닉네임의 실패 기록 삭제. 가입·로그인에 성공할 때 15분이 지난 실패 기록 전체 삭제. IP는 접속 주소이고, 접속 주소가 신뢰 프록시(`TRUSTED_PROXIES`)면 `X-Forwarded-For`를 오른쪽부터 보며 신뢰 프록시가 아닌 첫 주소 사용(클라이언트가 넣은 왼쪽 값과 신뢰 프록시가 아닌 곳의 헤더는 무시). 프록시 설정은 9-3 |
 | 요청 위조(CSRF) 방어 | `SameSite=Lax` 쿠키 + 변경 요청(POST·PUT·PATCH·DELETE)의 `Origin` 헤더 확인. `Origin`이 있으면 `ALLOWED_ORIGINS`에 있는 주소만 허용(`403 ORIGIN_NOT_ALLOWED`), 없는 요청(앱 밖 도구)은 통과. Vite 개발 서버와 nginx는 `/api`를 넘길 때 `Host` 헤더를 backend 주소로 바꾸므로 `Host` 비교 대신 허용 주소 목록 사용. 화면과 API가 같은 주소라 CSRF 토큰을 따로 주고받지 않음 |
 | 비밀번호 분실 | 관리자 웹(6-10)에서 임시 비밀번호 발급(유효 24시간, 해시만 저장). 임시 비밀번호로 로그인하면 `must_change_password`가 TRUE라 새 비밀번호 설정(POP-08)을 마칠 때까지 다른 API는 `403 PASSWORD_CHANGE_REQUIRED`. 유효 시간이 지나면 로그인 불가(`401 TEMP_PASSWORD_EXPIRED`). 새 비밀번호 설정 시 두 값을 초기화 |
 | 비밀번호 변경 | 계정 화면(SCR-09) POP-11. 현재 비밀번호 확인 후 새 비밀번호 저장(가입 규칙과 같고 현재 값과 같으면 거절). 현재 비밀번호가 틀리면 `400 WRONG_PASSWORD`, 실패 횟수는 로그인 시도 제한과 같이 셈. 성공하면 현재 세션은 유지하고 같은 회원의 다른 세션은 삭제 |
 | 세션 이관 | 로그인 시 사용자 확인(POP-02) 후 세션의 체험 레슨 기록·테스트 결과·체험한 단어 5개를 DB로 이관(단어장 반영) (T-24). 체험한 날 같은 문제로 오늘의 레슨을 풀고 마친 것처럼 채점·레슨 완료 처리를 다시 실행하므로 경험치·코인·배지·주간 목표도 로그인 후 레슨과 같음. 계정에 같은 레슨 기록이 있으면 계정 기록 유지. 이관하거나 [저장하지 않기]를 고르면 세션의 체험 기록 삭제 |
 | 불러오기 | 재방문 시 진도·단어장·도전 기록·보상·관심 종목 로드 |
-| 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → 종목→업종 대응표(`stock_sectors`) 최신 기준일 종목으로 매핑(`corp_master` 적재 전이라 대응표 사용, 우선주·스팩 등 KRICS 업종표에 없는 종목은 등록 불가), 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 맞춤 문제(F-40)와 관심 종목 대장주 비교(F-33)에 사용. 목록의 종목 행을 누르면 애널리스트 의견(POP-10, 심화 F-54, 6-11) |
+| 관심 종목 (F-02) | 수료 사용자만 등록 (프로필 탭 관심 종목, 화면 SCR-06 접근 조건과 같음). 종목명 또는 6자리 종목코드 검색 → 종목→업종 대응표(`stock_sectors`) 최신 기준일 종목으로 매핑(`corp_master` 적재 전이라 대응표 사용, 우선주·스팩 등 KRICS 업종표에 없는 종목은 등록 불가), 최대 30종목, 같은 종목 중복 등록 불가. 수량·금액은 받지 않음. `user_watchlist`(`user_id`, `stock_code`, `added_on`)에 저장. 관심 종목 대장주 비교(F-33)와 애널리스트 의견(F-54)에 사용. 목록의 종목 행을 누르면 애널리스트 의견(POP-10, 심화 F-54, 6-11) |
 | 활동일 기록 | 로그인 또는 로그인 상태의 첫 API 요청 시 `user_activity_days`에 (회원, 한국 시간 날짜) upsert. 같은 날 두 번째부터는 `last_seen_at`만 갱신. 관리자 웹 사용자 통계(6-10)의 기준 데이터. 별도 API 없이 현재 사용자 확인 의존성에서 기록 |
 | 탈퇴 사유 설문 | 회원탈퇴 확인(POP-03)에서 선택 응답. 사유 코드(복수 선택: too_hard, too_easy, no_time, not_useful, bugs, other_service, privacy, other)와 의견 500자 이하. 응답하지 않아도 탈퇴 가능. `withdrawal_surveys`에 회원 ID 없이 저장하고, 함께 저장하는 값은 가입 후 일수·완료 레슨 수·수료 여부·마지막 장(삭제 직전 계산)뿐 |
 | 버그 제보 | 계정 화면(SCR-09) [버그 제보] → POP-09. 분류(error / display / content / other), 내용 1~2000자, 화면 ID·앱 버전은 자동 첨부. 로그인 사용자만, 회원당 하루 10건. `bug_reports`에 저장하고 회원 데이터 삭제 시 제보는 남기고 회원 ID만 비움 |
@@ -343,12 +342,12 @@ Nov 30, 2026 · @안현우
 | 업종 트렌드 지표 | 대장주 3개 시가총액 합의 1·3·6개월(20·60·120거래일) 변화율 = 대장주 수익률. 같은 시장 전체 보통주 시가총액 합의 변화율 = 시장 수익률. 차이 = 시장 대비 초과 수익률. +3%p 이상 "시장보다 강함", -3%p 이하 "시장보다 약함", 그 사이 "시장과 비슷", 기간 데이터가 모자라면 "데이터 부족" (기준값은 분포 확인 후 조정) |
 | 계산 기준 | 시가총액 합으로 계산해 시가총액 가중. 액면분할·병합은 시가총액이 그대로라 보정 불필요, 유상증자·전환사채 전환으로 늘어난 시가총액은 상승으로 잡히는 한계. 기간 시작일에 시세가 없는 종목(신규 상장 등)은 그 기간 계산에서 빼고 사용 종목 수 기록 |
 | 비교 항목 | 최근 1·6개월 수익률, 부채비율·영업이익률·매출 성장률 |
-| 한 줄 안내 | 템플릿 문장. 종목과 대장주 평균의 수익률 차이가 기준 이상이면 "종목 자체 이유 확인" 안내. 차이 기준은 분포 확인 후 확정하고 맞춤 문제(F-40) "대장주 대비 흐름" 정답 기준으로 같은 값 사용 |
+| 한 줄 안내 | 템플릿 문장. 종목과 대장주 평균의 수익률 차이가 기준 이상이면 "종목 자체 이유 확인" 안내. 차이 기준은 분포 확인 후 확정 |
 | 예외 | 업종 종목 4개 미만이면 있는 만큼 표시하고 안내. 금융업(`corp_master.is_financial`)은 재무제표 구조가 달라 재무비율 대신 "금융업은 재무비율을 비교하지 않아요"로 표시하고 주가만 비교. 업종 1위 종목은 자신을 뺀 다음 순위 3개 표시 (T-27) |
 | 관심 종목 적용 | 수료 후 등록한 관심 종목(F-02, 종목만, 수량·금액 없음)마다 종목→업종 대응표(`stock_sectors`)로 (시장, 업종)을 찾고, 그 업종의 트렌드(시장 대비)와 내 종목 비교를 보여 줌. 내 종목 비교 = 내 종목 시가총액 변화율 − 대장주 3개(내 종목 제외, 다음 순위로 채움) 시가총액 합 변화율. ±3%p 이내 "업종 흐름과 비슷", 그보다 높으면 "업종보다 강함", 낮으면 "업종보다 약함". KRICS 파일에 없는 종목(우선주, 스팩, 해외 기업 등)은 "업종 정보 없음" |
 | 표시 원칙 | 비교 정보만 제공. "대장주로 바꾸세요" 같은 종목 교체 권유 표현 금지. 업종 트렌드는 지난 기간 흐름 요약이며 앞으로의 주가를 예측하지 않음 |
 
-### 6-6. 오늘의 레슨·단어 테스트·단어장·도전·보상 (F-34, F-37~F-40, F-43, F-44)
+### 6-6. 오늘의 레슨·단어 테스트·단어장·도전·보상 (F-34, F-37~F-39, F-43, F-44)
 
 | 항목 | 명세 |
 | --- | --- |
@@ -364,13 +363,13 @@ Nov 30, 2026 · @안현우
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
 | 단어장 (F-43) | `user_words` + `glossary` 조회. 상태(테스트 전 / 다시 나올 예정 / 맞힘)·챕터 필터, 검색, 정렬(최근 배운 순 / 가나다순). 문제 풀이 기능 없음. 단어 상세의 테스트 기록은 `user_word_answers`(채점 때 기록에 반영한 답안, 단어마다 하루 1행) |
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 100자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일. 실데이터 문항은 유형별로 1문항씩 출제: 최근 30일 안에 푼 문항과 같은 사례 문항을 빼고 안 푼 문항 먼저, 같으면 최신 문항. 유형에 문항이 없으면 `data_status = not_available` |
-| 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 7개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지 → `user_learning` |
+| 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 8개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 2주 연속(주간 목표 2주 연속 달성, 커뮤니티 해금), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지 → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
 | 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 `409 QUESTIONS_REMAINING`(답한 문제 = 문항 단어의 마지막 답안일이 레슨 시작일 이후, 삭제된 문항 제외. 체험 레슨도 같음), 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
 | 모의 계좌 지급 | 외부 증권사·은행 연동 없이 DB의 가상 보유 기록과 수집한 종가로 계산. 지급 종목(`reward_stock_options`)은 업종별 시가총액 1위(6-1의 8-1단계). 수료 사용자가 1개 선택 → 가상 지급 금액 1,000,000원 ÷ 지급일 종가(지급일 이전 가장 최근 거래일, KRX 일별 시세)로 `shares`(소수 6자리, 아래 버림) 계산해 `user_mock_holdings` 저장. 평가금액(원 단위 반올림)·수익률(%, 소수 2자리)은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가. 수정주가가 아니어서 지급 후 액면분할·병합 종목은 수익률이 틀어지는 한계 |
-| 맞춤 문제 | 6-1의 10단계가 매주 수료 사용자 관심 종목에 대해 `purpose = 'custom'` 문항 후보 생성, 도전 탭 "내 종목" 묶음으로 출제(최근 공시 위험 유형, 대장주 대비 흐름). 이번 주 = 월요일 0시(KST) 이후 생성된 내 관심 종목 문항. 검수 부담을 줄이기 위해 맞춤 문항은 관리자 출제 중지(`paused`)가 아니고, 검수 완료이거나 자동 검사 오류(`auto_check.errors`)가 없으면 출제하고 표본 검수(비율은 11-2). 이번 주 전 30일 안에 푼 사례(`case_key`)는 빼고, 이번 주에 푼 문항은 목록에 남겨 마지막 결과 표시. 학습 탭 수료 후 카드·도전 탭·프로필 관심 종목의 "이번 주 맞춤 문제 N개"는 맞춤 문제 API의 문항 수 |
-| 문항 자료 | 실데이터·맞춤 문항 응답에 풀이용 표(`table`, `materials.table` 그대로)와 차트(`chart`) 포함. 차트는 `materials.chart`가 있을 때 `materials.stock`(1종목) 또는 `stocks`(여러 종목)의 기준일(`base_date`)까지 `period_days`(기본 120) 거래일 KRX 종가로 계산: 1종목은 종가(원), 여러 종목은 첫날 0% 누적 수익률(%), 시세 없는 날은 null. `materials.mark_date`가 있으면 그날 표시(급변일 문항) |
+| 수료 후 추천 | 학습 탭 수료 후 카드(SCR-01-E03)가 도전 목록 API(`GET /api/challenge/types`)에서 도전 문제 1개를 골라 추천. 열린 챕터의 자료 세트·실데이터 유형(문항이 있는 것) 중 아직 한 문항도 풀지 않은 첫 문제(장 순서, 목록 순서), 모두 풀었으면 정답률이 가장 낮은 문제. 별도 API 없이 화면이 계산하고, 고를 문제가 없거나 불러오지 못하면 도전 탭으로 안내 |
+| 문항 자료 | 실데이터 문항 응답에 풀이용 표(`table`, `materials.table` 그대로)와 차트(`chart`) 포함. 차트는 `materials.chart`가 있을 때 `materials.stock`(1종목) 또는 `stocks`(여러 종목)의 기준일(`base_date`)까지 `period_days`(기본 120) 거래일 KRX 종가로 계산: 1종목은 종가(원), 여러 종목은 첫날 0% 누적 수익률(%), 시세 없는 날은 null. `materials.mark_date`가 있으면 그날 표시(급변일 문항) |
 | 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
 | 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급) |
 | 출제 금지 | 매매 판단을 묻는 문항, 미래 예측 문항 |
@@ -409,7 +408,7 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 게시판 (F-46, F-47) | 전체 목록은 `status IN ('visible', 'pending')`인 글을 인기순(기본, `sort=popular`) 또는 최신순(`sort=latest`)으로 20개씩 커서 페이지. 인기순은 `created_at`이 조회일(KST)로부터 최근 1개월(달력 기준, 경계일 포함, 1개월 전 같은 날짜가 없으면 그 달의 마지막 날) 안인 글만 `like_count DESC, created_at DESC`. 최신순은 기간 제한 없이 `created_at DESC`. 종목별 목록은 같은 조건에 `stock_code` 필터. 종목 지정은 최신 업종표(`stock_sectors`, 종목 검색과 같은 기준)에 있는 종목코드만 허용(없으면 `404 STOCK_NOT_FOUND`). 커서는 마지막 글의 정렬 값(인기순 `좋아요 수|작성 시각|글 ID`, 최신순 `작성 시각|글 ID`)이고 응답의 `next_cursor`를 그대로 보냄(마지막 페이지면 `null`). 구현: `backend/app/community.py` |
-| 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 수료 사용자만. 비로그인 `401 UNAUTHORIZED`, 수료 전 `403 COURSE_NOT_COMPLETED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
+| 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 커뮤니티가 열린 회원만: 수료했거나 2주 연속(`streak_2`) 또는 4주 연속(`streak_4`) 배지가 있음. 비로그인 `401 UNAUTHORIZED`, 그 밖 `403 COMMUNITY_LOCKED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
 | 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
 | 판별 구현 | 프롬프트·판별 유형·금칙어(정규식)·프롬프트 버전은 `shared/community_moderation.json` 한 파일에 두고 backend(`backend/app/moderation.py`, 등록·수정 판별)와 스캔 배치(`pipeline/llm/scan_community.py`)가 함께 읽음. 모델은 챗봇과 같은 `LLM_CHAT_MODEL`. 등록·수정 판별은 재시도 없이 `LLM_MODERATION_TIMEOUT_SECONDS`(기본 5초)만 기다리고, LLM 호출을 DB 쓰기 전에 끝내 트랜잭션을 열어 둔 채 기다리지 않음. 숨긴 댓글은 `comment_count`에서 빠지고 수정·재판별로 상태가 바뀌면 그만큼 조정. 판별 품질은 `backend/eval/moderation_eval.py`로 측정(`docs/experiments.md`) |
 | 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ③ `verdict = 'ok'`면 `status = 'visible'`, 그 외면 `status = 'hidden'`, `hidden_reason = verdict` → ④ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method = 'llm'`, 모델·프롬프트 버전) → ⑤ 응답에 게시 상태와 사유 포함 |
@@ -428,11 +427,12 @@ Nov 30, 2026 · @안현우
 | 항목 | 명세 |
 | --- | --- |
 | 진입 | 하단 [프로필] 탭(SCR-08)의 [냥이 꾸미기] 버튼 또는 탭 화면 헤더의 보유 코인(SCR-00-E08) → SCR-12. 코인 잔액(학습 코인 · 충전 코인)·충전 버튼은 SCR-12 위쪽에 표시. 보유 코인 합계는 모든 화면 헤더(SCR-00-E08)에도 표시하고, 레슨 결과에서 코인을 받으면 헤더 값 갱신 (`GET /api/me/wallet`) |
-| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
+| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림, 장 완료 해금 아이템이면 `unlock_chapter`), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
 | 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
 | 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
 | 적립 (F-51) | `award_coins(user_id, reason, ref_key)`를 서버 내부에서만 호출(레슨 완료 API 등). 사유별 금액은 카탈로그 `earn_rules`. 같은 사유·참조는 `coin_ledger` UNIQUE 키로 1회만 지급. 클라이언트가 직접 적립하는 API 없음 |
 | 구매 (F-50) | 판매 중 아이템 확인 → 보유 여부 확인 → 지갑 행 잠금(SELECT ... FOR UPDATE) → 잔액 확인 → 원장(음수) 기록·잔액 차감·보유 추가를 한 트랜잭션에서 처리. 동시 구매는 `user_items` 기본 키로 1회만 성공 |
+| 장 완료 해금 아이템 | 카탈로그에 `unlock_chapter`가 있는 아이템(1장 빨간 목도리 `neck_scarf`, 2장 경제 신문 `hand_newspaper`, 3장 선글라스 `eye_sunglasses`)은 구매 불가(`403 ITEM_NOT_FOR_SALE`). 그 장의 검수 완료 레슨을 모두 끝내면 `user_items`에 무료 지급(코인 원장 기록 없음). 레슨 완료 API가 장을 끝낼 때 지급하고, `GET /api/store/items`가 완료한 장을 확인해 빠진 아이템도 지급(기능 전에 장을 끝낸 회원, 수료한 회원 포함). 이미 코인으로 산 회원은 그대로 보유 |
 | 착용 | 보유한 아이템만, 아이템의 슬롯과 요청 슬롯이 같을 때만 착용. 슬롯마다 1개(`user_equipped` 기본 키), 같은 슬롯에 다른 아이템을 입히면 교체 |
 | 충전 (F-52) | ① 주문 생성: 상품 ID만 받고 코인 수·금액은 서버 카탈로그 값으로 `coin_orders`에 저장(pending) ② 결제 대행사 결제창 ③ 승인: 서버에 저장된 금액으로 결제 대행사 승인 요청, 성공 시 paid로 바꾸고 충전 코인 지급. 금액이 다르면 `400 AMOUNT_MISMATCH`, 승인 실패는 failed로 닫음. 이미 paid인 주문은 다시 지급하지 않고 현재 잔액만 응답 |
 | 결제 공급자 | `PaymentProvider.confirm(order_id, payment_key, amount_krw)` 인터페이스. 현재는 `MockPaymentProvider`(키가 `mock_`로 시작하면 승인)만 있고, `APP_ENV=production`에서는 모의 결제를 막음. 실제 결제 대행사 구현체는 후속 |
@@ -448,7 +448,7 @@ Nov 30, 2026 · @안현우
 | --- | --- |
 | 구성 | `admin/` Streamlit 앱. `docker compose --profile admin up -d admin`. 컨테이너 8501 → 호스트 `${ADMIN_BIND}:${ADMIN_PORT}`(기본 127.0.0.1:8502). 외부에 열지 않고 SSH 터널·VPN으로 접속. 컨테이너에는 DB 변수만 전달 |
 | 관리자 계정 | `admin_users`(일반 회원 `users`와 분리). 관리자마다 본인 계정으로 로그인, Argon2id 해시, 10자 이상·영문+숫자. 계정 생성은 서버에서 `admin/create_admin.py`로만 (화면에 생성 기능 없음) |
-| 로그인 보호 | 같은 아이디로 15분 안에 5회 실패하면 15분 잠금(실패 기록은 감사 기록 사용). 30분 동안 조작이 없으면 자동 로그아웃 |
+| 로그인 보호 | 같은 아이디로 15분 안에 5회 실패하면 5번째 실패 시각부터 15분 잠금(가장 오래된 실패가 15분을 넘겨도 잠금 유지, 잠긴 동안의 시도는 기록하지 않음, 남은 분 안내). 마지막 성공 로그인 이전 실패는 세지 않음. 실패 기록은 감사 기록 사용(`admin_core/security.py` `lock_remaining`). 30분 동안 조작이 없으면 자동 로그아웃 |
 | 감사 기록 | `admin_audit_logs`: 로그인·실패, 단어 추가·수정(변경 전후), 회원 조회·정지·임시 비밀번호 발급(사유·만료 시각), 커뮤니티 사용자 조회·조치·재판별 요청. 임시 비밀번호 원문은 저장하지 않음 |
 | 용어 사전 | 분류·검색, 단어 추가(같은 (용어, 분류)면 거절)·수정(기본 키 변경 불가). 검증 규칙은 `load_raw.py glossary`와 같음. `shared/glossary_terms.csv` 형식으로 CSV 내려받기. 원본 CSV로 다시 적재하면 덮어쓰므로 웹 수정 내용은 CSV에도 반영 |
 | 회원 계정 | 닉네임 검색, 상태·완료 레슨·커뮤니티 글 수 조회, 정지·해제(사유 필수), 임시 비밀번호 발급(본인 확인 체크·사유 필수, 원문은 화면에 1회만 표시, 24시간 유효, 6-4 비밀번호 분실 흐름) |
@@ -462,7 +462,7 @@ Nov 30, 2026 · @안현우
 | 사용자 통계: 탈퇴 사유 설문 | `withdrawal_surveys` 사유별 응답 수·비율, 이용 기간 구간별 사유, 직접 쓴 의견(텍스트로만 표시) |
 | 매출 | `coin_orders` 결제 완료(`paid`) 주문 기준. 기간 7·30·90·365일의 매출, 결제 건수, 결제 회원, ARPPU(결제 회원당 매출), 결제 회원 비율(기간 결제 회원 / 전체 회원), 가입 후 첫 결제까지 일수 중앙값, 일별·월별·상품별 매출. 모의 결제(`provider = mock`)는 기본 제외. 환불은 아직 없음. 현재 `coin_orders`는 회원 삭제 시 함께 삭제(ON DELETE CASCADE)되어 탈퇴 회원 매출이 빠짐 |
 | 버그 제보 | [앱 버그] [문항 신고] 두 종류를 한 화면에서 전환. 목록(상태 필터), 상세, 상태(new / in_progress / resolved / wontfix)·담당 관리자·관리자 메모 저장(감사 기록 `bug_report_update`·`question_report_update`, 해결·처리 안 함으로 바꾸면 `resolved_at` 기록). 두 종류의 새 제보(`new`) 합계를 사이드바 메뉴 이름에, 종류별 수를 홈과 로그인 직후 알림에 표시 |
-| 문항 신고 | `question_reports`(문항 카드 "문제가 이상해요")를 문항 원문·보기·정답·해설·출처·출제 여부와 함께 표시, 같은 문항에 들어온 신고 수 표시. [출제 중지]는 `learn_questions.paused = TRUE`(사유 필수, 감사 기록 `question_pause`)로 바꿔 재개 전까지 레슨·도전·맞춤 문제·다시 나올 문제에서 제외. 검수 여부(`reviewed`)와 별개라 검수 전에도 출제되는 맞춤 문항도 중지 가능하고, 문항 재적재가 바꾸지 않음. 출제 상태는 중지 / 출제 중(검수 완료) / 출제 중(맞춤 문항 자동 검사 통과) / 검수 대기로 표시. 문항 내용은 원본 문항 데이터에서 고친 뒤 [출제 재개](`paused = FALSE`, `reviewed = TRUE`, `reviewed_by` = 관리자 아이디, 감사 기록 `question_resume`) |
+| 문항 신고 | `question_reports`(문항 카드 "문제가 이상해요")를 문항 원문·보기·정답·해설·출처·출제 여부와 함께 표시, 같은 문항에 들어온 신고 수 표시. [출제 중지]는 `learn_questions.paused = TRUE`(사유 필수, 감사 기록 `question_pause`)로 바꿔 재개 전까지 레슨·도전·다시 나올 문제에서 제외. 검수 여부(`reviewed`)와 별개라 문항 재적재가 바꾸지 않음. 출제 상태는 중지 / 출제 중(검수 완료) / 검수 대기로 표시. 문항 내용은 원본 문항 데이터에서 고친 뒤 [출제 재개](`paused = FALSE`만 바꿔 중지 전 상태로 되돌림, 검수 기록은 그대로, 감사 기록 `question_resume`). 검수 전 문항은 재개해도 출제되지 않음 |
 | 홈: 데이터 갱신 상태 | 앱 데이터 기준일(KRX 시세 마지막 거래일)과 `pipeline_runs`의 단계별 마지막 실행·마지막 성공·오류. 상태는 정상 / 실행 중 / 최근 실행 실패 / 갱신 지연(daily 36시간, weekly 8일 넘게 성공 없음) / 수동 실행(local). 지연·실패 단계는 경고 표시 |
 | 통계 계산 위치 | `admin/admin_core/analytics.py` (순수 함수, 테스트 `tests/test_admin_analytics.py`). 화면에서 5분 동안 결과 재사용 |
 
@@ -551,7 +551,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 국고채 금리 (선택) | 한국은행 ECOS | API | 2장 금리 단어 카드 예시 | 일 | `ECOS_API_KEY` |
 | 뉴스 | 빅카인즈 | 회원 로그인 후 검색 결과 엑셀 다운로드 (1회 20,000건 한도). 3년치 19개 파일 수집 완료 | 용어 추출 (레슨 단어 선정) | 1회 | - |
 | 학습 콘텐츠 (단어 카드·단어 문제) | 팀 작성 + LLM 초안 | 사람 검수 후 등록 | 레슨·단어 테스트(F-34, F-37), 단어장(F-43), RAG 학습 자료 | 수시 | - |
-| 실데이터 문항 | 파이프라인 자동 생성 + 사람 검수 | mart 테이블 + 문항 템플릿 | F-36, F-40, F-44 | 주 | - |
+| 실데이터 문항 | 파이프라인 자동 생성 + 사람 검수 | mart 테이블 + 문항 템플릿 | F-36, F-44 | 주 | - |
 | 애널리스트 투자의견 (심화) | 미래에셋증권 리서치 리포트 게시판 | 크롤링. 목록 제목에서 종목코드·투자의견 확인, PDF 미수집. 의견이 명확한 리포트만 수집 | 관심 종목 의견, 커뮤니티 탭 업계 분석과 LLM 요약본 (F-54) | 일 | - |
 
 - KIND는 클라우드 IP 접속 차단이 확인되어 국내 IP 환경에서 수집. 메뉴별 응답 인코딩이 UTF-8·EUC-KR로 섞여 있어 응답 헤더 charset 기준으로 디코딩
@@ -592,7 +592,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부. `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 추출해 `load_raw.py chapters`로 적재 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
 | 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge / custom), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 대상 종목, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부, 관리자 출제 중지 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부, 관리자 출제 중지 여부 | 문항 ID |
 | 학습 콘텐츠 | `learn_term_examples` | 단어 문항 용례 후보: 용어·분류, 출처 종류(news / disclosure / press)·출처 키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키, 탈락 사유. 문항은 유효기간 없이 유지 | 후보 번호 ((용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE) |
 | 학습 콘텐츠 | `learn_example_scans` | 용례 증분 추출 기록: 용어·분류, 출처 종류, 검색한 마지막 날짜 | (용어, 분류, 출처 종류) |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
@@ -698,9 +698,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 메서드 | 경로 | 기능 | 인증 | 요구사항 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부. 수료 후 카드의 이번 주 맞춤 문제 수는 `/api/me/custom-questions`, 모의 계좌 수익률은 `/api/me/mock-account`로 화면이 따로 조회. 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-40 |
+| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부. 수료 후 카드의 추천 도전 문제는 `/api/challenge/types`, 모의 계좌 수익률은 `/api/me/mock-account`로 화면이 따로 조회. 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-44 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
-| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부 | 로그인 | F-38, F-34 |
+| GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부, 커뮤니티 이용 가능 여부 | 로그인 | F-38, F-34 |
 | GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
@@ -711,7 +711,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/challenge/types` | 챕터별 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률. 푼 수는 한 번이라도 푼 서로 다른 문항 수, 정답률은 문항별 마지막 답안 중 정답 비율(푼 문항이 없으면 null). 검수 완료 문항이 없는 실데이터 유형은 `data_status = not_available` | 로그인 | F-44 |
 | GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 조회하면 챗봇 잠금. 잠긴 챕터면 `403 LESSON_LOCKED`, 없거나 검수 전 세트면 `404 SET_NOT_FOUND` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항 1개(정답 제외, 풀이용 표·차트 포함). 조회하면 챗봇 잠금. 잠긴 유형은 `403 LESSON_LOCKED`, 모르는 유형은 `404 TYPE_NOT_FOUND`, 남은 문항이 없으면 `404 QUESTION_NOT_FOUND` | 로그인 | F-44, F-36 |
-| POST | `/api/challenge/answers` | 도전·맞춤 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항, 실데이터 문항, 이번 주 맞춤 문제 목록 마지막 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER`, 수료 전 맞춤 문항이면 `403 COURSE_NOT_COMPLETED` | 로그인 | F-44, F-40 |
+| POST | `/api/challenge/answers` | 도전 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항, 실데이터 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER` | 로그인 | F-44 |
 | POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신). 비로그인이면 체험 완료 표시 | 세션 | F-34, F-38, F-39 |
 | POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
@@ -722,15 +722,14 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/me/watchlist` | 관심 종목 목록 | 로그인 (수료) | F-02 |
 | POST | `/api/me/watchlist` | 관심 종목 추가 (종목코드). 30종목 초과 시 `409 WATCHLIST_FULL`, 없는 종목은 `404 STOCK_NOT_FOUND` | 로그인 (수료) | F-02, F-22 |
 | DELETE | `/api/me/watchlist/{code}` | 관심 종목 삭제 | 로그인 (수료) | F-02 |
-| GET | `/api/me/custom-questions` | 이번 주 맞춤 문제 (도전 "내 종목"). 문항별 종목명, 풀이용 표·차트, 이번 주 마지막 결과. 문항이 있으면 챗봇 잠금 | 로그인 (수료) | F-40, F-44 |
-| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 한 줄 요약 `headline`(없으면 `null`), 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 (수료) | F-54 |
+| GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 한 줄 요약 `headline`(없으면 `null`), 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-54 |
 | GET | `/api/analyst/stocks/{code}` | 관심 종목 의견: 기준일(`as_of`), 증권사별 최신 의견(`broker`, 5단계 `level`, `published_at`), 단계별 증권사 수(`counts`: 매우부정·부정·중립·긍정·매우긍정), 1주일 안의 의견이 없어 가장 최신 의견 1건을 보냈는지(`latest_only`). 관심 종목이 아니면 `404`. 심화 | 로그인 (수료) | F-54, F-02 |
 | GET | `/api/community/interest` | 업종 관심도: 시가총액 기준 거래일(`price_date`), 뉴스 기간(`news_from`, `news_to`), 애널리스트 기간(`analyst_from`, `analyst_to`), 업종별 종목 수(`stock_count`)·시가총액(`market_cap`, 원)·시가총액 변화율(`cap_change`: `1m`·`3m`, 비율, 비교할 시세가 없으면 null)·뉴스 수(`news_count`)·애널리스트 글 수(`analyst_count`), 시가총액 큰 순 | 로그인 | F-55 |
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
-| GET | `/api/store/items` | 아이템 목록과 보유·착용·판매 여부(`on_sale`). 판매 중인 아이템과, 판매 중지됐어도 이미 가진 아이템 | 로그인 | F-50 |
-| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
+| GET | `/api/store/items` | 아이템 목록과 보유·착용·판매 여부(`on_sale`), 장 완료 해금 아이템이면 받는 장 번호(`unlock_chapter`, 아니면 `null`). 판매 중인 아이템과, 판매 중지됐어도 이미 가진 아이템. 조회 때 완료한 장의 해금 아이템 중 빠진 것을 지급 | 로그인 | F-50 |
+| POST | `/api/store/items/{item_id}/purchase` | 아이템 구매. `404 ITEM_NOT_FOUND`, `403 ITEM_NOT_FOR_SALE`(장 완료 해금 아이템), `409 ALREADY_OWNED`, `409 INSUFFICIENT_COINS` | 로그인 | F-50 |
 | GET | `/api/me/avatar` | 슬롯별 착용 아이템 | 로그인 | F-50 |
 | PUT | `/api/me/avatar/{slot}` | 착용 (`item_id`). `403 ITEM_NOT_OWNED`, `422 SLOT_MISMATCH` | 로그인 | F-50 |
 | DELETE | `/api/me/avatar/{slot}` | 착용 해제 | 로그인 | F-50 |
@@ -752,17 +751,17 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/bug-reports` | 버그 제보 (분류, 내용, 화면 ID, 앱 버전). 하루 10건 초과 시 `429 RATE_LIMITED` | 로그인 | F-53 |
 | GET | `/api/glossary` | 용어 사전 | 불필요 | F-27 |
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
-| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, `sort=popular`(기본, 최근 1개월 좋아요순)·`latest`(최신순), 20개씩). 심화 | 로그인 (수료) | F-46, F-47 |
-| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 (수료) | F-46, F-48 |
-| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료) | F-46, F-47, F-49 |
-| PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 (수료) | F-46, F-49 |
-| DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료) | F-46, F-49 |
-| PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 (수료) | F-46, F-49 |
-| DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 (수료) | F-46 |
-| POST | `/api/community/reports` | 글 또는 댓글 신고 (대상, 사유). 기록만 하고 게시 상태는 바꾸지 않음, 다음 DB 스캔에서 우선 재판별. 심화 | 로그인 (수료) | F-48 |
-| GET | `/api/me/community/posts` | 내가 쓴 글 (숨김 포함, 숨김 사유 표시). 심화 | 로그인 (수료) | F-46, F-48 |
+| GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, `sort=popular`(기본, 최근 1개월 좋아요순)·`latest`(최신순), 20개씩). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47 |
+| GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-48 |
+| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47, F-49 |
+| PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
+| POST | `/api/community/reports` | 글 또는 댓글 신고 (대상, 사유). 기록만 하고 게시 상태는 바꾸지 않음, 다음 DB 스캔에서 우선 재판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-48 |
+| GET | `/api/me/community/posts` | 내가 쓴 글 (숨김 포함, 숨김 사유 표시). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-48 |
 
 설계 결정
 
@@ -792,6 +791,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - `xp_gained`는 이 레슨에서 얻은 경험치: 레슨 완료 20 + 그 레슨 문제 중 기록에 반영된 정답 수 × 10. 이미 완료한 레슨을 다시 요청해도 같은 값을 응답하지만 경험치는 다시 주지 않음
 - `xp`는 누적 경험치, `level`은 `xp // 100 + 1`, `level_xp`는 현재 레벨 안에서 쌓인 경험치(`xp % 100`)
 - `new_badges`는 이번 완료로 새로 받은 배지 (없으면 빈 목록)
+- `reward_items`는 이번 장 완료로 받은 냥이 꾸미기 아이템(`item_id`, `name`). 장을 끝낸 레슨이 아니거나 이미 가진 아이템이면 빈 목록
 
 ```json
 {
@@ -805,7 +805,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
   "xp": 230,
   "level": 3,
   "level_xp": 30,
-  "new_badges": [{"code": "chapter_1", "name": "1장 완료", "earned_on": "2026-12-09"}]
+  "new_badges": [{"code": "chapter_1", "name": "1장 완료", "earned_on": "2026-12-09"}],
+  "reward_items": []
 }
 ```
 
@@ -897,7 +898,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 관심 종목 목록 응답 예시 (`GET /api/me/watchlist`)
 
-- `sector`는 `stock_sectors` 최신 기준일의 거래소 업종명. `data_status`: `ok` / `insufficient`(기준일까지 최근 121거래일 중 시세가 빠진 날이 있는 종목. 신규 상장 등으로 6개월 수익률을 계산할 수 없어 맞춤 문제·대장주 비교 제외). 목록은 등록일 순
+- `sector`는 `stock_sectors` 최신 기준일의 거래소 업종명. `data_status`: `ok` / `insufficient`(기준일까지 최근 121거래일 중 시세가 빠진 날이 있는 종목. 신규 상장 등으로 6개월 수익률을 계산할 수 없어 대장주 비교 제외). 목록은 등록일 순
 
 ```json
 {
@@ -978,7 +979,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 프로필 응답 예시 (`GET /api/me/profile`)
 
 - `study_days`는 총 학습일 (레슨을 1개 이상 완료한 날짜 수, 수료 화면 SCR-05-E01)
-- `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). `recent_badge`는 가장 최근에 받은 배지, `badges_earned` / `badges_total`은 받은 배지 수 / 전체 배지 수(7)
+- `level`, `xp`는 `user_learning` 값(6-6 보상 규칙으로 지급). `level_xp` / `level_xp_total`은 경험치 막대(현재 레벨 안에서 쌓인 양 / 한 레벨에 필요한 경험치). `recent_badge`는 가장 최근에 받은 배지, `badges_earned` / `badges_total`은 받은 배지 수 / 전체 배지 수(8). `community_open`은 커뮤니티 이용 가능 여부(수료 또는 2주 연속 배지)
 - `week`는 학습 홈과 같은 계산. `chapters[].status`: `done`(레슨 모두 완료) / `open` / `locked`, `correct` / `total`은 맞힌 단어 수 / 레슨 단어 수
 - 챕터별 레슨 목록과 레슨 상태는 `GET /api/learn/chapters`
 
@@ -986,7 +987,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 {
   "graduated": false, "completed_on": null, "study_days": 2, "level": 1, "xp": 70, "level_xp": 70, "level_xp_total": 100,
   "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
-  "recent_badge": {"code": "first_lesson", "name": "첫 레슨", "earned_on": "2026-12-09"}, "badges_earned": 1, "badges_total": 7,
+  "recent_badge": {"code": "first_lesson", "name": "첫 레슨", "earned_on": "2026-12-09"}, "badges_earned": 1, "badges_total": 8, "community_open": false,
   "chapters": [
     {"chapter_no": 1, "title": "주식", "status": "open", "correct": 1, "total": 148, "lessons_done": 1, "lessons_total": 30},
     {"chapter_no": 2, "title": "금융", "status": "locked", "correct": 0, "total": 114, "lessons_done": 0, "lessons_total": 23}
@@ -999,7 +1000,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - `month`(YYYY-MM, 기본 이번 달), `offset`(기본 0), `limit`(1~50, 기본 10)
 - `calendar.done_dates`는 그 달의 오늘의 레슨 완료일, `weeks`는 그 달에 걸친 주(월~일)별 완료일 수와 목표 달성(5일 이상) 여부
 - `lessons`는 완료한 레슨 최근 순. `correct`는 그 레슨 문제 중 시작일에 정답으로 기록된 수, `total`은 출제한 문제 수, `retry_words`는 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수 (`user_word_answers` 기준). 더 오래된 기록이 있으면 `has_more = true`
-- `badges`는 전체 배지 7개. 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
+- `badges`는 전체 배지 8개. 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
 
 ```json
 {
@@ -1115,24 +1116,6 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
-맞춤 문제 응답 예시 (`GET /api/me/custom-questions`)
-
-- 문항마다 실데이터 문항 응답의 필드에 종목(`stock_code`, `stock_name`)과 이번 주 마지막 결과(`result`: `correct` / `wrong` / 안 풀었으면 null)를 더함
-- 1종목 차트는 `unit = won`(종가)
-
-```json
-{
-  "week_start": "2026-12-07",
-  "questions": [
-    {"question_id": 9201, "chapter_no": 3, "qtype": "jump_cause", "type_name": "원인 공시", "stage": "해석",
-     "prompt": "...", "choices": ["...", "...", "...", "..."], "prereq": [], "table": null,
-     "chart": {"unit": "won", "series": [{"code": "005930", "name": "삼성전자"}],
-               "points": [{"date": "2026-11-12", "005930": 101000.0}], "mark_date": "2026-11-13"},
-     "stock_code": "005930", "stock_name": "삼성전자", "result": null}
-  ]
-}
-```
-
 도전 답안 제출 응답 예시 (`POST /api/challenge/answers`, 요청 본문 `{"question_id": 7001, "answer": "2"}`)
 
 - `answer`는 고른 보기 번호(1부터). 도전 문항에는 \[건너뛰기\]가 없음
@@ -1158,17 +1141,23 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 }
 ```
 
-오류 응답 형식 (제안): `{"error": {"code": "...", "message": "..."}}`
+오류 응답 형식: `{"error": {"code": "...", "message": "..."}}` (`backend/app/errors.py`)
+
+- 서비스 오류(`AppError`)와 요청 형식 검사 실패, 본문 해석 실패 모두 같은 형식. 입력 값은 응답에 넣지 않음
+- 요청 형식 검사 실패는 잘못된 필드 이름 목록 `fields`를 함께 응답: `{"error": {"code": "VALIDATION_ERROR", "message": "입력 값을 확인해 주세요", "fields": ["category"]}}`
+- 없는 경로(404)·허용하지 않는 메서드(405)는 FastAPI 기본 형식 `{"detail": ...}` 유지 (화면의 개발용 준비 중 판별에 사용)
 
 | 코드 | HTTP | 상황 |
 | --- | --- | --- |
+| `VALIDATION_ERROR` | 422 | 요청 형식 검사 실패 (필수 값 누락, 타입·허용 값·길이 위반). `fields`에 필드 이름 |
+| `INVALID_BODY` | 400 | 본문을 해석하지 못함 (JSON 문법 오류, UTF-8이 아닌 문자) |
 | `STOCK_NOT_FOUND` | 404 | 검색·등록한 종목을 찾지 못함 |
 | `WATCHLIST_FULL` | 409 | 관심 종목 30개 초과 등록 |
 | `SECTOR_NOT_FOUND` | 404 | 업종 대장주 비교에서 거래소 업종분류에 없는 종목 |
 | `LLM_UNAVAILABLE` | 503 | LLM API 실패 |
 | `RATE_LIMITED` | 429 | 일일 요청 수 초과 |
 | `QUIZ_IN_PROGRESS` | 409 | 오늘의 테스트·도전 문제를 푸는 중 챗봇 질문 |
-| `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문 / 500자 초과 질문 |
+| `EMPTY_QUESTION` / `QUESTION_TOO_LONG` | 422 | 빈 질문(공백만 포함) / 500자 초과 질문 (둘 다 앞뒤 공백을 지운 뒤 판단) |
 | `UNAUTHORIZED` | 401 | 로그인 필요 기능 |
 | `TEMP_PASSWORD_EXPIRED` | 401 | 임시 비밀번호 유효 시간(24시간)이 지난 뒤 로그인 |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | 임시 비밀번호로 로그인한 뒤 새 비밀번호 설정 전 다른 API 요청 (비밀번호 변경·계정 정보·로그아웃 제외) |
@@ -1185,11 +1174,12 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `TRIAL_ALREADY_USED` | 403 | 체험 모드에서 첫 레슨을 이미 마친 뒤 다시 시작 요청 |
 | `TRIAL_NOT_FOUND` | 404 | 이관할 체험 기록이 없음 (마치지 않았거나 이미 이관·삭제) |
 | `COURSE_NOT_COMPLETED` | 403 | 수료 후 기능에 수료 전 접근 |
+| `COMMUNITY_LOCKED` | 403 | 커뮤니티 기능(글·댓글·좋아요·신고, 업계 분석)에 수료 전이면서 2주 연속 배지 없이 접근 |
 | `REWARD_ALREADY_CLAIMED` | 409 | 수료 보상 중복 지급 요청 |
 | `REWARD_NOT_CLAIMED` | 404 | 지급 종목을 고르기 전 모의 계좌 조회 |
 | `PRICE_NOT_AVAILABLE` | 503 | 지급 종목의 종가가 아직 없음 |
 | `LESSON_NOT_FOUND` | 404 | 없는 레슨 |
-| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님, 또는 검수 완료 도전 문항·출제 조건을 통과한 맞춤 문항이 아님, 또는 실데이터 유형에 지금 풀 수 있는 문항이 없음 |
+| `QUESTION_NOT_FOUND` | 404 | 신고한 문항이 없음, 또는 답안을 낸 문항이 그 레슨의 문제가 아님, 또는 검수 완료 도전 문항이 아님, 또는 실데이터 유형에 지금 풀 수 있는 문항이 없음 |
 | `TYPE_NOT_FOUND` | 404 | 실데이터 문항 조회에서 없는 문항 유형 |
 | `SET_NOT_FOUND` | 404 | 없거나 검수 전인 도전 자료 세트 |
 | `INVALID_ANSWER` | 422 | 도전 답안이 보기 번호(1부터 보기 수까지)가 아님 |
@@ -1203,6 +1193,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `INVALID_CURSOR` | 422 | 커뮤니티 목록의 `cursor` 형식이 잘못됨 (심화) |
 | `ALREADY_REPORTED` | 409 | 같은 대상 중복 신고 또는 본인 글 신고 (심화) |
 | `ITEM_NOT_FOUND` | 404 | 판매 중이 아닌 아이템 구매 |
+| `ITEM_NOT_FOR_SALE` | 403 | 장 완료 해금 아이템 구매 (그 장을 끝내면 무료 지급) |
 | `ALREADY_OWNED` | 409 | 이미 가진 아이템 구매 |
 | `INSUFFICIENT_COINS` | 409 | 코인 부족 (부족한 개수 안내) |
 | `ITEM_NOT_OWNED` | 403 | 보유하지 않은 아이템 착용 |
@@ -1283,6 +1274,10 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | `admin` | `./admin` 빌드 (Streamlit 관리자 웹) | 127.0.0.1:8502 → 8501 (외부 미개방, SSH 터널) | 상시 (`admin` 프로필) | - |
 
 - 모든 상시 서비스 `restart: unless-stopped`. EC2 보안 그룹은 80·443(및 관리용 22)만 개방
+- 클라이언트 IP 전달: backend는 nginx를 거친 요청만 받으므로 접속 주소가 모두 nginx 주소. 그대로 쓰면 로그인 시도 제한의 IP 기준(15분 20회)이 전체 사용자에게 걸림 (6-4)
+  - nginx `/api` 위치에 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`와 `proxy_set_header X-Real-IP $remote_addr;` 설정
+  - backend `.env`의 `TRUSTED_PROXIES`에 nginx 컨테이너 주소 대역 지정 (Compose 네트워크 대역, 예: `172.18.0.0/16`. `docker network inspect`로 확인하거나 Compose `networks`에 대역 고정)
+  - backend 포트(8000)는 외부에 열지 않음 (nginx를 거치지 않는 접속 경로 차단)
 - PWA 설치와 서비스 워커는 HTTPS에서만 동작(로컬 개발의 `localhost`는 예외). 배포 시 도메인과 Let's Encrypt TLS 인증서를 nginx에 적용하고 80은 443으로 전환 (도메인 이름은 배포 시점에 결정, 11-2)
 - 서비스 워커는 앱 틀·정적 파일만 캐시하고 `/api` 응답은 캐시하지 않음 (학습 기록·채점은 항상 서버 기준). 새 버전 배포 시 캐시 갱신 확인
 - EC2 권장 사양: t3.medium(메모리 4GB) 이상 (PostgreSQL + pgvector, FastAPI, nginx 동시 실행)
@@ -1345,12 +1340,12 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-11 | 정상 | 단어장 조회 | 상태와 관계없이 배운 단어 전부, `status`·`chapter`·`q` 필터 동작 | F-43 | 통합 |
 | T-12 | 정상 | 챕터 마지막 레슨 완료 | 챕터 완료 배지, 다음 챕터와 그 챕터 도전 유형 열림 | F-34, F-38, F-44 | 단위 |
 | T-13 | 예외 | 완료하지 않은 챕터의 도전 유형 요청 | `403 LESSON_LOCKED` | F-44 | 단위 |
-| T-14 | 정상 | 수료 사용자의 학습 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39, F-40 | 단위 |
+| T-14 | 정상 | 수료 사용자의 학습 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39 | 단위 |
 | T-15 | 정상 | 3장 원인 공시 문항 | 정답이 `mart_price_jumps.cause_rcept_no`, 해설에 인과 단정 표현 없음 | F-36 | 단위 |
 | T-16 | 예외 | 검수 미완료 문항 | 도전·단어 테스트에 출제되지 않음 | F-36 | 단위 |
 | T-17 | 예외 | 도전 유형에 검수 완료 문항 없음 | `data_status = not_available`, 다른 유형 정상 | F-44, F-22 | 단위 |
 | T-18 | 정상 | 1~3장 레슨 모두 완료 | 수료일 기록, 지급 종목 선택 후 모의 계좌 지급(1회), 다음 날 수익률 계산 | F-39 | 통합 |
-| T-19 | 정상 | 수료 사용자가 관심 종목 5개 등록 | 그 주 도전 "내 종목" 맞춤 문항에 해당 종목 포함 | F-02, F-40 | 통합 |
+| T-19 | 정상 | 수료 사용자가 관심 종목 5개 등록 | 프로필 관심 종목 목록과 종목별 업종 대장주 비교에 해당 종목 포함 | F-02, F-33 | 통합 |
 | T-20 | 예외 | 근거 없는 질문 | 사실 질문은 거절, 개념 질문은 [일반 설명] 표시와 함께 일반 설명 | F-16 | 단위 (`backend/tests/test_chat.py`) + 평가셋 |
 | T-21 | 예외 | 매매 권유 질문 | 권유 거절, 관련 레슨·근거만 안내. LLM이 놓쳐도 정규식 규칙으로 거절 | F-18 | 단위 + 평가셋 |
 | T-22 | 정상 | 배운 개념 질문 | \[학습 자료\] 출처로 답변 | F-13, F-14 | 평가셋 |
@@ -1374,11 +1369,11 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-40 | 예외 | 비로그인 사용자의 챗봇 질의 | `POST /api/chat` `401 UNAUTHORIZED`, 화면은 버튼 잠금 안내 | F-25 | 통합 |
 | T-41 | 정상 | 관리자가 임시 비밀번호 발급 → 회원이 임시 비밀번호로 로그인 | 기존 비밀번호 거절, 새 비밀번호 설정 전 다른 API `403 PASSWORD_CHANGE_REQUIRED`, 24시간 후 `401 TEMP_PASSWORD_EXPIRED`, 원문은 감사 기록에 없음 | F-03, F-53 | 단위 (`tests/test_admin_security.py`) + 통합 |
 | T-42 | 정상 | 한 종목 도배·신고 계정, 정상 학습자, 협조 계정 3개 시나리오 | 도배 계정 "높음", 정상 학습자 "낮음", 협조 계정 1개 묶음, 한 종목만 쓰는 정상 사용자는 상한 0.4 | F-53 | 단위 (`tests/test_admin_signals.py`) |
-| T-43 | 예외 | 관리자 로그인 5회 실패 | 15분 잠금, 실패 기록이 감사 기록에 남음 | F-53 | 통합 |
+| T-43 | 예외 | 관리자 로그인 5회 실패 | 5번째 실패부터 15분 잠금(남은 분 안내), 실패 기록이 감사 기록에 남음 | F-53 | 통합 |
 | T-44 | 정상 | 가상 활동일·레슨·단어·주문 데이터로 통계 계산 | DAU·WAU·MAU 값, 이탈 판정(가입 14일 이상·14일 넘게 미접속), 이탈 직전 행동·멈춘 지점, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 단위 (`tests/test_admin_analytics.py`) |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 웹 확인 | `bug_reports` 저장(new), 관리자 메뉴·홈에 새 제보 수, 상태 변경 시 감사 기록, 하루 11번째 제보는 `429 RATE_LIMITED` | F-53 | 통합 |
 | T-46 | 정상 | 탈퇴 설문 응답 후 회원탈퇴 | `withdrawal_surveys`에 회원 ID 없이 1행 저장, 설문 없이도 탈퇴 성공, 회원 행 삭제 후 버그 제보는 남고 `user_id`만 NULL | F-03, F-53 | 통합 |
-| T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | `question_reports` 저장, 같은 문항 재신고는 `409 ALREADY_REPORTED`, 중지한 문항은 레슨·도전·맞춤 문제·다시 나올 문제에 나오지 않음(검수 전 맞춤 문항 포함), 재개 후 다시 출제, 중지·재개 모두 감사 기록 | F-36, F-53 | 통합 |
+| T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | `question_reports` 저장, 같은 문항 재신고는 `409 ALREADY_REPORTED`, 중지한 문항은 레슨·도전·다시 나올 문제에 나오지 않음, 재개 후 중지 전 상태로 출제, 중지·재개 모두 감사 기록 | F-36, F-53 | 통합 |
 | T-48 | 예외 | 주식·금융과 무관한 질문, 앱 사용법 질문 | 잡담은 차단 문구(검색·답변 생성 없음), 앱 사용법은 고정 안내 | F-13 | 단위 (`backend/tests/test_chat.py`) |
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출·요청 수 차감 없음, 풀이 종료 후 사용 가능 | F-25 | 단위 |
 | T-50 | 정상 | RAG 자료 적재 재실행 | 바뀐 문서만 임베딩, 출제 중지 문항은 `public_docs`에서 삭제 | F-13 | 단위 (`tests/test_rag_docs.py`) + 통합 |
@@ -1460,9 +1455,9 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | 임시 비밀번호 본인 확인 | 이메일·전화번호를 받지 않아 요청자가 계정 주인인지 확인할 수단이 없음. 문의 경로와 확인 방법(예: 가입일·최근 학습 내용 질문) 운영 규칙 필요 | F-03, F-53 |
 | EC2에서 KIND 접속 가능 여부 | 미확인 (클라우드 IP 차단 사례 확인됨, 팀원 PC 국내 IP에서는 접속·수집 확인) | `collect_kind` 실행 위치, 시장조치 반영 주기 |
 | 청킹 전략 | 질문 20\~30건으로 검색 적중률 비교 후 확정 | 검색 품질, 변경 시 전체 재임베딩 |
-| 업종 분류·트렌드 기준값 | 업종 분류는 거래소 KRICS 중분류로 결정. 트렌드 표시 기준(초과 수익률 ±3%p)은 실제 분포 확인 후 조정 | F-33, 맞춤 문제 "대장주 대비 흐름" |
+| 업종 분류·트렌드 기준값 | 업종 분류는 거래소 KRICS 중분류로 결정. 트렌드 표시 기준(초과 수익률 ±3%p)은 실제 분포 확인 후 조정 | F-33 |
 | 학습 운영 규칙 | 챕터별 레슨 수, 단어 카드·단어 문제 작성·검수 담당 | F-34 |
-| 문항 검수 운영 | 주간 검수 분량과 담당, 맞춤 문항 표본 검수의 비율 | F-36, F-40 |
+| 문항 검수 운영 | 주간 검수 분량과 담당 | F-36 |
 | 수료 보상 기준 | 가상 지급 금액, 지급 종목 목록 기준 | F-39 |
 | 결제 대행사·판매 정책 | 결제 대행사 미정. 청약 철회·환불 규정, 미성년자 결제 기준 확인 필요(법률 검토) | F-52 |
 | 코인 가격·적립 규칙 | `shared/store_items.json` 초안 값 (레슨 10, 단어 정답 2, 챕터 100, 7일 연속 50, 수료 300 / 100코인 1,000원 등) | F-50~F-52 |

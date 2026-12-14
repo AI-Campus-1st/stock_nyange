@@ -47,6 +47,17 @@ def test_award_reads_badges_saved_by_other_request(user, db_session):
         assert [b['code'] for b in stale.badges] == ['streak_4', 'first_lesson']
 
 
+def test_streak_2_badge(user, db_session):
+    '''주간 목표 2주 연속이면 2주 연속 배지만 지급 (4주 연속은 아직)'''
+    with db_session() as db:
+        lesson = start(db, user)
+        complete_lesson(db, user, lesson.lesson_id, DAY)
+        row = db.get(UserLearning, user)
+        row.last_achieved_week, row.streak_weeks = date(2026, 11, 30), 2
+        db.commit()
+        assert codes(award_badges(db, user, NEXT)) == ['first_week_goal', 'streak_2']
+
+
 def test_course_and_streak_badges(user, db_session):
     '''조건을 채운 기록이 이미 있으면 다음 확인 때 한꺼번에 지급 (기능 전에 조건을 채운 회원 포함)'''
     with db_session() as db:
@@ -56,6 +67,6 @@ def test_course_and_streak_badges(user, db_session):
         row.completed_on, row.last_achieved_week, row.streak_weeks = DAY, date(2026, 11, 30), 4
         db.commit()
         new = award_badges(db, user, NEXT)
-        assert codes(new) == ['course', 'first_week_goal', 'streak_4']
+        assert codes(new) == ['course', 'first_week_goal', 'streak_2', 'streak_4']
         assert all(b.earned_on == NEXT for b in new)
         assert award_badges(db, user, NEXT) == []

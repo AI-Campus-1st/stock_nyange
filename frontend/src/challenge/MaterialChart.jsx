@@ -1,4 +1,4 @@
-// 실데이터·맞춤 문항의 차트 자료 (Recharts 선 차트). 차트 라이브러리가 커서 QuestionMaterials가 지연 로딩
+// 실데이터 문항의 차트 자료 (Recharts 선 차트). 차트 라이브러리가 커서 QuestionMaterials가 지연 로딩
 // - chart.unit 'won': 1종목 종가(원), 'pct': 여러 종목의 첫날 0% 기준 누적 수익률
 // - chart.mark_date: 표시한 날(급변일 문항)을 세로 점선으로
 // - 축·격자·색은 대장주 비교 차트(peers/PeersPage.jsx)와 같은 방식

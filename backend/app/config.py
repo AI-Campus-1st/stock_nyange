@@ -4,6 +4,7 @@
 - DATABASE_URL이 없으면 POSTGRES_* 값으로 PostgreSQL 주소 구성
 '''
 
+import ipaddress
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -18,6 +19,7 @@ class Settings:
     database_url: str
     auth_mode: str            # dev: 개발용 헤더 인증(헤더가 없으면 세션 쿠키), session: 세션 쿠키 인증만
     allowed_origins: frozenset[str]  # 변경 요청(POST 등)을 허용할 화면 주소 (요청 위조 방어, app/auth.py)
+    trusted_proxies: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]  # X-Forwarded-For를 믿을 프록시 (app/accounts.py)
     payment_provider: str     # mock: 개발용 모의 결제
     create_tables: bool       # 개발용 SQLite 등에서 시작 시 테이블 자동 생성
     store_catalog_path: Path
@@ -50,6 +52,15 @@ def _allowed_origins() -> frozenset[str]:
     return frozenset(o.strip().rstrip('/') for o in raw.split(',') if o.strip())
 
 
+def _trusted_proxies() -> tuple:
+    '''TRUSTED_PROXIES(쉼표 구분 IP 또는 CIDR, 예: 172.18.0.0/16). 비우면 프록시를 믿지 않음
+
+    - 형식이 틀리면 시작 시 ValueError (잘못된 값으로 조용히 동작하지 않도록)
+    '''
+    raw = os.getenv('TRUSTED_PROXIES', '')
+    return tuple(ipaddress.ip_network(p.strip(), strict=False) for p in raw.split(',') if p.strip())
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings(
@@ -57,6 +68,7 @@ def get_settings() -> Settings:
         database_url=_database_url(),
         auth_mode=os.getenv('AUTH_MODE', 'dev'),
         allowed_origins=_allowed_origins(),
+        trusted_proxies=_trusted_proxies(),
         payment_provider=os.getenv('PAYMENT_PROVIDER', 'mock'),
         create_tables=os.getenv('CREATE_TABLES', 'false').lower() == 'true',
         store_catalog_path=Path(os.getenv('STORE_CATALOG_PATH', REPO_ROOT / 'shared' / 'store_items.json')),

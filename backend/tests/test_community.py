@@ -49,8 +49,22 @@ def write(client, title='글', body='본문', stock=None, headers=None):
     return client.post('/api/community/posts', json={'title': title, 'body': body, 'stock_code': stock}, headers=headers)
 
 
-def test_requires_graduation(client):
-    assert client.get('/api/community/posts').json()['error']['code'] == 'COURSE_NOT_COMPLETED'
+def test_requires_community_access(client):
+    assert client.get('/api/community/posts').json()['error']['code'] == 'COMMUNITY_LOCKED'
+
+
+@pytest.mark.parametrize('badges, status', [
+    ([{'code': 'first_week_goal', 'earned_on': '2026-12-01'}], 403),  # 연속 배지가 아니면 잠김
+    ([{'code': 'streak_2', 'earned_on': '2026-12-01'}], 200),  # 수료 전이어도 2주 연속 배지로 열림
+    ([{'code': 'streak_4', 'earned_on': '2026-12-01'}], 200),  # 2주 연속 배지 추가 전에 받은 4주 연속도 인정
+])
+def test_streak_badge_opens_community(client, db_session, badges, status):
+    user_id = user_id_of(client, db_session)
+    with db_session() as db:
+        db.add(UserLearning(user_id=user_id, badges=badges))
+        db.commit()
+    assert client.get('/api/community/posts').status_code == status
+    assert client.get('/api/me/profile').json()['community_open'] is (status == 200)
 
 
 def test_write_read_edit_delete(board, db_session):

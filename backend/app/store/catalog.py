@@ -2,6 +2,7 @@
 
 - 아이템 그림(svg)은 화면에서만 쓰므로 DB에는 이름·슬롯·가격만 동기화
 - 코인 적립 규칙과 충전 상품도 같은 파일에서 읽음
+- unlock_chapter가 있는 아이템은 그 장을 끝내면 무료로 받는 해금 아이템 (구매 불가. price는 DB 제약(price > 0)과 이전 구매 기록 때문에 남김)
 '''
 
 import json
@@ -28,6 +29,11 @@ def earn_amount(reason: str) -> int:
     if reason not in rules:
         raise ValueError(f'정의되지 않은 적립 사유: {reason}')
     return rules[reason]
+
+
+def unlock_items() -> dict[str, int]:
+    '''해금 아이템: 아이템 ID -> 받는 장 번호'''
+    return {i['item_id']: i['unlock_chapter'] for i in load_catalog()['items'] if i.get('unlock_chapter')}
 
 
 def coin_packages() -> list[dict]:

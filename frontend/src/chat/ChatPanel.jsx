@@ -2,7 +2,7 @@
 // - E02 머리글(마스코트, "냥이에게 질문하기", [닫기])과 안내, E03 검색 범위 안내
 // - E04 추천 질문: 대화가 비어 있을 때만
 // - E06 대화 영역: 질문 → 답변(ChatAnswer). 처음 열 때 GET /api/chat/history로 이전 대화 복원
-// - E08 입력창(500자), E09 오늘 남은 질문 N회 (답변 응답의 remaining_today. 첫 답변 전에는 알 수 없어 표시하지 않음)
+// - E08 입력창(500자, 아래에 공백 포함 글자 수 N/500), E09 오늘 남은 질문 N회 (답변 응답의 remaining_today. 첫 답변 전에는 알 수 없어 표시하지 않음)
 // - 오류: LLM 실패·기타 오류는 해당 질문에만 안내 + [다시 시도], 하루 한도(429 RATE_LIMITED)는 입력창 비활성
 // - 근거 없음 답변이 마지막 답변이면 [일반 정보 찾아보기] 버튼 → 같은 질문을 웹 검색으로 다시 요청 (#257)
 // - 창을 닫아도 대화를 유지하도록 ChatbotButton이 이 컴포넌트를 지우지 않고 숨김(hidden)
@@ -175,6 +175,10 @@ export default function ChatPanel({ open, onClose }) {
             보내기
           </button>
         </div>
+        {/* 공백 포함 글자 수. 입력창 maxLength로 500자를 넘길 수 없고, 서버는 앞뒤 공백을 지운 뒤 500자 이하인지 확인 */}
+        <p className={`small chat-count ${text.length >= MAX_CHARS ? 'is-full' : 'muted'}`} aria-live="polite">
+          {text.length}/{MAX_CHARS}
+        </p>
       </form>
     </section>
   )

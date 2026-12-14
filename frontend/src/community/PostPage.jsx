@@ -12,7 +12,7 @@ import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { useToast } from '../toast.jsx'
-import { RequireGraduated, StatusTag } from './CommunityPage.jsx'
+import { RequireCommunity, StatusTag } from './CommunityPage.jsx'
 import PostFormModal from './PostFormModal.jsx'
 import ReportModal from './ReportModal.jsx'
 import { relativeTime } from './sort.js'
@@ -335,9 +335,9 @@ export default function PostPage() {
         </Link>
       </p>
       <RequireLogin title="커뮤니티">
-        <RequireGraduated>
+        <RequireCommunity>
           <PostBody postId={postId} />
-        </RequireGraduated>
+        </RequireCommunity>
       </RequireLogin>
     </section>
   )

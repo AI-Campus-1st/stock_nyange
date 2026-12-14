@@ -85,13 +85,16 @@ def test_chapter_unlock_coins_and_graduation(db_session):
             result = complete_lesson(db, uid, lesson_id, TODAY)
             if n == 1:  # 1장 마지막 레슨
                 assert result.chapter_completed and result.unlocked_chapter == 2
+            # 장을 끝낸 레슨만 그 장의 해금 아이템 (1장 빨간 목도리, 2장 경제 신문, 3장 선글라스)
+            expected = {1: ['neck_scarf'], 3: ['hand_newspaper'], 5: ['eye_sunglasses']}.get(n, [])
+            assert [i.item_id for i in result.reward_items] == expected
             if n < len(lessons) - 1:
                 assert not result.course_completed
         assert result.course_completed and result.completed_on == TODAY and result.unlocked_chapter is None
         assert result.remaining_extra == 0  # 추가 학습 5번째 → 0 (음수 아님)
         # 다시 완료해도 코인·수료일 그대로
         again = complete_lesson(db, uid, lessons[-1], date(2026, 12, 8))
-        assert again.completed_on == TODAY
+        assert again.completed_on == TODAY and again.reward_items == []  # 해금 아이템도 1번만
         reasons = db.scalars(select(CoinLedger.reason).where(CoinLedger.user_id == uid)).all()
         assert reasons.count('lesson_complete') == 6 and reasons.count('chapter_complete') == 3
         assert reasons.count('course_complete') == 1  # 수료 코인은 수료일을 처음 기록할 때 1번

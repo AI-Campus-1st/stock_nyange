@@ -61,25 +61,44 @@ def audit(conn, admin, action, target_type=None, target_id=None, detail=None):
          Jsonb(detail or {})))
 
 
-def recent_login_failures(conn, username, minutes=security.LOGIN_LOCK_MINUTES):
-    '''마지막 성공 로그인 이후, 최근 minutes분 동안의 실패 횟수'''
-    row = conn.execute(
-        '''SELECT count(*) AS n FROM admin_audit_logs
+def login_lock_remaining(conn, username):
+    '''남은 잠금 시간(timedelta), 잠기지 않았으면 None (계산은 security.lock_remaining)
+
+    - 마지막 성공 로그인 이후의 실패만 봄
+    - 판단 기간 + 잠금 시간(30분) 안의 실패면 충분: 그보다 오래된 실패로 시작한 잠금은 이미 끝남
+    - 현재 시각도 DB의 now()를 써서 기록 시각(created_at)과 같은 시계로 비교
+    '''
+    minutes = security.LOGIN_FAIL_WINDOW_MINUTES + security.LOGIN_LOCK_MINUTES
+    rows = conn.execute(
+        '''SELECT created_at FROM admin_audit_logs
            WHERE username = %s AND action = 'login_failed' AND created_at > now() - make_interval(mins => %s)
              AND created_at > COALESCE((SELECT max(created_at) FROM admin_audit_logs WHERE username = %s AND action = 'login'),
-                                      '-infinity')''', (username, minutes, username)).fetchone()
-    return row['n']
+                                      '-infinity')
+           ORDER BY created_at''', (username, minutes, username)).fetchall()
+    now = conn.execute('SELECT now() AS now').fetchone()['now']
+    return security.lock_remaining([r['created_at'] for r in rows], now)
+
+
+USERNAME_MAX = 30  # admin_users.username, admin_audit_logs.username 열 길이 (VARCHAR(30))
 
 
 def login(conn, username, password):
-    '''성공하면 관리자 dict, 실패하면 (None, 사유). 실패·성공 모두 감사 기록'''
+    '''성공하면 관리자 dict, 실패하면 (None, 사유). 실패·성공 모두 감사 기록
+
+    - 아이디가 USERNAME_MAX자를 넘으면 그런 관리자는 없으므로 실패. 앞 USERNAME_MAX자를 잠금 확인·실패 기록 키로 사용
+      (그대로 기록하면 열 길이를 넘어 INSERT 오류)
+    '''
     username = (username or '').strip()
-    if security.is_locked(recent_login_failures(conn, username)):
-        return None, f'로그인 실패가 많아 {security.LOGIN_LOCK_MINUTES}분 동안 잠겼어요'
-    row = conn.execute('SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
-                       (username,)).fetchone()
+    too_long = len(username) > USERNAME_MAX
+    key = username[:USERNAME_MAX]
+    remaining = login_lock_remaining(conn, key)
+    if remaining:
+        return None, security.lock_message(remaining)
+    row = None if too_long else conn.execute(
+        'SELECT admin_id, username, display_name, password_hash, is_active FROM admin_users WHERE username = %s',
+        (username,)).fetchone()
     if row is None or not row['is_active'] or not security.verify_password(row['password_hash'], password or ''):
-        audit(conn, {'username': username or '(빈 아이디)'}, 'login_failed')
+        audit(conn, {'username': key or '(빈 아이디)'}, 'login_failed', detail={'username_too_long': True} if too_long else None)
         conn.commit()
         return None, '아이디 또는 비밀번호가 맞지 않아요'
     conn.execute('UPDATE admin_users SET last_login_at = now() WHERE admin_id = %s', (row['admin_id'],))
@@ -438,7 +457,7 @@ def list_question_reports(conn, status=None, limit=200):
     sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
                     r.assignee_id, a.display_name AS assignee, u.nickname,
                     q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
-                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused, q.auto_check,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused,
                     count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
              FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -472,15 +491,12 @@ def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
 
 def serving_state(q):
     '''문항 출제 상태 (백엔드 출제 조건과 같은 기준)
-    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중
-    - auto: 맞춤 문항이 검수 전이지만 자동 검사 오류가 없어 출제 중 / waiting: 검수 전이라 출제 안 함
+    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중 / waiting: 검수 전이라 출제 안 함
     '''
     if q['paused']:
         return 'paused'
     if q['reviewed']:
         return 'reviewed'
-    if q['purpose'] == 'custom' and q['auto_check'] is not None and not q['auto_check'].get('errors'):
-        return 'auto'
     return 'waiting'
 
 

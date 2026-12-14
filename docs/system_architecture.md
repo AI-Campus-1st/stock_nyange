@@ -81,7 +81,7 @@ flowchart LR
 | 실데이터 문항 생성 (도전) | `pipeline/process/` | 문항 유형별 템플릿으로 후보·정답·오답 보기 생성, 자동 검사(정답 유일성, 보기 간 차이, 정답 노출 여부) | mart 테이블 | `learn_questions` (검수 대기 상태) |
 | LLM 처리 | `pipeline/llm/` | 공시 위험 유형 분류·3줄 요약, 단어 카드·단어 문제·문항 초안 생성, 학습 자료·공시·보도자료 청킹·임베딩, 커뮤니티 글·댓글 주기 DB 스캔 재판별(심화) | `raw_disclosures`, `raw_press_releases`, `raw_news`, `learn_lessons`, `glossary`, `community_posts`, `community_comments` | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
 | 파이프라인 실행 | `pipeline/run_all.py` | 위 단계 순차 실행 | - | - |
-| Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 맞춤 문제, 업종 대장주 비교 조회, 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 LLM 게시물 판별(심화) | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
+| Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 비교 조회, 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 LLM 게시물 판별(심화) | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
 | Frontend | `frontend/` | PWA. 하단 탭 [학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목, [냥이 꾸미기] 버튼), 레슨(단어 카드·단어 테스트), 냥이 꾸미기(스토어·옷장)·코인 충전, 수료, 업종 대장주 비교, 계정(오른쪽 위 톱니바퀴 버튼, 로그인), 플로팅 챗봇. 심화 구현 시 하단 탭 5번째 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
 | 공통 | `shared/` | 공통 스키마, 설정, 용어 사전, 문항 기준값, 상장 규정 기준값, 관리종목·상장폐지 사유 분류 매핑 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
@@ -101,7 +101,7 @@ flowchart LR
 | 7 | `load_bigkinds` | 1회 | 빅카인즈 `코스피` 과거 3년치 엑셀을 `raw_news`에 적재. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 |
 | 8 | `sector_leaders` | 주 (토요일 결산) | 업종별 시가총액 상위 종목과 1·6개월 수익률, 재무비율 → `mart_sector_leaders` |
 | 9 | `price_jumps` | 주 | 일 수익률 절댓값이 120거래일 변동성의 3배 이상인 급변일 탐지, 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 → `mart_price_jumps` |
-| 10 | `build_questions` | 주 | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 `learn_questions` 적재. 수료 사용자 관심 종목 맞춤 문항 후보 생성 |
+| 10 | `build_questions` | 주 | 도전 문항 유형별 후보·정답·오답 보기 생성(변동성·최대낙폭은 `raw_prices`에서 직접 계산), 자동 검사, 검수 대기 상태로 `learn_questions` 적재 |
 | 11 | `embed_documents` | 일 | 학습 자료(검수 완료 단어 카드·용어 사전), 위험 유형 공시, 보도자료 청크 임베딩 → `public_docs` |
 
 - 문항은 이미 확정된 과거 데이터로만 정답을 정하고, 미래 예측 문항은 만들지 않음
@@ -167,7 +167,7 @@ sequenceDiagram
 |---|---|---|
 | raw | PostgreSQL | `raw_corp_codes`, `raw_corp_info`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures`, `raw_kind_managed`, `raw_market_actions`, `raw_delisting`, `raw_prices`, `raw_indicators`, `raw_press_releases`, `raw_news`. 모두 `source`, `collected_at` 컬럼과 기본 키 |
 | mart | PostgreSQL | `corp_master`, `mart_disclosure_labels`, `mart_sector_leaders`, `mart_price_jumps` |
-| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항·맞춤 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
+| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
 | 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
 | 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 작성은 로그인 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |

@@ -3,6 +3,8 @@
 // - E01 종목 헤더, E02 한 줄 안내, E03 수익률 겹쳐 보기(1개월·6개월 전환), E04 비교 표, E05 용어 풀이 툴팁
 // - 상태: 업종 상위 3개 안의 종목(자신을 뺀 다음 순위 3개), 업종 종목 4개 미만, 금융업(재무비율 미비교), 업종 정보 없음
 // - 표시 원칙: 지난 기간의 비교 정보만 보여 줌. 종목 교체 권유·앞으로의 주가 예측 표현 없음
+//   - 수익률 차트 아래 고정 문구 "과거 데이터 기준이며 미래를 보장하지 않아요" (screen_spec 고정 문구)
+// - 탭 화면(AppLayout variant="tabs"): 하단 탭 바·챗봇 버튼 표시
 // - 대장주 비교 API가 없으면(개발 서버) 개발 모드 계산(devPeers.js)으로 대체
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -301,6 +303,7 @@ function PeersBody({ code }) {
           </div>
         </div>
         <ReturnChart chart={data.chart[period]} rows={data.rows} />
+        <p className="small muted">과거 데이터 기준이며 미래를 보장하지 않아요</p>
       </section>
 
       {/* E04 비교 표 */}

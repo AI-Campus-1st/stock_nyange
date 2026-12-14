@@ -12,6 +12,7 @@
 '''
 import time
 
+import psycopg
 import streamlit as st
 
 from admin_core import db
@@ -35,7 +36,7 @@ def login_page():
     if st.session_state.get('login_notice'):
         st.info(st.session_state.pop('login_notice'))
     with st.form('admin_login'):
-        username = st.text_input('관리자 아이디')
+        username = st.text_input('관리자 아이디', max_chars=db.USERNAME_MAX)
         password = st.text_input('비밀번호', type='password')
         submitted = st.form_submit_button('로그인', type='primary')
     if submitted:
@@ -43,8 +44,11 @@ def login_page():
             with db.connect() as conn:
                 admin, error = db.login(conn, username, password)
                 state = db.admin_state(conn, admin['admin_id']) if admin else None
-        except Exception as exc:  # DB 접속 실패 등
+        except psycopg.OperationalError as exc:  # DB 접속 실패 (서버 꺼짐, 주소·계정 오류, 시간 초과)
             st.error(f'DB에 연결하지 못했어요: {type(exc).__name__}')
+            return
+        except Exception as exc:  # 그 밖의 오류는 접속 실패로 안내하지 않음
+            st.error(f'로그인을 처리하지 못했어요: {type(exc).__name__}')
             return
         if error:
             st.error(error)

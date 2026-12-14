@@ -288,7 +288,8 @@ def target_lesson(db: Session, progress: Progress, key: str) -> LearnLesson:
     if lesson is None:
         raise AppError(404, 'LESSON_NOT_FOUND', '없는 레슨이에요')
     if lesson.chapter_no not in progress.open_chapters:
-        raise AppError(403, 'LESSON_LOCKED', '앞 챕터를 모두 마치면 열려요')
+        # 지금 진행 중인 챕터(열린 챕터 중 마지막)를 다 마쳐야 다음 챕터가 열림 (screen_spec SCR-02 상태)
+        raise AppError(403, 'LESSON_LOCKED', f'{max(progress.open_chapters)}장 레슨을 모두 완료하면 열려요')
     if progress.done(lesson):
         raise AppError(409, 'LESSON_ALREADY_COMPLETED', '이미 마친 레슨이에요. 다시 보기로 볼 수 있어요')
     return lesson

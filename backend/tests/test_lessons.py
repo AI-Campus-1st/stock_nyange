@@ -155,6 +155,9 @@ def test_numeric_start_lock_and_completed(user, db_session):
     with db_session() as db:
         l1, l2, l3 = lesson_ids(db)
         assert code_of(lambda: start(db, user, str(l3))) == 'LESSON_LOCKED'  # 2장은 1장을 마친 뒤
+        with pytest.raises(AppError) as e:
+            start(db, user, str(l3))
+        assert e.value.message == '1장 레슨을 모두 완료하면 열려요'  # 진행 중인 장 번호로 안내
         assert code_of(lambda: start(db, user, '999')) == 'LESSON_NOT_FOUND'
         lesson = start(db, user, str(l2))  # 열린 챕터의 레슨은 순서와 관계없이 시작 가능
         assert lesson.seq == 2

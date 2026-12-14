@@ -2,6 +2,7 @@
 
 프로필
 - 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지 수 / 전체 배지 수, 최근 배지(app.badges)
+- 커뮤니티 이용 가능 여부(community_open): 수료했거나 2주 연속 배지가 있음. 화면의 커뮤니티 탭 잠금에 사용
 - 이번 주 목표와 연속 달성 주는 학습 홈(GET /api/learn/today)과 같은 계산
 - 총 학습일: 레슨(오늘의 레슨·추가 학습)을 1개 이상 완료한 날짜 수 (수료 화면 SCR-05-E01)
 - 챕터 지도: 챕터 상태(done / open / locked), 맞힌 단어 수 / 레슨 단어 수, 완료 레슨 수 / 레슨 수
@@ -28,7 +29,7 @@ from app.db import get_db
 from app.learn import today_kst
 from app.lessons import Progress, Week, chapter_progress, chapters, week_of
 from app.models import LearnQuestion, UserLearning, UserWordAnswer
-from app.badges import BADGES, Badge, BadgeStatus, catalog_of, earned_of
+from app.badges import BADGES, Badge, BadgeStatus, catalog_of, community_open, earned_of
 from app.xp import WEEK_GOAL, XP_PER_LEVEL, current_streak
 
 router = APIRouter(prefix='/api')
@@ -56,6 +57,7 @@ class Profile(BaseModel):
     recent_badge: Badge | None
     badges_earned: int
     badges_total: int
+    community_open: bool  # 커뮤니티 이용 가능 (수료 또는 2주 연속 배지)
     chapters: list[ProfileChapter]
 
 
@@ -113,7 +115,8 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
                    xp=row.xp if row else 0, level_xp=(row.xp if row else 0) % XP_PER_LEVEL,
                    level_xp_total=XP_PER_LEVEL, week=week_of(db, user_id, progress, today),
                    recent_badge=max(badges, key=lambda b: b.earned_on or date.min) if badges else None,
-                   badges_earned=len(badges), badges_total=len(BADGES), chapters=out)
+                   badges_earned=len(badges), badges_total=len(BADGES),
+                   community_open=community_open(row), chapters=out)
 
 
 def calendar(progress: Progress, month: date, streak_weeks: int) -> Calendar:
