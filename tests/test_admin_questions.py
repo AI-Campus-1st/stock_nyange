@@ -23,3 +23,54 @@ def row(purpose='word', reviewed=False, paused=False):
 ])
 def test_serving_state(q, expected):
     assert db.serving_state(q) == expected
+
+
+# ---------- 문제은행 (admin_core/question_bank.py) ----------
+
+from admin_core import question_bank as qb  # noqa: E402
+
+
+@pytest.mark.parametrize('purpose, set_id, expected', [('word', None, 'word'), ('challenge', 7, 'set'), ('challenge', None, 'data')])
+def test_kind_of(purpose, set_id, expected):
+    assert qb.kind_of({'purpose': purpose, 'set_id': set_id}) == expected
+
+
+@pytest.mark.parametrize('generator, expected', [
+    ('claude-opus-5-5', 'ai'), ('admin:editor01', 'admin'), ('template:vol_pick', 'template'),
+])
+def test_generator_kind(generator, expected):
+    assert qb.generator_kind(generator) == expected
+
+
+def test_where_of_without_filters():
+    assert qb.where_of() == ('TRUE', [])
+
+
+def test_where_of_filters_use_params():
+    '''값은 매개변수로만 넘기고, 검색어의 LIKE 특수문자(%, _)는 글자 그대로 찾도록 이스케이프'''
+    where, params = qb.where_of(kind='data', chapter=3, generator_kind='template', generator='template:risk_type',
+                                state='waiting', text='5%_상승')
+    assert qb.KIND_SQL['data'] in where and qb.STATE_SQL['waiting'] in where and qb.GENERATOR_SQL['template'] in where
+    assert params[:2] == [3, 'template:risk_type']
+    assert params[2:] == ['%5\\%\\_상승%'] * 7
+    assert where.count('%s') == len(params)
+
+
+@pytest.mark.parametrize('result, reviewed, expected', [
+    ('pass', True, 'pass'), ('revise', False, 'revise'), ('discard', False, 'discard'),
+    (None, True, 'source'),   # 원본 파일에서 검수 완료로 적재
+    (None, False, 'none'),
+])
+def test_review_of(result, reviewed, expected):
+    assert qb.review_of({'review_result': result, 'reviewed': reviewed}) == expected
+
+
+def test_review_filter_covers_every_review():
+    assert set(qb.REVIEW_SQL) == set(qb.REVIEWS)
+    where, params = qb.where_of(review='revise')
+    assert "q.review_result = 'revise'" in where and params == []
+
+
+def test_set_review_rejects_unknown_result():
+    with pytest.raises(ValueError):
+        qb.set_review(None, {'username': 'x'}, 'question', [1], 'approved')

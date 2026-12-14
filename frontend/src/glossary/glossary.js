@@ -24,6 +24,12 @@ export function loadGlossary() {
   return promise
 }
 
+// API 대신 받은 사전으로 채움 (관리자 웹 문항 미리보기: 관리자 웹이 DB에서 읽어 넘김)
+// - 먼저 호출해야 함: 이미 화면에 그려진 useGlossary는 다시 불러오지 않음
+export function setGlossary(items) {
+  promise = Promise.resolve(items)
+}
+
 // 정규식 특수문자(괄호, 점 등)를 글자 그대로 찾도록 앞에 \ 를 붙임
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
