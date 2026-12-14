@@ -74,3 +74,12 @@ def test_review_filter_covers_every_review():
 def test_set_review_rejects_unknown_result():
     with pytest.raises(ValueError):
         qb.set_review(None, {'username': 'x'}, 'question', [1], 'approved')
+
+
+def test_type_names_match_backend():
+    '''문제은행 미리보기 유형 이름이 백엔드 REALDATA_TYPES(회원 화면)와 같음 (백엔드 설정 없이 소스에서 읽음)'''
+    import re
+    from admin_core import question_bank as qb
+    source = (Path(__file__).resolve().parents[1] / 'backend' / 'app' / 'challenge.py').read_text(encoding='utf-8')
+    block = source[source.index('REALDATA_TYPES = {'):source.index('}', source.index('REALDATA_TYPES = {'))]
+    assert qb.TYPE_NAMES == dict(re.findall(r"\('(\w+)', '([^']+)'\)", block))
