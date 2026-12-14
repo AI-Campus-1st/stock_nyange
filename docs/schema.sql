@@ -439,6 +439,8 @@ CREATE TABLE learn_challenge_sets (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_challenge_sets_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 세트 검수 결과 (learn_questions.review_result와 같은 규칙)
+    review_note     TEXT,                             -- 세트 검수 메모 1칸
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
@@ -478,6 +480,8 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
+    review_note     TEXT,                             -- 검수 메모 1칸 (덮어씀, 재적재로 내용이 바뀌어도 유지)
     paused          BOOLEAN      NOT NULL DEFAULT FALSE, -- 관리자 출제 중지. TRUE면 검수 여부와 관계없이 출제하지 않음 (재적재가 바꾸지 않음)
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     FOREIGN KEY (term, term_category) REFERENCES glossary (term, category),

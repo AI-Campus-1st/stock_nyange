@@ -60,8 +60,10 @@ services:
       db:
         condition: service_healthy
 
-  admin:  # 관리자 웹 (Streamlit): 용어 사전, 회원 계정, 임시 비밀번호, 커뮤니티 관리
-    build: ./admin
+  admin:  # 관리자 웹 (Streamlit): 문제은행, 용어 사전, 회원 계정, 임시 비밀번호, 커뮤니티 관리
+    build:  # 문항 미리보기가 frontend 코드를 쓰므로 저장소 루트를 컨텍스트로 사용
+      context: .
+      dockerfile: admin/Dockerfile
     profiles: ["admin"]
     restart: unless-stopped
     environment:  # API 키가 관리자 웹 컨테이너에 전달되지 않도록 DB 변수만 지정

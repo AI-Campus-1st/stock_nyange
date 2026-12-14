@@ -15,7 +15,8 @@
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지
     (관리자 웹의 출제 중지·재개를 원본 재적재가 되돌리지 않게 함). 내용이 바뀌었거나 처음 적재하면 원본 값 사용
     - 검수 참고 메모(review_notes: 출제 의도·변별력·풀이 소감·작성 모델)는 내용 비교에서 제외 (출제 상태에 영향 없음)
-  - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE (사용자 풀이 기록 보존)
+    - 관리자 웹 검수 결과(review_result)는 내용이 바뀌면 비우고(다시 검수), 검수 메모(review_note)는 그대로 둠
+  - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE, 검수 결과(review_result)는 NULL (사용자 풀이 기록 보존)
   - 실제 자료 용례 문항은 `source.example_id`로 용례 후보(`learn_term_examples`)와 연결
     - 적재 전 검사: 후보가 있고, 용어·출처가 같고, 탈락 후보가 아니고, 다른 문항이 쓰지 않은 후보여야 함
     - 적재 시 연결한 후보를 used(question_key 기록)로, 문항이 다른 용례로 바뀌어 빠진 이전 후보는 candidate로 되돌림
@@ -342,6 +343,7 @@ def upsert_sql():
     updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in [*CONTENT, 'generator', 'rule_version', 'auto_check'])
     reviews = ', '.join(f'{c} = CASE WHEN {keep} THEN learn_questions.{c} ELSE EXCLUDED.{c} END'
                         for c in ['reviewed', 'reviewed_by', 'reviewed_at'])
+    reviews += f', review_result = CASE WHEN ({same}) THEN learn_questions.review_result END'  # 내용이 바뀌면 NULL
     return (f"INSERT INTO learn_questions (purpose, {', '.join(COLUMNS)}) VALUES ('word', {values}) "
             f'ON CONFLICT (question_key) DO UPDATE SET {updates}, {reviews}')
 
@@ -399,7 +401,7 @@ def load(conn, items, results):
     links = example_links(items)
     with conn.cursor() as cur:
         cur.executemany(upsert_sql(), rows)
-        cur.execute('''UPDATE learn_questions SET reviewed = FALSE
+        cur.execute('''UPDATE learn_questions SET reviewed = FALSE, review_result = NULL
                        WHERE purpose = 'word' AND chapter_no = ANY(%s) AND reviewed
                          AND NOT (question_key = ANY(%s))''', (chapters, keys))
         hidden = cur.rowcount

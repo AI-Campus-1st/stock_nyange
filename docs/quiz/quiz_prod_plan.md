@@ -135,6 +135,7 @@ public_docs (pgvector)
   * 검수 상태(`reviewed`, `reviewed_by`, `reviewed_at`)
     * 처음 적재하거나 내용이 바뀐 문항은 원본 파일 값 사용. 문항을 고치면 원본의 `reviewed`를 FALSE로 되돌린 뒤 다시 검수
     * 내용이 같고 DB에 검수 기록(`reviewed_at`)이 있으면 DB 값 유지. 관리자 출제 중지(`paused`)는 원본 재적재가 바꾸지 않음
+    * 관리자 웹 문제은행의 검수 결과(`review_result`)는 내용이 바뀌면 NULL(다시 검수), 검수 메모(`review_note`)는 유지
 * 칼럼 매핑
 
 | 원본 필드 | `learn_questions` 칼럼 | 값 |
