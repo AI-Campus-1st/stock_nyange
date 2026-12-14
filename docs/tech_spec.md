@@ -1300,9 +1300,9 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | 항목 | 반영 내용 |
 | --- | --- |
 | db | DB 변수 3개만 전달(API 키 미전달), 포트는 `127.0.0.1:5432`로 로컬에서만 접속, `pg_isready` healthcheck. 테이블은 `alembic upgrade head`로 생성 |
-| backend·frontend | `app` 프로필. db healthcheck 통과 후 backend 시작, frontend만 80 포트 개방 |
+| backend·frontend | `app` 프로필. db healthcheck 통과 후 backend 시작, frontend만 80 포트 개방. 두 이미지 모두 `shared/`를 읽으므로 저장소 루트를 빌드 컨텍스트로 사용 (`backend/Dockerfile`, `frontend/Dockerfile`). frontend는 React 빌드 결과를 nginx로 제공하고 `/api`를 backend:8000으로 전달하며 X-Forwarded-For·X-Real-IP 설정 (`frontend/nginx.conf`) |
 | pipeline | `batch` 프로필. db healthcheck 통과 후 실행, 볼륨 연결 없음 |
-| 남은 작업 | `backend/`, `frontend/`, `pipeline/`의 Dockerfile 작성, EC2 배포 시 db 포트 매핑 제거, 배포 시 `alembic upgrade head` 실행 단계 추가 |
+| 남은 작업 | EC2 배포 시 db 포트 매핑 제거, 배포 시 `alembic upgrade head` 실행 단계 추가, HTTPS(443) 적용 |
 
 ### 9-4. DB 작업 흐름 (로컬 시험 후 서버 반영)
 

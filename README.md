@@ -41,6 +41,21 @@ python pipeline/run_all.py --schedule daily
   - 그 DB가 현재 `docs/schema.sql`과 구조가 다르면 볼륨을 지우고(`docker compose down -v`, 데이터 삭제) `alembic upgrade head`로 새로 만드는 쪽이 안전
 - 스키마를 바꿀 때: `alembic revision -m "변경 내용"`으로 새 파일을 만들고 `upgrade()`·`downgrade()`를 직접 작성, `docs/schema.sql`도 같은 내용으로 수정
 
+### 서비스 실행 (Docker, backend·frontend)
+
+- backend(FastAPI)와 frontend(React 빌드 + nginx)를 컨테이너로 실행. 브라우저는 frontend의 80 포트로 접속하고 `/api` 요청은 nginx가 backend로 전달
+- 먼저 `.env` 준비와 `alembic upgrade head`까지 마친 뒤 실행
+- HTTP로 배포할 때는 `.env`의 `APP_ENV`를 `production`으로 두지 않음 (로그인 쿠키에 `secure`가 붙어 HTTP에서 로그인 유지 불가, 모의 결제 차단)
+  - `AUTH_MODE=session`(개발용 `X-Dev-User` 헤더 인증 차단), `ALLOWED_ORIGINS`에 접속 주소(예: `http://서버IP`) 지정
+  - `TRUSTED_PROXIES`에 compose 네트워크 대역 지정 (`docker network inspect <프로젝트>_default`로 확인)
+- 코드를 바꾼 뒤에는 `--build`로 이미지를 다시 만들어 실행
+
+```bash
+docker compose --profile app up -d --build backend frontend
+```
+
+- 확인: 브라우저에서 `http://서버IP/`, API 상태는 `http://서버IP/api/health`
+
 ### 관리자 웹 (운영 관리자 전용)
 
 - Streamlit 앱(`admin/`). 일반 회원은 접근할 수 없고 관리자 계정으로만 로그인
