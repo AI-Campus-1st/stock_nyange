@@ -14,7 +14,7 @@ from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
-from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User
 from tests.conftest import user_id_of
@@ -56,9 +56,10 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None):
+    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None):
         self.by_keyword, self.keywords = by_keyword or [], None
         self.by_title, self.title_words = by_title or [], None
+        self.by_followup, self.followup_args = by_followup or [], None
         self.chunks, self.corp, self.searched, self.heads = chunks, corp, [], heads or []
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
@@ -79,6 +80,10 @@ class FakeRetriever:
     def title_search(self, vector, words, limit):
         self.title_words = words
         return self.by_title
+
+    def followup_search(self, vector, words, after, dates, limit):
+        self.followup_args = (after, dates)
+        return self.by_followup
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -569,6 +574,46 @@ def test_question_without_company_adds_topic_press(client, use):
     assert retriever.title_words == ('공매도', '금지', '기간')
     prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
     assert '공매도 전면 금지' in prompt and '공매도 금지 무관' not in prompt
+    assert retriever.followup_args is None  # '예정' 근거가 없으면 뒤 자료를 찾지 않음
+
+
+def test_scheduled_followup_finds_due_date():
+    '''제목에 예정일이 있으면 예정일과 본문 표기, 없으면 본문에 '예정'이 있는 보도자료의 발표일'''
+    ats = press(1, '3월 4일 대체거래소(ATS) 출범 예정', date(2025, 2, 5))
+    assert scheduled_followup([chunk(9), ats]) == (date(2025, 3, 4), ('3.4일', '3월 4일'))
+    assert scheduled_followup([press(2, '1월 5일 시행 예정', date(2025, 12, 20))])[0] == date(2026, 1, 5)
+    plan = replace(press(3, '공매도 제도개선', date(2024, 9, 27)), content='105%로 인하될 예정')
+    later = replace(press(6, '소비자경보', date(2026, 5, 1)), content='출시 예정')
+    assert scheduled_followup([later, plan]) == (date(2024, 9, 27), ())  # 가장 이른 '예정' 보도자료 기준
+    assert scheduled_followup([press(4, '공매도 재개', date(2025, 3, 21)), chunk(5)]) is None
+
+
+def test_scheduled_press_adds_later_confirmation(client, use):
+    '''예정 보도자료가 근거면 그 뒤 실제 출범 보도자료 1건을 더함. 예정일 표기가 맞으면 유사도 기준 미만도 인정'''
+    route = {**ROUTE_FACT, 'stock': None, 'keywords': ['대체거래소', '출범']}
+    llm, retriever = use(FakeLLM(route, answer={'answer': '...', 'citations': [1]}),
+                         FakeRetriever([press(1, '3월 4일 대체거래소 출범 예정', date(2025, 2, 5), 0.6)],
+                                       by_followup=[press(8, '거래한도 규제 유예', date(2025, 9, 3), 0.2),
+                                                    press(9, '다른 후속 자료', date(2025, 9, 4), 0.2)]))
+    ask(client, '대체거래소는 언제 출범했어?')
+    assert retriever.followup_args == (date(2025, 3, 4), ('3.4일', '3월 4일'))
+    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    assert '거래한도 규제 유예' in prompt and '다른 후속 자료' not in prompt
+
+
+def test_keyword_anchor_adds_top_keyword_chunk_only_when_missing():
+    '''키워드 검색 최상위 청크가 근거보다 핵심 단어를 많이 담을 때만 1건 추가 (이미 있는 문서 제외)'''
+    noise = [replace(chunk(1, 'press'), content='개인투자자 유의 소비자경보'), replace(chunk(2, 'press'), content='레버리지 상품')]
+    hit = replace(chunk(3, 'press'), content='개인투자자의 공매도 담보비율 105%')
+    words = ('개인투자자', '공매도 담보비율')
+    assert [c.doc_id for c in keyword_anchor(noise, [noise[0], hit, chunk(4)], words)] == [1, 2, 3]
+    assert keyword_anchor([hit], [chunk(4)], words) == [hit]
+    assert keyword_anchor(noise, [hit], ()) == noise
+    # 단어 3개: 근거가 2개(개인투자자·공매도)를 담아도 3개를 담은 자료가 있으면 추가
+    guide = replace(chunk(5, 'press'), content='개인투자자 공매도 가이드라인')
+    three = ('개인투자자', '공매도', '담보비율')
+    assert [c.doc_id for c in keyword_anchor([guide], [hit], three)] == [5, 3]
+    assert keyword_anchor([hit], [guide], three) == [hit]
 
 
 def test_answer_prompt_includes_today(client, use, monkeypatch):
