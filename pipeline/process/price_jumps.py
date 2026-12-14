@@ -179,6 +179,22 @@ def summarize(jumps):
         print(f'  {name}: {len(part):,}건, 종목 {part["stock_code"].nunique():,}개')
 
 
+def window_masks(d, jump_date, prev_date, cal):
+    '''한 종목 공시 d의 (원인 후보 구간, 접수 시각 모르는 경계일, 급변일 전후 DISTRACTOR_DAYS 거래일) 여부
+
+    - 원인 후보 구간: 전 거래일 15:30 초과 ~ 급변일 15:30 미만. 사이 휴일 접수 공시는 시각과 관계없이 포함
+    - cal: 거래일 DatetimeIndex 오름차순
+    '''
+    known = d['rcept_time'].notna()
+    ts = d['rcept_dt'] + pd.to_timedelta(d['rcept_time'].fillna('00:00') + ':00')
+    holiday = (d['rcept_dt'] > prev_date) & (d['rcept_dt'] < jump_date)
+    in_window = holiday | (known & (ts > prev_date + MARKET_CLOSE) & (ts < jump_date + MARKET_CLOSE))
+    edge_unknown = ~known & d['rcept_dt'].isin([prev_date, jump_date])
+    pos = cal.searchsorted(jump_date)
+    lo, hi = cal[max(pos - DISTRACTOR_DAYS, 0)], cal[min(pos + DISTRACTOR_DAYS, len(cal) - 1)]
+    return in_window, edge_unknown, (d['rcept_dt'] >= lo) & (d['rcept_dt'] <= hi)
+
+
 def link_candidates(jumps, disclosures, calendar):
     '''급변일마다 원인 후보·판정 남은 공시·오답 공시 수 계산
 
@@ -193,16 +209,10 @@ def link_candidates(jumps, disclosures, calendar):
     rows = []
     for j in jumps.itertuples(index=False):
         d = by_stock.get(j.stock_code, empty)
-        known = d['rcept_time'].notna()
-        ts = d['rcept_dt'] + pd.to_timedelta(d['rcept_time'].fillna('00:00') + ':00')
-        holiday = (d['rcept_dt'] > j.prev_date) & (d['rcept_dt'] < j.jump_date)
-        in_window = holiday | (known & (ts > j.prev_date + MARKET_CLOSE) & (ts < j.jump_date + MARKET_CLOSE))
-        edge_unknown = ~known & d['rcept_dt'].isin([j.prev_date, j.jump_date])
+        in_window, edge_unknown, near = window_masks(d, j.jump_date, j.prev_date, cal)
         cands = d[in_window & (d['use'] == 'risk')]
         unresolved = (in_window & d['use'].isin(UNRESOLVED_USES)) | (edge_unknown & d['use'].isin(UNRESOLVED_USES | {'risk'}))
-        pos = cal.searchsorted(j.jump_date)
-        lo, hi = cal[max(pos - DISTRACTOR_DAYS, 0)], cal[min(pos + DISTRACTOR_DAYS, len(cal) - 1)]
-        distractors = d[(d['rcept_dt'] >= lo) & (d['rcept_dt'] <= hi) & (d['use'] == 'distractor') & ~in_window]
+        distractors = d[near & (d['use'] == 'distractor') & ~in_window]
         one = len(cands) == 1
         rows.append({
             'stock_code': j.stock_code, 'jump_date': j.jump_date.date(), 'prev_date': j.prev_date.date(),

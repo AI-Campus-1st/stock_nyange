@@ -27,9 +27,11 @@ GENERATOR_KINDS = {'ai': 'AI 작성', 'admin': '관리자 작성', 'template': '
 REVIEW_TABLES = {'question': ('learn_questions', 'question_id'), 'set': ('learn_challenge_sets', 'set_id')}
 PRICE_SOURCE = 'krx'
 # backend/app/challenge.py REALDATA_TYPES와 같은 이름
-# shortcut: 백엔드 상수를 옮겨 적음, 실데이터 유형이 늘면 둘 다 고치거나 shared/로 옮길 것
+# shortcut: 백엔드 상수를 옮겨 적음(같은지 tests/test_admin_questions.py가 확인), 유형이 자주 바뀌면 shared/로 옮길 것
 TYPE_NAMES = {'vol_pick': '변동폭 큰 종목', 'mdd_range': '최대낙폭 구간', 'mcap_order': '시가총액 순서',
-              'jump_cause': '원인 공시', 'risk_type': '공시 위험 유형'}
+              'limit_event': '상한가·하한가', 'jump_cause': '원인 공시', 'risk_type': '공시 위험 유형',
+              'profit_turn': '영업이익 흐름', 'rights_method': '유상증자 방식', 'rights_dilution': '신주 발행 규모',
+              'reduction_type': '감자 방식', 'split_type': '회사분할 방식', 'adjust_event': '주가 조정 사건'}
 
 KIND_SQL = {'word': "q.purpose = 'word'",
             'set': "q.purpose = 'challenge' AND q.set_id IS NOT NULL",
