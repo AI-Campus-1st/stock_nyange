@@ -702,3 +702,4 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .peers-table tr.is-stock th, .peers-table tr.is-stock td { font-weight: 700; }
 .peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
 .question-table thead th { white-space: normal; word-break: keep-all; vertical-align: bottom; } /* 문항 풀이용 표: 열 이름이 길어 줄바꿈 */
+.question-table td { white-space: normal; word-break: keep-all; } /* 공시 항목 문장 값이 표를 넓혀 다른 값이 잘리지 않게 줄바꿈 */
