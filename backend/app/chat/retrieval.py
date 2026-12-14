@@ -19,7 +19,10 @@ SEARCH_LIMIT = 20         # 벡터 검색 후보 수
 TOP_K = 6                 # 답변 생성에 넘기는 근거 수
 COMPLETED_CHAPTER_BOOST = 0.03  # 사용자가 완료한 챕터의 학습 자료 가중치
 OFFICIAL_BOOST = 0.05     # 사실 질문에서 공시·보도자료·심화 문제 가중치 (학습 자료보다 DB 원문 우선)
-MAX_DISCLOSURES_NO_CORP = 2  # 회사를 못 찾은 질문의 근거 중 공시 최대 수 (공시 청크가 많아 제도 보도자료를 밀어내는 것 방지)
+MAX_DISCLOSURES_NO_CORP = 0  # 회사를 못 찾은 질문의 근거 중 공시 최대 수. 질문과 무관한 매매거래정지 같은 공시가 제도 보도자료 자리를 차지해 제외
+MAX_PRESS_CHUNKS_PER_DOC = 2  # 같은 보도자료(같은 날짜·제목, 기관별 중복 게시 포함)의 근거 최대 청크 수
+TITLE_SUFFIXES = '일|기간|시점|날짜'  # 제목 검색 전 핵심 단어 끝에서 떼는 날짜·기간 접미어
+MAX_TOPIC_EXTRAS = 2      # 회사 없는 질문에 더하는 같은 주제 보도자료 수 (기간·경과 질문의 시작·변경·종료 자료 보완)
 DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
 RECENCY_BOOST = 0.03      # 사실 질문에서 오늘 발표한 공시·보도자료 가중치. RECENCY_DAYS에 걸쳐 0까지 줄어듦
 RECENCY_DAYS = 730        # 최신 가중치가 0이 되는 경과 일수 (2년 지난 자료는 유사도로만 비교)
@@ -54,6 +57,8 @@ class Retriever(Protocol):
                dates: frozenset[date] = frozenset(), no_disclosures: bool = False) -> list[Chunk]: ...
 
     def keyword_search(self, query_vector: list[float], keywords: tuple[str, ...], limit: int) -> list[Chunk]: ...
+
+    def title_search(self, query_vector: list[float], words: tuple[str, ...], limit: int) -> list[Chunk]: ...
 
     def find_term(self, candidates: list[str]) -> list[dict]: ...
 
@@ -132,6 +137,30 @@ def with_heads(chunks: list[Chunk], heads: list[Chunk]) -> list[Chunk]:
     return out
 
 
+def press_key(c: Chunk) -> tuple[date, str]:
+    '''같은 보도자료 판별 키: 발표일 + 제목의 한글·숫자 앞 12자 (금융위·금감원이 같은 보도를 따로 게시해도 같은 키)'''
+    return c.published_at, re.sub(r'\[.*?\]|[^가-힣0-9]', '', c.title)[:12]
+
+
+def title_words(keywords: tuple[str, ...]) -> tuple[str, ...]:
+    '''핵심 단어를 띄어쓰기 단위로 나누고 날짜·기간 접미어를 뗌 ('공매도 재개일' → 공매도, 재개). 2글자 이상 단어만
+    - 분류 LLM이 '재개일'처럼 만들면 제목 '공매도를 전면 재개합니다'와 맞지 않아 같은 주제 보도자료를 놓침'''
+    words = (re.sub(rf'(?<=..)(?:{TITLE_SUFFIXES})$', '', w) for k in keywords for w in k.split())
+    return tuple(dict.fromkeys(w for w in words if len(w) >= 2))
+
+
+def topic_extras(chunks: list[Chunk], related: list[Chunk], limit: int = MAX_TOPIC_EXTRAS) -> list[Chunk]:
+    '''근거에 없는 같은 주제 보도자료를 문서당 1청크, limit개까지 근거 뒤에 붙임 (related는 유사도 순)'''
+    seen, out = {press_key(c) for c in chunks if c.source_type == 'press'}, list(chunks)
+    for c in related:
+        if len(out) - len(chunks) >= limit:
+            break
+        if press_key(c) not in seen:
+            seen.add(press_key(c))
+            out.append(c)
+    return out
+
+
 def recency(published_at: date, today: date) -> float:
     '''최신 가중치: 오늘 RECENCY_BOOST, RECENCY_DAYS 지나면 0 (그 사이는 직선으로 줄어듦)'''
     age = max((today - published_at).days, 0)
@@ -147,7 +176,8 @@ def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: in
     - 사실 질문이면 공시·보도자료의 최신 가중치(recency) 추가: 내용이 비슷하면 개정·시행 같은 최근 자료 우선
     - 발표일이 질문에 적힌 날짜(dates)와 같은 문서: +DATE_BOOST
     - 키워드 검색으로 찾은 문서(keyword_ids): +KEYWORD_BOOST
-    - max_disclosures를 주면 공시는 그 수까지만 넣고 나머지 자리는 다음 순위 문서로 채움'''
+    - max_disclosures를 주면 공시는 그 수까지만 넣고 나머지 자리는 다음 순위 문서로 채움
+    - 같은 보도자료는 MAX_PRESS_CHUNKS_PER_DOC청크까지 (한 보도가 근거 자리를 독점하는 것 방지)'''
     today = today or date.today()
 
     def adjusted(c: Chunk) -> float:
@@ -163,16 +193,18 @@ def rerank(chunks: list[Chunk], completed: set[int], min_score: float, top_k: in
         return c.score + boost
 
     ranked = sorted((c for c in chunks if c.score >= min_score), key=adjusted, reverse=True)
-    if max_disclosures is not None:
-        capped, disclosures = [], 0
-        for c in ranked:
-            if c.source_type == 'disclosure':
-                disclosures += 1
-                if disclosures > max_disclosures:
-                    continue
-            capped.append(c)
-        ranked = capped
-    return ranked[:top_k]
+    capped, disclosures, press = [], 0, {}
+    for c in ranked:
+        if c.source_type == 'disclosure' and max_disclosures is not None:
+            disclosures += 1
+            if disclosures > max_disclosures:
+                continue
+        if c.source_type == 'press':
+            press[press_key(c)] = press.get(press_key(c), 0) + 1
+            if press[press_key(c)] > MAX_PRESS_CHUNKS_PER_DOC:
+                continue
+        capped.append(c)
+    return capped[:top_k]
 
 
 def context_block(chunks: list[Chunk]) -> str:
@@ -277,6 +309,21 @@ class PgVectorRetriever:
                WHERE source_type <> 'disclosure' AND m.hits >= :need
                ORDER BY m.hits DESC, embedding <=> CAST(:q AS vector) LIMIT :limit'''
         ), {'q': vector, 'k': list(keywords), 'need': min(2, len(keywords)), 'limit': limit}).mappings()
+        return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def title_search(self, query_vector: list[float], words: tuple[str, ...], limit: int = SEARCH_LIMIT) -> list[Chunk]:
+        '''단어를 2개 이상 제목에 담은 보도자료 청크, 유사도 순 (같은 주제의 시작·변경·종료 보도 찾기용)'''
+        if len(words) < 2:
+            return []
+        vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
+        rows = self.db.execute(text(
+            '''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
+                      1 - (embedding <=> CAST(:q AS vector)) AS score, FALSE AS official
+               FROM public_docs
+               CROSS JOIN LATERAL (SELECT count(*) AS hits FROM unnest(CAST(:w AS text[])) w WHERE strpos(title, w) > 0) m
+               WHERE source_type = 'press' AND m.hits >= 2
+               ORDER BY embedding <=> CAST(:q AS vector) LIMIT :limit'''
+        ), {'q': vector, 'w': list(words), 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
     def head_chunks(self, source_keys: list[str]) -> list[Chunk]:
