@@ -13,7 +13,7 @@ from sqlalchemy import select
 from app.chat import prompts, state
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
-from app.chat.service import clean_web_text, web_source_cards
+from app.chat.service import clean_web_text, korean_amounts, web_source_cards
 from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User
@@ -519,6 +519,18 @@ def test_rerank_caps_disclosures_when_no_company():
               chunk(4, 'press', score=0.55)]
     assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True, max_disclosures=2)] == [1, 2, 4]
     assert [c.doc_id for c in rerank(chunks, set(), 0.3, fact=True)] == [1, 2, 3, 4]
+
+
+def test_korean_amounts():
+    '''100만 이상 금액·주식 수만 단위 표기를 앞에 붙이고 원래 숫자는 괄호에 남김'''
+    assert korean_amounts('혐의 발생 금액은 1,500,000,000원이다.') == '혐의 발생 금액은 15억 원(1,500,000,000원)이다.'
+    assert korean_amounts('15,495,000,000원') == '154억 9,500만 원(15,495,000,000원)'
+    assert korean_amounts('1234567890123원') == '1조 2,345억 6,789만 123 원(1234567890123원)'
+    assert korean_amounts('1,500,000원') == '150만 원(1,500,000원)'
+    assert korean_amounts('신주 15,000,000주를 발행') == '신주 1,500만 주(15,000,000주)를 발행'
+    # 100만 미만, 이미 병기된 값, 원·주가 아닌 수치는 그대로
+    for text in ('2,190원', '999,999주', '15억 원(1,500,000,000원)', '1,500,000명'):
+        assert korean_amounts(text) == text
 
 
 def press(n, title, day, score=0.5):
