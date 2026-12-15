@@ -118,6 +118,49 @@ def test_single_strong_signal_is_capped():
     assert result['level'] != '높음'
 
 
+SPAM_TEXT = '오늘 무료 리딩방 열었습니다 들어오시면 종목 알려 드려요 지금 바로 오세요'
+
+
+def spam_user_posts(n, text=SPAM_TEXT):
+    return [{'post_id': i, 'user_id': 6, 'stock_code': None, 'title': '', 'body': f'{text} {i}',
+             'created_at': NOW - timedelta(minutes=2 * i)} for i in range(n)]
+
+
+def test_unlisted_spam_gets_floor():
+    '''종목 없이 같은 문구를 반복하면 반복 신호 하나뿐이어도 도배 하한으로 "주의"'''
+    user = {'user_id': 6, 'nickname': '도배', 'created_at': NOW - timedelta(days=60)}
+    result = signals.score_user(user, spam_user_posts(3), [], ['ok'] * 3, set(), 10, {}, NOW)
+    assert result['signals']['concentration'] is None
+    assert result['score'] == signals.SPAM_FLOOR
+    assert result['level'] == '주의'
+    assert not result['spam']
+    assert any('도배 하한' in r for r in result['reasons'])
+
+
+def test_five_same_posts_are_flagged_as_spam():
+    '''같은 문구 5개 이상이면 도배 계정 알림 대상 (점수는 도배 하한 그대로)'''
+    user = {'user_id': 6, 'nickname': '도배', 'created_at': NOW - timedelta(days=60)}
+    four = signals.score_user(user, spam_user_posts(4), [], ['ok'] * 4, set(), 10, {}, NOW)
+    five = signals.score_user(user, spam_user_posts(5), [], ['ok'] * 5, set(), 10, {}, NOW)
+    assert not four['spam']
+    assert five['spam'] and five['repeats'] == 5
+    assert five['level'] == '주의'
+    assert any(r.startswith('도배: 같은 문구') for r in five['reasons'])
+
+
+def test_double_post_and_short_comments_are_not_spam():
+    '''같은 글을 두 번 올린 경우와 짧은 댓글 반복은 도배 하한을 받지 않음'''
+    user = {'user_id': 6, 'nickname': '실수', 'created_at': NOW - timedelta(days=60)}
+    double = signals.score_user(user, spam_user_posts(2), [], ['ok'] * 2, set(), 10, {}, NOW)
+    assert double['details']['repetition']['similar_group'] == 2
+    assert double['level'] == '낮음'
+    thanks = [{'comment_id': i, 'post_id': 1, 'user_id': 6, 'body': '좋은 정보 감사합니다', 'created_at': NOW}
+              for i in range(5)]
+    short = signals.score_user(user, [], thanks, ['ok'] * 5, set(), 10, {}, NOW)
+    assert short['details']['repetition']['similar_group'] == 0
+    assert short['level'] == '낮음'
+
+
 def test_forward_jump_uses_only_past_baseline():
     days = [date(2026, 1, 1) + timedelta(days=i) for i in range(100)]
     closes = [100 + (i % 3) * 0.1 for i in range(100)]

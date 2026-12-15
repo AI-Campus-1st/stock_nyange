@@ -12,6 +12,10 @@
   5. account 해금 후 학습 중단: 커뮤니티가 열린 뒤 학습(레슨 완료·도전 풀이·단어 복습)을 한 번도 하지 않고 커뮤니티만 사용
      - 커뮤니티는 학습(2주 연속 배지 또는 수료)으로만 열리므로 가입일·누적 학습량은 보지 않음
 - 점수: 가중합. 신호 하나만 높으면 상한 CAP_SINGLE을 둬서 정상 사용자의 오판을 줄임
+  - 도배 하한: 본인 글·댓글 중 같은 문구(COPY_SIMILARITY 이상)가 SPAM_MIN_REPEATS개 이상 한 묶음이면 점수 최소 SPAM_FLOOR
+    - 종목을 지정하지 않은 도배는 반복 신호 하나만 높아 상한·가중치 때문에 '낮음'으로 묻히는 것 방지
+    - COPY_MIN_CHARS보다 짧은 글은 묶음에서 제외 ("감사합니다" 같은 흔한 댓글 반복은 도배로 보지 않음)
+  - 같은 문구가 SPAM_ALERT_REPEATS개 이상이면 결과에 spam=True. 관리자 화면 상단에 도배 계정으로 따로 알림 (자동 조치 없음)
 - 협조 계정: 아래 관계 중 하나가 있는 계정 쌍을 이어 붙여 묶음
   - 글 등록 직후 서로 좋아요를 주고받음
   - 같은 종목 글을 짧은 간격으로 함께 올림
@@ -51,6 +55,9 @@ NEWS_MATCH_COVER = 0.3        # 게시글 3글자 조각 중 이 비율 이상�
 NEWS_LIKE_SHARE = 0.5         # 같은 문구 묶음 글 중 기사를 퍼 온 글이 이 비율 이상이면 "뉴스 기사 포함" 표시
 NEWS_LOOKBACK_DAYS = 7        # 분석 기간 시작일보다 이 일수만큼 앞선 뉴스까지 대조
 MUTUAL_LIKE_ALONE = 6         # 다른 관계 없이 서로 빠른 좋아요만 있을 때 묶음으로 볼 합계 횟수 (친구 사이 오판 방지)
+SPAM_MIN_REPEATS = 3          # 본인의 같은 문구 글·댓글이 이 수 이상이면 도배로 봄 (2개는 실수로 두 번 올린 경우일 수 있어 제외)
+SPAM_FLOOR = 0.4              # 도배로 본 계정의 최소 점수 ('주의'). '높음'은 다른 신호가 함께 있어야 함
+SPAM_ALERT_REPEATS = 5        # 같은 문구가 이 수 이상이면 '도배 계정'으로 관리자 화면 상단에 알림
 
 
 def clip(value):
@@ -91,19 +98,38 @@ def concentration_signal(posts):
 
 
 def repetition_signal(posts, comments):
-    '''같은 종목 하루 최다 글 수(5개 이상이면 1)와 본인 글끼리 최대 문장 유사도 중 큰 값'''
+    '''같은 종목 하루 최다 글 수(5개 이상이면 1)와 본인 글끼리 최대 문장 유사도 중 큰 값
+
+    details의 similar_group: 같은 문구(COPY_SIMILARITY 이상)로 이어지는 가장 큰 글·댓글 묶음의 크기 (도배 하한 판단용)
+    '''
     per_day = Counter((p['stock_code'], _day(p['created_at'])) for p in posts if p.get('stock_code'))
     max_per_day = max(per_day.values(), default=0)
     texts = [f'{p.get("title", "")} {p.get("body", "")}' for p in posts] + [c.get('body', '') for c in comments]
-    grams = [shingles(t) for t in texts if t.strip()]
+    texts = [t for t in texts if t.strip()]
+    grams = [shingles(t) for t in texts]
+    long_enough = [len(''.join(t.split())) >= COPY_MIN_CHARS for t in texts]
+    parent = list(range(len(grams)))  # 같은 문구 글끼리 묶는 union-find
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
     max_sim = 0.0
     for i in range(len(grams)):
         for j in range(i + 1, len(grams)):
-            max_sim = max(max_sim, jaccard(grams[i], grams[j]))
+            sim = jaccard(grams[i], grams[j])
+            max_sim = max(max_sim, sim)
+            if sim >= COPY_SIMILARITY and long_enough[i] and long_enough[j]:
+                parent[root(i)] = root(j)
+    groups = Counter(root(i) for i in range(len(grams)) if long_enough[i])
+    similar_group = max((n for n in groups.values() if n >= 2), default=0)
     if max_per_day == 0 and len(grams) < 2:
         return None, None
     value = max(clip((max_per_day - 1) / 4), clip((max_sim - 0.5) / 0.4))
-    return value, {'max_posts_same_stock_day': max_per_day, 'max_similarity': round(max_sim, 2)}
+    return value, {'max_posts_same_stock_day': max_per_day, 'max_similarity': round(max_sim, 2),
+                   'similar_group': similar_group}
 
 
 def moderation_signal(verdicts, reporters):
@@ -183,6 +209,10 @@ def reason_texts(details):
             out.append(f'같은 종목 하루 최대 {r["max_posts_same_stock_day"]}개 작성')
         if r['max_similarity'] >= 0.6:
             out.append(f'본인 글끼리 문장 유사도 최대 {r["max_similarity"]:.2f}')
+        if r['similar_group'] >= SPAM_ALERT_REPEATS:
+            out.append(f'도배: 같은 문구 글·댓글 {r["similar_group"]}개')
+        elif r['similar_group'] >= SPAM_MIN_REPEATS:
+            out.append(f'같은 문구 글·댓글 {r["similar_group"]}개 반복 (도배 하한 적용)')
     if d.get('moderation'):
         m = d['moderation']
         if m['bad_verdicts']:
@@ -218,13 +248,17 @@ def score_user(user, posts, comments, verdicts, reporters, learning_days, prices
         strong += 1
     if strong <= 1:
         score = min(score, CAP_SINGLE)
+    repeats = (details['repetition'] or {}).get('similar_group', 0)
+    if repeats >= SPAM_MIN_REPEATS:
+        score = max(score, SPAM_FLOOR)
     score = round(min(score, 1.0), 3)
     reasons = reason_texts(details)
     if in_group is not None:
         reasons.append(f'협조 의심 계정 묶음 {in_group}번에 포함')
     return {'user_id': user['user_id'], 'nickname': user.get('nickname', ''), 'score': score, 'level': level_of(score),
             'signals': {k: (None if v is None else round(v, 2)) for k, v in signals.items()}, 'details': details,
-            'reasons': reasons, 'posts': len(posts), 'comments': len(comments)}
+            'reasons': reasons, 'posts': len(posts), 'comments': len(comments),
+            'repeats': repeats, 'spam': repeats >= SPAM_ALERT_REPEATS}
 
 
 def score_all(users, posts, comments, moderations, reports, likes, learning_days, prices_by_stock, now, days=30, news=()):
