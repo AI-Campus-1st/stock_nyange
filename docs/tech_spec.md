@@ -355,9 +355,9 @@ Nov 30, 2026 · @안현우
 | 오늘의 레슨 | 하루 1개 (날짜 기준 Asia/Seoul 자정). 진도상 다음 레슨을 `session_kind = 'today'`로 시작. 오늘 시작하고 마치지 않은 오늘의 레슨·추가 학습은 다시 요청하면 같은 문제로 이어서 응답(횟수 차감 없음). 오늘의 레슨을 이미 마쳤으면 `409 TODAY_LESSON_DONE` |
 | 추가 학습 | 오늘의 레슨 완료 후 하루 최대 4회, 1회 = 다음 레슨 1개 (`session_kind = 'extra'`). 오늘의 레슨 미완료면 `409 TODAY_LESSON_REQUIRED`, 오늘 `extra` 4건이면 `409 EXTRA_LIMIT_REACHED`. 판단은 `user_lesson_progress`의 `learned_on`·`session_kind`로 서버에서 수행 |
 | 챕터 열림 | 챕터의 레슨을 모두 완료하면 다음 챕터 첫 레슨과 그 챕터의 도전 자료 세트·실데이터 유형 열림. 잠긴 챕터는 `403 LESSON_LOCKED` |
-| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md`. 자동 묶음은 `pipeline/process/lessons.py`: 분류별(1장 주식·시장, 2장 금융·경제, 3장 기업·공시) 빈도 큰 순(같으면 가나다순)으로 5개씩, 마지막 레슨은 5개보다 적을 수 있음. 제목은 단어를 `·`로 연결, 작성자 `template:frequency`, 검수 완료로 적재. 이미 레슨이 있는 챕터는 다시 묶지 않음 |
+| 단어 선정 | DB 자료(뉴스·공시·보도자료)에서 뽑은 용어의 용어 난이도(`glossary.difficulty`, 하 → 중 → 상)와 출현 빈도(`glossary.frequency`)로 챕터 안 순서를 정하고 5개씩 `learn_lesson_words`에 묶음. 출제 범위·분류(`glossary.category`, `subcategory`)와 업종 도메인 지식 배제 기준은 `docs/quiz/quiz.md`. 자동 묶음은 `pipeline/process/lessons.py`: 분류별(1장 주식·시장, 2장 금융·경제, 3장 기업·공시) 용어 난이도 낮은 순, 같은 난이도는 빈도 큰 순(같으면 가나다순)으로 5개씩, 마지막 레슨은 5개보다 적을 수 있음. 제목은 단어를 `·`로 연결, 작성자 `template:frequency`, 검수 완료로 적재. 이미 레슨이 있는 챕터는 다시 묶지 않음(용어 난이도 반영은 배포 전 1회 다시 묶음, `docs/quiz/term_difficulty.md` 4-2) |
 | 레슨 구성 | `learn_lesson_words`의 단어 5개 카드(`glossary.explanation`, `glossary.card`). 시작 시 단어 5개를 `user_words`에 `status = 'untested'`로 추가하고 테스트 5문제를 정해 `user_lesson_progress.question_ids`에 고정 |
-| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 1개를 수준 구분 없이 무작위 선택. 같은 조건이면 배운 날, 레슨 순서, 카드 순서. 검수 완료 단어 문항이 없는 단어는 건너뛰어 테스트 전으로 남기므로 문제가 5개보다 적을 수 있음(0개면 카드만 보고 레슨 완료) |
+| 테스트 구성 | 5문제 고정. ① `status = 'retry'`이고 `last_wrong_on < 오늘`인 단어의 `retry_question_id`(틀린 문항 그대로, `last_wrong_on` 오래된 순) ② `status = 'untested'`인 단어(`learned_on`, 레슨 순서, `word_no` 순)로 5칸을 채움. ②는 단어마다 `purpose = 'word'`, `reviewed = TRUE` 문항(하수 단어당 3개 이상, 최고 수준이 중수 이상인 단어는 중수 3개 이상 추가) 중 사용자 점수(`user_skill.rating`)와 문항 점수(`learn_question_stats.rating`)로 계산한 예상 정답 확률이 0.75에 가장 가까운 1개 선택(차이 0.05 이내가 여럿이면 그중 무작위, `docs/quiz/term_difficulty.md` 4-4). 같은 조건이면 배운 날, 레슨 순서, 카드 순서. 검수 완료 단어 문항이 없는 단어는 건너뛰어 테스트 전으로 남기므로 문제가 5개보다 적을 수 있음(0개면 카드만 보고 레슨 완료) |
 | 채점 | 서버 채점. 정답·해설은 문항 응답 후에만 응답. 맞히면 `status = 'correct'`, 틀리면 `status = 'retry'`, `last_wrong_on = 오늘`. 5문제를 모두 풀면 레슨 완료 (정답률 기준 없음). 같은 단어는 하루 1번만 기록에 반영하고, 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답. 반영한 답안은 `user_word_answers`에 풀이일·문항·결과로 기록. 단어를 처음 맞히면 코인 지급(단어마다 1번) |
 | 틀린 문항 재출제 (F-37) | 틀리면 그 문항을 `retry_question_id`에 저장하고 다음 날부터 같은 문항 그대로 출제(`last_wrong_on < 오늘` 조건), 맞힐 때까지 계속 출제. 관리자가 출제 중지한 문항(`paused = TRUE`, 6-10)이면 같은 단어의 다른 출제 가능 문항으로 대신 출제. 응답에 이전 출제 여부(`retry = true`)를 담아 화면에 "다시" 표시. 이번 레슨 단어 중 칸이 모자라 나오지 못한 단어는 `untested`로 남아 다음 테스트에 출제 |
 | 다시 보기 | 완료한 레슨의 단어 카드는 언제든 조회 가능. 진행 기록·경험치·추가 학습 횟수·단어 상태에 반영하지 않음 |
@@ -368,10 +368,10 @@ Nov 30, 2026 · @안현우
 | 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 `409 QUESTIONS_REMAINING`(답한 문제 = 문항 단어의 마지막 답안일이 레슨 시작일 이후, 삭제된 문항 제외. 체험 레슨도 같음), 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
 | 모의 계좌 지급 | 외부 증권사·은행 연동 없이 DB의 가상 보유 기록과 수집한 종가로 계산. 지급 종목(`reward_stock_options`)은 업종별 시가총액 1위(6-1의 8-1단계). 수료 사용자가 1개 선택 → 가상 지급 금액 1,000,000원 ÷ 지급일 종가(지급일 이전 가장 최근 거래일, KRX 일별 시세)로 `shares`(소수 6자리, 아래 버림) 계산해 `user_mock_holdings` 저장. 평가금액(원 단위 반올림)·수익률(%, 소수 2자리)은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가. 수정주가가 아니어서 지급 후 액면분할·병합 종목은 수익률이 틀어지는 한계 |
-| 수료 후 추천 | 학습 탭 수료 후 카드(SCR-01-E03)가 도전 목록 API(`GET /api/challenge/types`)에서 도전 문제 1개를 골라 추천. 열린 챕터의 자료 세트·실데이터 유형(문항이 있는 것) 중 아직 한 문항도 풀지 않은 첫 문제(장 순서, 목록 순서), 모두 풀었으면 정답률이 가장 낮은 문제. 별도 API 없이 화면이 계산하고, 고를 문제가 없거나 불러오지 못하면 도전 탭으로 안내 |
+| 수료 후 추천 | 학습 탭 수료 후 카드(SCR-01-E03)가 도전 목록 API(`GET /api/challenge/types`)에서 도전 문제 1개를 골라 추천. 열린 챕터의 자료 세트·실데이터 유형(문항이 있는 것) 중 아직 한 문항도 풀지 않은 문제에서 예상 정답 확률(`expected_rate`)이 0.75에 가장 가까운 문제(같으면 장 순서, 목록 순서), 모두 풀었으면 정답률이 가장 낮은 문제. 별도 API 없이 화면이 도전 목록 응답으로 계산하고, 고를 문제가 없거나 불러오지 못하면 도전 탭으로 안내 |
 | 문항 자료 | 실데이터 문항 응답에 풀이용 표(`table`, `materials.table` 그대로)와 차트(`chart`) 포함. 차트는 `materials.chart`가 있을 때 `materials.stock`(1종목) 또는 `stocks`(여러 종목)의 기준일(`base_date`)까지 `period_days`(기본 120) 거래일 KRX 종가로 계산: 1종목은 종가(원), 여러 종목은 첫날 0% 누적 수익률(%), 시세 없는 날은 null. `materials.mark_date`가 있으면 그날 표시(급변일 문항) |
 | 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
-| 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급) |
+| 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 중 기본 사용자 점수(1000)로 계산한 예상 정답 확률이 0.75에 가장 가까운 1개. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급). 옮긴 첫 레슨 평가 결과로 초기 사용자 점수 설정(`docs/quiz/term_difficulty.md` 5-2) |
 | 출제 금지 | 매매 판단을 묻는 문항, 미래 예측 문항 |
 
 ### 6-7. 실데이터 문항 생성 (F-36, 도전)
@@ -718,7 +718,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | POST | `/api/learn/answers` | 단어 테스트 답안 제출 → 채점, 해설, 단어 상태·경험치·주간 목표·배지 갱신 | 세션 | F-34, F-37, F-38 |
 | GET | `/api/me/words` | 단어장 (`status`, `chapter`, `q`, `sort` 필터) | 로그인 | F-43 |
 | GET | `/api/me/words/{term}` | 단어 카드와 테스트 기록 | 로그인 | F-43 |
-| GET | `/api/challenge/types` | 챕터별 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률. 푼 수는 한 번이라도 푼 서로 다른 문항 수, 정답률은 문항별 마지막 답안 중 정답 비율(푼 문항이 없으면 null). 검수 완료 문항이 없는 실데이터 유형은 `data_status = not_available` | 로그인 | F-44 |
+| GET | `/api/challenge/types` | 챕터별 도전 자료 세트·실데이터 유형 목록, 열림 여부, 푼 수·정답률. 푼 수는 한 번이라도 푼 서로 다른 문항 수, 정답률은 문항별 마지막 답안 중 정답 비율(푼 문항이 없으면 null). 예상 정답 확률 `expected_rate`는 자료 세트는 세트 문항 평균, 실데이터 유형은 아직 풀지 않은 문항 평균(계산할 문항이 없으면 null). 검수 완료 문항이 없는 실데이터 유형은 `data_status = not_available` | 로그인 | F-44 |
 | GET | `/api/challenge/sets/{id}` | 자료 세트 1개(자료 문단, 출처, 문항 3~5개, 정답 제외). 조회하면 챗봇 잠금. 잠긴 챕터면 `403 LESSON_LOCKED`, 없거나 검수 전 세트면 `404 SET_NOT_FOUND` | 로그인 | F-44 |
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항 1개(정답 제외, 풀이용 표·차트 포함). 조회하면 챗봇 잠금. 잠긴 유형은 `403 LESSON_LOCKED`, 모르는 유형은 `404 TYPE_NOT_FOUND`, 남은 문항이 없으면 `404 QUESTION_NOT_FOUND` | 로그인 | F-44, F-36 |
 | POST | `/api/challenge/answers` | 도전 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항, 실데이터 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER` | 로그인 | F-44 |
@@ -1099,9 +1099,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 {
   "chapters": [
     {"chapter_no": 1, "title": "주식", "open": true,
-     "sets": [{"set_id": 1, "title": "...", "question_count": 3, "solved": 2, "correct_rate": 50}],
+     "sets": [{"set_id": 1, "title": "...", "question_count": 3, "solved": 2, "correct_rate": 50, "expected_rate": 0.72}],
      "types": [{"qtype": "vol_pick", "name": "변동폭 큰 종목", "question_count": 0, "data_status": "not_available",
-                "solved": 0, "correct_rate": null}]}
+                "solved": 0, "correct_rate": null, "expected_rate": null}]}
   ]
 }
 ```
@@ -1399,7 +1399,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 * 문항 자동 검사: 정답 유일성, 보기 간 차이
 * 모의 계좌: 소수 수량 계산, 중복 지급 차단
 * 업종 대장주 선정: 자신 제외 후 다음 순위 채우기, 동률 시가총액 처리, 업종 종목 수 부족, 금융업 재무비율 미표시
-* 학습: 오늘의 레슨·추가 학습 횟수(자정 경계, 4회·5회째 요청), 테스트 5칸 채우기 순서(틀린 단어 0·2·5·7개), 오늘 틀린 단어 당일 제외(자정 경계), 틀린 문항 그대로 재출제, 단어당 문항 무작위 선택, 단어 상태 전이(테스트 전 → 다시 나올 예정 → 맞힘), 체험 1회 제한, 챕터·도전 유형 잠금, 주 5회 목표 계산(주 경계 일요일 자정, 4일·5일, 추가 학습만 한 날 제외), 경험치·레벨 경계
+* 학습: 오늘의 레슨·추가 학습 횟수(자정 경계, 4회·5회째 요청), 테스트 5칸 채우기 순서(틀린 단어 0·2·5·7개), 오늘 틀린 단어 당일 제외(자정 경계), 틀린 문항 그대로 재출제, 단어당 문항 선택(예상 정답 확률 기준), 단어 상태 전이(테스트 전 → 다시 나올 예정 → 맞힘), 체험 1회 제한, 챕터·도전 유형 잠금, 주 5회 목표 계산(주 경계 일요일 자정, 4일·5일, 추가 학습만 한 날 제외), 경험치·레벨 경계
 
 ### 10-3. 파이프라인 검증 (제안)
 
