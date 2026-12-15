@@ -31,6 +31,10 @@ def render():
     if st.button('다시 계산'):
         compute.clear()
     results, groups, names, prices = compute(days)
+    spam = [r for r in results if r['spam']]
+    if spam:
+        st.warning(f'도배 계정 {len(spam)}명: 같은 문구 글·댓글을 {signals.SPAM_ALERT_REPEATS}개 이상 올림 '
+                   '(선동 의심 사용자 탭의 도배 목록에서 확인)')
     tab_score, tab_group, tab_report, tab_action = st.tabs(['선동 의심 사용자', f'협조 의심 묶음 ({len(groups)})', '신고 목록', '조치 목록'])
     with tab_score:
         score_tab(results, prices, days)
@@ -44,13 +48,23 @@ def render():
 
 def score_tab(results, prices, days):
     st.caption('점수 = 신호 5개 가중합 + 협조 묶음 가산. 강한 신호(0.5 이상)가 1개뿐이면 상한 0.4. '
+               f'같은 문구 글·댓글이 {signals.SPAM_MIN_REPEATS}개 이상이면 최소 {signals.SPAM_FLOOR}(도배 하한), '
+               f'{signals.SPAM_ALERT_REPEATS}개 이상이면 도배 계정으로 알림. '
                '높음 0.6 이상 / 주의 0.4 이상. 주가 시점은 같은 시기 발생 여부일 뿐 인과가 아님')
     if not results:
         st.write(f'최근 {days}일 동안 커뮤니티 활동이 없어요')
         return
+    spam = [r for r in results if r['spam']]
+    if spam:
+        st.markdown(f'##### 도배 계정 ({len(spam)})')
+        st.dataframe(pd.DataFrame([{'닉네임': r['nickname'], 'ID': r['user_id'], '같은 문구 수': r['repeats'],
+                                    '점수': r['score'], '단계': r['level']}
+                                   for r in sorted(spam, key=lambda r: -r['repeats'])]),
+                     hide_index=True, width='stretch')
     level = st.radio('단계', ['높음·주의', '전체'], horizontal=True)
     shown = [r for r in results if level == '전체' or r['level'] != '낮음']
     table = pd.DataFrame([{'닉네임': r['nickname'], 'ID': r['user_id'], '점수': r['score'], '단계': r['level'],
+                           '도배': '도배' if r['spam'] else '',
                            '주요 사유': ' / '.join(r['reasons'][:3]), '글': r['posts'], '댓글': r['comments'],
                            **{SIGNAL_NAMES[k]: v for k, v in r['signals'].items()}} for r in shown])
     st.dataframe(table, hide_index=True, width='stretch', height=300)
