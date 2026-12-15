@@ -76,6 +76,12 @@ def test_errors_detected(changes, message):
     assert any(message in e for e in errors_of(**changes)), errors_of(**changes)
 
 
+def test_non_quiz_target_term_rejected():
+    glossary = copy.deepcopy(GLOSSARY)
+    glossary[('상장', '주식·시장')]['quiz_target'] = False
+    assert any('출제 대상' in e for e in wq.check_one(copy.deepcopy(BASE), glossary)[0])
+
+
 def test_blank_rules():
     blank = dict(qtype='blank', choices=['공시', '상장', '배당', '등기'], answer=2,
                  choice_notes={'1': {}, '3': {}, '4': {}}, explanation='상장 설명\n1번 공시\n3번 배당\n4번 등기')

@@ -183,7 +183,7 @@ def price_base_date(conn):
 # 용어 사전
 # ---------------------------------------------------------------------------
 
-GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, updated_at'
+GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target, updated_at'
 
 
 def list_glossary(conn, category=None, query=None):
@@ -204,8 +204,10 @@ def save_word(conn, admin, word, original_key=None):
         exists = conn.execute('SELECT 1 FROM glossary WHERE term = %s AND category = %s', (word['term'], word['category'])).fetchone()
         if exists:
             return f'이미 있는 단어예요: {word["term"]} ({word["category"]})'
-        conn.execute('''INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency)
-                        VALUES (%(term)s, %(category)s, %(subcategory)s, %(english)s, %(explanation)s, %(source_hint)s, %(frequency)s)''',
+        conn.execute('''INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, source,
+                                              quiz_target)
+                        VALUES (%(term)s, %(category)s, %(subcategory)s, %(english)s, %(explanation)s, %(source_hint)s, %(frequency)s,
+                                %(source)s, %(quiz_target)s)''',
                      word)
         audit(conn, admin, 'glossary_add', 'glossary', f'{word["term"]}|{word["category"]}', word)
     else:
@@ -215,9 +217,11 @@ def save_word(conn, admin, word, original_key=None):
         if before is None:
             return '수정할 단어를 찾지 못했어요'
         conn.execute('''UPDATE glossary SET subcategory = %(subcategory)s, english = %(english)s, explanation = %(explanation)s,
-                        source_hint = %(source_hint)s, frequency = %(frequency)s, updated_at = now()
+                        source_hint = %(source_hint)s, frequency = %(frequency)s, source = %(source)s,
+                        quiz_target = %(quiz_target)s, updated_at = now()
                         WHERE term = %(term)s AND category = %(category)s''', word)
-        changed = {k: [before[k], word[k]] for k in ('subcategory', 'english', 'explanation', 'source_hint', 'frequency')
+        changed = {k: [before[k], word[k]] for k in ('subcategory', 'english', 'explanation', 'source_hint', 'frequency', 'source',
+                                                     'quiz_target')
                    if before[k] != word[k]}
         audit(conn, admin, 'glossary_edit', 'glossary', f'{word["term"]}|{word["category"]}', changed)
     conn.commit()

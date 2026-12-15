@@ -319,6 +319,8 @@ class Glossary(Base):
     card: Mapped[dict | None] = mapped_column(JsonData)
     frequency: Mapped[int | None] = mapped_column(Integer)
     max_level: Mapped[str | None] = mapped_column(String(4))
+    source: Mapped[str | None] = mapped_column(Text)  # 쉬운 풀이의 출처 ('; '로 병기)
+    quiz_target: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # 레슨·단어 문항 출제 대상 여부
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 

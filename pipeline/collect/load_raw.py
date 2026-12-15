@@ -9,6 +9,7 @@
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
     - `최고 수준` 칼럼(하수 / 중수 / 고수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지, DB 값이 고수면 유지
+    - `출처` 칼럼은 `source`, `출제 대상` 칼럼(T / F)은 `quiz_target`에 적재. `출제 대상` 칼럼이 없으면 T
   - `learn_chapters`: `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 챕터 번호와 이름 추출
   - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
   - `raw_indicators`: `data/raw/ecos/ktb_daily.csv` (국고채 금리, source `ecos`)
@@ -57,6 +58,7 @@ KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
+GLOSSARY_QUIZ_TARGET = {'T': True, 'F': False}  # 출제 대상 칼럼 값
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
@@ -273,12 +275,14 @@ def load_news(conn):
 
 
 def glossary_rows(path=GLOSSARY_PATH):
-    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level) 튜플로 변환
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target) 튜플로 변환
 
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
     - 분류는 docs/quiz/quiz.md의 3개 분류만 허용
     - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
     - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수 / 고수만 허용
+    - 출처는 `출처` 칼럼이 없거나 비어 있으면 None
+    - 출제 대상은 `출제 대상` 칼럼이 없으면 True, 칼럼이 있으면 T / F만 허용 (빈 값 불가)
     '''
     rows, seen = [], set()
     with open(path, encoding='utf-8-sig', newline='') as f:
@@ -295,8 +299,16 @@ def glossary_rows(path=GLOSSARY_PATH):
             level = blank(r.get('최고 수준'))
             if level and level not in GLOSSARY_LEVELS:
                 raise ValueError(f'{path.name} {line_no}행: 최고 수준 "{level}"은 {sorted(GLOSSARY_LEVELS)} 중 하나여야 함')
+            if '출제 대상' in r:
+                target = (r['출제 대상'] or '').strip()
+                if target not in GLOSSARY_QUIZ_TARGET:
+                    raise ValueError(f'{path.name} {line_no}행: 출제 대상 "{target}"은 T 또는 F여야 함')
+                quiz_target = GLOSSARY_QUIZ_TARGET[target]
+            else:
+                quiz_target = True
             rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
-                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level))
+                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level,
+                         blank(r.get('출처')), quiz_target))
     return rows
 
 
@@ -336,13 +348,15 @@ def load_chapters(conn):
 def load_glossary(conn):
     rows = glossary_rows()
     sql = '''
-        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level,
+                              source, quiz_target)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (term, category) DO UPDATE SET
             subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
             source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
             max_level = CASE WHEN glossary.max_level = '고수' THEN '고수'
                              ELSE COALESCE(EXCLUDED.max_level, glossary.max_level) END,
+            source = EXCLUDED.source, quiz_target = EXCLUDED.quiz_target,
             updated_at = now()
     '''
     with conn.cursor() as cur:

@@ -1,6 +1,7 @@
 '''레슨 자동 묶음: 용어 사전 출현 빈도 순으로 챕터별 5단어씩 레슨 생성 (F-34, docs/tech_spec.md 6-6 단어 선정)
 
 - 챕터와 용어 분류: 1장 주식·시장, 2장 금융·경제, 3장 기업·공시 (word_questions.py와 같은 대응)
+- 대상: 출제 대상(glossary.quiz_target = TRUE) 용어만. 외부 사전에서 가져와 툴팁·챗봇에만 쓰는 용어는 제외
 - 순서: glossary.frequency 큰 순(없으면 맨 뒤), 같으면 용어 가나다순. 5개씩 묶고 마지막 레슨은 5개보다 적을 수 있음
 - 레슨 제목: 단어 5개를 '·'로 연결 (예: 코스피·주식·지수·코스닥·상장)
 - 작성자(drafted_by)는 template:frequency, 검수 완료(reviewed = TRUE)로 적재 (바로 출제)
@@ -39,7 +40,7 @@ def plan(conn) -> dict[int, list[list[str]]]:
         if conn.execute('SELECT 1 FROM learn_lessons WHERE chapter_no = %s LIMIT 1', (chapter_no,)).fetchone():
             log(f'{chapter_no}장: 레슨이 이미 있어 건너뜀')
             continue
-        terms = [t for (t,) in conn.execute('''SELECT term FROM glossary WHERE category = %s
+        terms = [t for (t,) in conn.execute('''SELECT term FROM glossary WHERE category = %s AND quiz_target
                                                 ORDER BY frequency DESC NULLS LAST, term''', (category,))]
         out[chapter_no] = group(terms)
     return out
