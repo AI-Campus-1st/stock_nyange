@@ -20,8 +20,15 @@
   - shortcut: 개수를 센 뒤 저장하므로 같은 회원의 동시 요청은 한도를 1~2건 넘길 수 있음, 문제가 되면 회원 행 잠금 추가
 
 게시 상태 (판별 규칙: app/moderation.py)
-- 글·댓글을 등록·수정할 때마다 판별해 정상이면 visible, 위반이면 hidden(사유 = 판별 유형)
-  - LLM 실패 시 금칙어로 판단: 걸리면 hidden, 아니면 pending(목록에 표시, 다음 DB 스캔에서 재판별)
+- 글·댓글을 등록·수정할 때 금칙어를 먼저 검사
+  - 욕설·개인정보: 저장하지 않고 422 BANNED_WORD("부적절한 표현이 있어 올릴 수 없어요"), 작성 횟수에도 세지 않음
+  - 홍보: LLM 없이 held(보류)로 저장
+- 금칙어를 통과하면 LLM으로 판별
+  - 정상·투자 권유면 visible. 투자 권유는 판별 기록만 남겨 관리자 이상탐지 점수와 [투자 권유 판별] 목록으로 모니터링
+  - 홍보면 held, 욕설·개인정보면 flagged(게시 유지 + 관리자 알림, 관리자가 숨김·작성 금지 또는 문제없음 처리)
+- held(보류): 작성자 본인 응답에는 visible로 보내 게시된 것처럼 보이고, 다른 회원 목록·상세에서는 빠짐
+  - 관리자 웹에서 승인(visible) / 숨김(hidden) / 숨김과 작성 금지로 처리
+  - LLM 실패 시 pending(목록에 표시, 다음 DB 스캔에서 재판별)
   - 판별마다 community_moderations에 1행 기록
   - LLM 호출은 DB에 쓰기 전에 끝내 판별을 기다리는 동안 트랜잭션을 열어 두지 않음
 신고 (F-48)
@@ -49,13 +56,14 @@ from app.learn import get_community_user_id
 from app.chat.llm import LLMClient
 from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityReport,
                         CommunityRestriction, StockSector, User)
-from app.moderation import Verdict, get_moderation_llm, judge
+from app.moderation import Verdict, get_moderation_llm, judge, keyword_match
 from app.watchlist import latest_base_date
 
 PAGE_SIZE = 20
 DAILY_WRITE_LIMIT = 20
 WRITE_INTERVAL = timedelta(minutes=1)
-SHOWN = ('visible', 'pending')  # 게시 중인 상태 (목록에 표시)
+SHOWN = ('visible', 'pending', 'flagged')  # 게시 중인 상태 (목록에 표시). flagged는 관리자 확인 대기
+MASKED = ('held', 'flagged')  # 응답에는 visible로 보내는 상태 (held는 작성자 본인만 받음)
 
 router = APIRouter(prefix='/api')
 
@@ -103,7 +111,7 @@ class PostItem(BaseModel):
     like_count: int
     comment_count: int
     mine: bool
-    status: str                 # visible / pending / hidden (화면은 작성자 본인에게만 표시)
+    status: str                 # visible / pending / hidden (hidden은 작성자 본인에게만 표시, held는 visible로 보냄)
     hidden_reason: str | None
 
 
@@ -156,20 +164,25 @@ def require_stock(db: Session, code: str) -> None:
         raise AppError(404, 'STOCK_NOT_FOUND', '일치하는 종목이 없어요. 종목명이나 6자리 코드를 확인해 주세요')
 
 
+def public_state(row: CommunityPost | CommunityComment) -> tuple[str, str | None]:
+    '''응답에 보낼 (status, hidden_reason). 보류(held)·관리자 확인 대기(flagged)는 visible로 감춤'''
+    return ('visible', None) if row.status in MASKED else (row.status, row.hidden_reason)
+
+
 def post_items(db: Session, rows: list[tuple[CommunityPost, str]], user_id: int) -> list[PostItem]:
     names = stock_names(db, {p.stock_code for p, _ in rows if p.stock_code})
     return [PostItem(post_id=p.post_id, title=p.title, body=p.body,
                      stock=Stock(code=p.stock_code, name=names.get(p.stock_code, p.stock_code)) if p.stock_code else None,
                      nickname=nickname, created_at=p.created_at, updated_at=p.updated_at, like_count=p.like_count,
-                     comment_count=p.comment_count, mine=p.user_id == user_id, status=p.status,
-                     hidden_reason=p.hidden_reason)
+                     comment_count=p.comment_count, mine=p.user_id == user_id,
+                     **dict(zip(('status', 'hidden_reason'), public_state(p))))
             for p, nickname in rows]
 
 
 def comment_item(c: CommunityComment, nickname: str, user_id: int, reported: bool = False) -> CommentItem:
     return CommentItem(comment_id=c.comment_id, body=c.body, nickname=nickname, created_at=c.created_at,
-                       updated_at=c.updated_at, mine=c.user_id == user_id, status=c.status, hidden_reason=c.hidden_reason,
-                       reported=reported)
+                       updated_at=c.updated_at, mine=c.user_id == user_id,
+                       **dict(zip(('status', 'hidden_reason'), public_state(c))), reported=reported)
 
 
 def find_post(db: Session, user_id: int, post_id: int) -> CommunityPost:
@@ -297,7 +310,7 @@ def check_write_limit(db: Session, user_id: int) -> None:
 def apply_verdict(db: Session, row: CommunityPost | CommunityComment, verdict: Verdict, trigger: str) -> None:
     '''판별 결과로 게시 상태·사유를 바꾸고 판별 기록 1행 추가 (trigger: create / edit)'''
     row.status = verdict.status
-    row.hidden_reason = verdict.verdict if verdict.status == 'hidden' else None
+    row.hidden_reason = None if verdict.status in ('visible', 'pending') else verdict.verdict  # 숨김·보류·알림 사유
     row.moderated_at, row.prompt_version = now_utc(), verdict.prompt_version
     db.flush()  # 새 행의 ID 확정
     target = {'post_id': row.post_id} if isinstance(row, CommunityPost) else {'comment_id': row.comment_id}
@@ -313,11 +326,25 @@ def judge_post(db: Session, llm: LLMClient | None, body: PostIn) -> Verdict:
 
 # ---------- 쓰기 ----------
 
+REJECTED_WORDS = ('abuse', 'privacy')  # 걸리면 등록 거부. 그 밖의 금칙어(홍보)는 보류
+
+
+def check_banned_words(*texts: str | None) -> Verdict | None:
+    '''욕설·개인정보 금칙어면 저장하지 않고 거부, 홍보 금칙어면 보류 판별을 돌려줌(LLM 호출 없음), 없으면 None'''
+    hit = keyword_match(*texts)
+    if hit is None:
+        return None
+    if hit[0] in REJECTED_WORDS:
+        raise AppError(422, 'BANNED_WORD', '부적절한 표현이 있어 올릴 수 없어요')
+    return Verdict(hit[0], 'keyword', f'금칙어: {hit[1]}')
+
+
 def create_post(db: Session, llm: LLMClient | None, user_id: int, body: PostIn) -> CommunityPost:
     if body.stock_code:
         require_stock(db, body.stock_code)
+    word = check_banned_words(body.title, body.body)
     check_write_limit(db, user_id)
-    verdict = judge_post(db, llm, body)
+    verdict = word or judge_post(db, llm, body)
     now = now_utc()
     post = CommunityPost(user_id=user_id, stock_code=body.stock_code or None, title=body.title, body=body.body,
                          created_at=now, updated_at=now)
@@ -331,7 +358,7 @@ def edit_post(db: Session, llm: LLMClient | None, user_id: int, post_id: int, bo
     post = own_post(db, user_id, post_id)
     if body.stock_code:
         require_stock(db, body.stock_code)
-    verdict = judge_post(db, llm, body)
+    verdict = check_banned_words(body.title, body.body) or judge_post(db, llm, body)
     post.title, post.body, post.stock_code = body.title, body.body, body.stock_code or None
     post.updated_at = now_utc()
     apply_verdict(db, post, verdict, 'edit')
@@ -341,8 +368,9 @@ def edit_post(db: Session, llm: LLMClient | None, user_id: int, post_id: int, bo
 
 def add_comment(db: Session, llm: LLMClient | None, user_id: int, post_id: int, body: CommentIn) -> CommentItem:
     post = find_post(db, user_id, post_id)
+    word = check_banned_words(body.body)
     check_write_limit(db, user_id)
-    verdict = judge(llm, body.body)
+    verdict = word or judge(llm, body.body)
     now = now_utc()
     comment = CommunityComment(post_id=post.post_id, user_id=user_id, body=body.body, created_at=now, updated_at=now)
     db.add(comment)
@@ -360,7 +388,7 @@ def change_comment_count(db: Session, post_id: int, delta: int) -> None:
 
 def edit_comment(db: Session, llm: LLMClient | None, user_id: int, comment_id: int, body: CommentIn) -> CommentItem:
     comment = own_comment(db, user_id, comment_id)
-    verdict = judge(llm, body.body)
+    verdict = check_banned_words(body.body) or judge(llm, body.body)
     was_shown = comment.status in SHOWN
     comment.body, comment.updated_at = body.body, now_utc()
     apply_verdict(db, comment, verdict, 'edit')

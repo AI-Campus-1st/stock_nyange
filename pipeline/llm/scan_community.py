@@ -4,13 +4,15 @@
   - ① 판별 대기(status = 'pending')
   - ② 마지막 판별 이후 신고 접수(last_reported_at > moderated_at)
   - ③ 마지막 판별이 현재 프롬프트 버전의 LLM 판별이 아님 (이전 버전, 금칙어 판단, 판별 기록 없음)
+  - 게시 중(visible, pending)인 행만. 관리자 확인 대기(held, flagged)와 관리자가 숨긴 행(hidden)은 관리자 결정을 덮어쓰지 않도록 제외
   - 한 번에 글·댓글 각각 최대 BATCH_LIMIT건(합계 500건), 같은 순위면 최근 것부터. 남은 대상은 다음 실행에서 처리
 - 판별 입력·응답은 backend/app/moderation.py와 같음
   - 프롬프트·판별 유형·버전: shared/community_moderation.json
   - 글은 제목·본문·지정 종목명, 댓글은 본문만 보냄 (닉네임·user_id 제외, tech_spec 8-2)
-- 결과 반영: ok면 visible, 위반이면 hidden(사유 = 판별 유형). community_moderations에 trigger_type = 'scan' 1행
+- 결과 반영: ok·투자 권유면 visible(권유는 기록만 남겨 관리자 이상탐지로 모니터링), 홍보면 held(보류), 욕설·개인정보면 flagged(게시 + 관리자 알림)
+  - backend/app/moderation.py Verdict.status와 같은 규칙. community_moderations에 trigger_type = 'scan' 1행
   - 판별하는 동안 작성자가 고쳤거나 지웠으면(updated_at이 바뀌거나 행이 없음) 반영하지 않음. 수정 때 이미 다시 판별함
-  - 댓글이 게시 중 ↔ 숨김으로 바뀌면 글의 comment_count 조정 (backend와 같은 규칙: 숨긴 댓글은 세지 않음)
+  - 댓글이 게시 중 ↔ 보류·숨김으로 바뀌면 글의 comment_count 조정 (backend와 같은 규칙: 보류·숨긴 댓글은 세지 않음)
   - 건마다 커밋해 중간에 멈춰도 앞의 결과는 남음
 - LLM 실패나 잘못된 응답은 그 건만 건너뜀(다음 스캔에서 다시 판별)
   - 실패가 1건이라도 있으면 마지막에 예외로 올려 pipeline_runs에 실패로 기록
@@ -34,12 +36,15 @@ PROMPT_VERSION = RULES['prompt_version']
 BATCH_LIMIT = 250  # 글·댓글 각각
 MAX_TOKENS = 300
 REASON_CHARS = 200
+STATUS = {'ok': 'visible', 'advice': 'visible', 'spam': 'held'}  # 그 밖의 위반(욕설·개인정보)은 flagged
+SHOWN = ('visible', 'pending', 'flagged')  # 댓글 수에 세는 상태 (backend community.SHOWN과 같음)
 
 # 대상 조건과 우선순위. 판별 기록이 없으면 moderated_at을 아주 옛날로 보고 신고 시각과 비교
 PRIORITY = '''CASE WHEN t.status = 'pending' THEN 0
                    WHEN t.last_reported_at > COALESCE(t.moderated_at, '-infinity') THEN 1 ELSE 2 END'''
 TARGET = f'''(t.status = 'pending' OR t.last_reported_at > COALESCE(t.moderated_at, '-infinity')
-             OR t.prompt_version IS DISTINCT FROM %(version)s)'''
+             OR t.prompt_version IS DISTINCT FROM %(version)s)
+            AND t.status IN ('visible', 'pending')'''
 
 
 def load_targets(conn):
@@ -84,18 +89,18 @@ def judge(client, model, payload):
 def apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id):
     '''판별 결과 반영. 그 사이 수정·삭제됐으면 False'''
     table, key = ('community_posts', 'post_id') if kind == 'post' else ('community_comments', 'comment_id')
-    status = 'visible' if verdict == 'ok' else 'hidden'
+    status = STATUS.get(verdict, 'flagged')
     changed = conn.execute(
         f'''UPDATE {table} SET status = %s, hidden_reason = %s, moderated_at = now(), prompt_version = %s
             WHERE {key} = %s AND updated_at = %s''',
-        (status, None if verdict == 'ok' else verdict, PROMPT_VERSION, row_id, updated_at)).rowcount
+        (status, None if status == 'visible' else verdict, PROMPT_VERSION, row_id, updated_at)).rowcount
     if not changed:
         return False
     conn.execute(
         f'''INSERT INTO community_moderations ({key}, trigger_type, method, verdict, reason, model, prompt_version)
             VALUES (%s, 'scan', 'llm', %s, %s, %s, %s)''', (row_id, verdict, reason, model, PROMPT_VERSION))
     if kind == 'comment':
-        delta = (status != 'hidden') - (old_status != 'hidden')
+        delta = (status in SHOWN) - (old_status in SHOWN)
         if delta:
             conn.execute('UPDATE community_posts SET comment_count = comment_count + %s WHERE post_id = %s',
                          (delta, post_id))
@@ -116,7 +121,7 @@ def run(client=None):
                 raise RuntimeError('.env에 OPENAI_API_KEY 또는 LLM_CHAT_MODEL이 없음')
             from openai import OpenAI
             client = OpenAI(api_key=api_key, timeout=30, max_retries=2)
-        counts = {'done': 0, 'skipped': 0, 'failed': 0, 'hidden': 0}
+        counts = {'done': 0, 'skipped': 0, 'failed': 0, 'held': 0, 'flagged': 0, 'advice': 0}
         for kind, row_id, payload, old_status, updated_at, post_id in targets:
             try:
                 verdict, reason = judge(client, model, payload)
@@ -126,11 +131,13 @@ def run(client=None):
                 continue
             if apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id):
                 counts['done'] += 1
-                counts['hidden'] += verdict != 'ok'
+                counts['held'] += STATUS.get(verdict) == 'held'
+                counts['flagged'] += verdict not in STATUS
+                counts['advice'] += verdict == 'advice'
             else:
                 counts['skipped'] += 1
             conn.commit()
-    log(f"재판별 {counts['done']}건 (숨김 {counts['hidden']}), 수정·삭제로 건너뜀 {counts['skipped']}, "
+    log(f"재판별 {counts['done']}건 (보류 {counts['held']}, 관리자 알림 {counts['flagged']}, 권유 게시 {counts['advice']}), 수정·삭제로 건너뜀 {counts['skipped']}, "
         f"실패 {counts['failed']} / 대상 {len(targets)}")
     if counts['failed']:
         raise RuntimeError(f"판별 실패 {counts['failed']}건. 다음 스캔에서 다시 판별")

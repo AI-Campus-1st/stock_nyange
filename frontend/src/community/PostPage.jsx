@@ -15,7 +15,7 @@ import { useToast } from '../toast.jsx'
 import { RequireCommunity, StatusTag } from './CommunityPage.jsx'
 import PostFormModal from './PostFormModal.jsx'
 import ReportModal from './ReportModal.jsx'
-import { relativeTime } from './sort.js'
+import { ADVICE_NOTICE, relativeTime } from './sort.js'
 
 const COMMENT_MAX = 500
 
@@ -116,7 +116,7 @@ function CommentForm({ postId, onAdded }) {
     <form className="form" onSubmit={send}>
       <textarea
         aria-label="댓글"
-        placeholder="댓글을 남겨 보세요"
+        placeholder={`댓글을 남겨 보세요. ${ADVICE_NOTICE}`}
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={COMMENT_MAX}

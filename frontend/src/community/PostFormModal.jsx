@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'
 import { StockSearch } from '../watchlist/WatchlistPage.jsx'
-import { HIDDEN_REASONS } from './sort.js'
+import { ADVICE_NOTICE, HIDDEN_REASONS } from './sort.js'
 
 const TITLE_MAX = 50
 const BODY_MAX = 2000
@@ -70,7 +70,8 @@ export default function PostFormModal({ post = null, defaultStock = null, onClos
         </label>
         <label className="field">
           <span>본문</span>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={BODY_MAX} rows={8} required />
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={BODY_MAX} rows={8} required
+                    placeholder={ADVICE_NOTICE} />
           <span className="small muted">{BODY_MAX - body.length}자 남음</span>
         </label>
         <div className="field">
