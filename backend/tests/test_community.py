@@ -218,42 +218,104 @@ def moderations(db_session):
 
 
 def test_llm_verdicts(board, db_session):
-    llm = FakeModerator('ok', 'advice', 'ok', 'privacy', 'ok')
+    '''LLM 판별: 투자 권유는 게시(기록만), 욕설·개인정보는 게시 유지 + 관리자 알림(flagged)'''
+    llm = FakeModerator('ok', 'advice', 'privacy', 'ok')
     use(llm)
     version = rules().prompt_version
     post = write(board, 'PER 질문', '업종 평균은?', stock='005930').json()
     assert post['status'] == 'visible' and post['hidden_reason'] is None
     assert '삼성전자' in llm.calls[0] and 'tester' not in llm.calls[0]  # 종목명은 보내고 닉네임은 보내지 않음
 
-    edited = board.patch(f"/api/community/posts/{post['post_id']}", json={'title': '지금 사세요', 'body': '무조건'}).json()
-    assert (edited['status'], edited['hidden_reason']) == ('hidden', 'advice')
-    assert board.get(f"/api/community/posts/{post['post_id']}", headers=OTHER).json()['error']['code'] == 'POST_NOT_FOUND'
-    board.patch(f"/api/community/posts/{post['post_id']}", json={'title': '고침', 'body': '고침'})  # 다시 ok
+    url = f"/api/community/posts/{post['post_id']}"
+    edited = board.patch(url, json={'title': '이 종목 사 두세요', 'body': '곧 오를 거예요'}).json()
+    assert (edited['status'], edited['hidden_reason']) == ('visible', None)  # 투자 권유는 게시하고 이상탐지로 모니터링
+    assert board.get(url, headers=OTHER).json()['title'] == '이 종목 사 두세요'
 
     age(db_session)
-    url = f"/api/community/posts/{post['post_id']}"
-    hidden = board.post(f'{url}/comments', json={'body': '010-1234-5678'}, headers=OTHER).json()
-    assert (hidden['status'], hidden['hidden_reason']) == ('hidden', 'privacy')
-    assert board.get(url).json()['comment_count'] == 0  # 숨긴 댓글은 세지 않음
-    assert board.patch(f"/api/community/comments/{hidden['comment_id']}", json={'body': '고쳤어요'},
+    flagged = board.post(f'{url}/comments', json={'body': '제 이름은 홍길동이고 집은 서울 어디예요'}, headers=OTHER).json()
+    assert (flagged['status'], flagged['hidden_reason']) == ('visible', None)  # 게시 유지, 사유는 관리자만
+    assert board.get(url).json()['comment_count'] == 1  # 다른 회원에게도 보이고 댓글 수에 셈
+    with db_session() as db:
+        row = db.get(CommunityComment, flagged['comment_id'])
+        assert (row.status, row.hidden_reason) == ('flagged', 'privacy')
+    assert board.patch(f"/api/community/comments/{flagged['comment_id']}", json={'body': '고쳤어요'},
                        headers=OTHER).json()['status'] == 'visible'
-    assert board.get(url).json()['comment_count'] == 1  # 수정 후 게시되면 다시 셈
+    assert board.get(url).json()['comment_count'] == 1
     assert moderations(db_session) == [
         (True, 'create', 'llm', 'ok', version), (True, 'edit', 'llm', 'advice', version),
-        (True, 'edit', 'llm', 'ok', version), (False, 'create', 'llm', 'privacy', version),
-        (False, 'edit', 'llm', 'ok', version)]
+        (False, 'create', 'llm', 'privacy', version), (False, 'edit', 'llm', 'ok', version)]
 
 
-def test_keyword_fallback(board, db_session):
-    use(FakeModerator('fail', 'fail', 'unknown'))
-    spam = write(board, '공부방', '무료 리딩방 오세요').json()
-    assert (spam['status'], spam['hidden_reason']) == ('hidden', 'spam')  # LLM 실패 → 금칙어에 걸려 숨김
+def test_abuse_and_privacy_words_are_rejected(board, db_session):
+    '''욕설·개인정보 금칙어면 글·댓글 등록·수정을 거부하고 LLM을 부르지 않음, 작성 횟수에도 세지 않음'''
+    llm = FakeModerator('ok', 'ok', 'ok')
+    use(llm)
+    banned = write(board, '질문', '연락 주세요 010-1234-5678')
+    assert banned.status_code == 422
+    assert banned.json()['error'] == {'code': 'BANNED_WORD', 'message': '부적절한 표현이 있어 올릴 수 없어요'}
+    assert board.get('/api/me/community/posts').json()['items'] == []  # 저장되지 않음
+    post = write(board, '질문', 'PER이 뭐예요?').json()  # 바로 다음 글도 1분 제한에 걸리지 않음
+    assert post['status'] == 'visible'
+    assert len(llm.calls) == 1  # 금칙어 글은 LLM에 보내지 않음
+
+    url = f"/api/community/posts/{post['post_id']}"
+    assert board.patch(url, json={'title': '질문', 'body': '이 씨발 종목'}).json()['error']['code'] == 'BANNED_WORD'
+    assert board.get(url).json()['body'] == 'PER이 뭐예요?'  # 수정도 반영되지 않음
+    assert board.post(f'{url}/comments', json={'body': '병신 같은 질문'}, headers=OTHER).json()['error']['code'] == 'BANNED_WORD'
     age(db_session)
-    assert write(board, '질문', 'PER이 뭐예요?').json()['status'] == 'pending'  # 금칙어 없음 → 판별 대기
+    comment = board.post(f'{url}/comments', json={'body': '좋은 질문이에요'}, headers=OTHER).json()
+    assert board.patch(f"/api/community/comments/{comment['comment_id']}", json={'body': 'fuck you'},
+                       headers=OTHER).json()['error']['code'] == 'BANNED_WORD'
+    age(db_session)
+    assert write(board, '질문', '매출 2,350억, 접수번호 20261127000123').status_code == 201  # 숫자만으로는 걸리지 않음
+
+
+def test_spam_word_is_held_without_llm(board, db_session):
+    '''홍보 금칙어면 LLM 없이 보류: 작성자에게는 게시된 것처럼 보이고 다른 회원에게는 보이지 않음'''
+    llm = FakeModerator()
+    use(llm)
+    post = write(board, '공부방', '무료 리딩방 오세요').json()
+    assert (post['status'], post['hidden_reason']) == ('visible', None)
+    assert llm.calls == []
+    assert board.get('/api/me/community/posts').json()['items'][0]['post_id'] == post['post_id']
+    assert board.get('/api/community/posts', headers=OTHER).json()['items'] == []
+    assert board.get(f"/api/community/posts/{post['post_id']}", headers=OTHER).json()['error']['code'] == 'POST_NOT_FOUND'
+    with db_session() as db:
+        row = db.get(CommunityPost, post['post_id'])
+        assert (row.status, row.hidden_reason) == ('held', 'spam')
+    assert [m[2:] for m in moderations(db_session)] == [('keyword', 'spam', None)]
+
+
+def test_held_comment_only_for_author(board, db_session):
+    '''LLM이 홍보로 판별한 댓글은 보류: 작성자에게만 보이고 댓글 수에도 세지 않음'''
+    use(FakeModerator('ok', 'spam', 'ok'))
+    url = f"/api/community/posts/{write(board).json()['post_id']}"
+    age(db_session)
+    comment = board.post(f'{url}/comments', json={'body': '제 블로그 놀러 오세요'}, headers=OTHER).json()
+    assert (comment['status'], comment['hidden_reason']) == ('visible', None)
+    assert [c['status'] for c in board.get(url, headers=OTHER).json()['comments']] == ['visible']  # 작성자 본인
+    detail = board.get(url).json()
+    assert (detail['comments'], detail['comment_count']) == ([], 0)  # 다른 회원
+    assert board.patch(f"/api/community/comments/{comment['comment_id']}", json={'body': '좋은 글이네요'},
+                       headers=OTHER).json()['status'] == 'visible'  # 고쳐서 정상이면 게시
+    assert board.get(url).json()['comment_count'] == 1
+
+
+def test_llm_failure_is_pending(board, db_session):
+    use(FakeModerator('fail', 'unknown'))
+    assert write(board, '질문', 'PER이 뭐예요?').json()['status'] == 'pending'  # LLM 실패 → 판별 대기
     age(db_session)
     assert write(board, '질문', '배당은?').json()['status'] == 'pending'  # 판별 유형이 아닌 응답도 실패로 처리
-    assert [m[2:] for m in moderations(db_session)] == [('keyword', 'spam', None), ('keyword', 'pending', None),
-                                                         ('keyword', 'pending', None)]
+    assert [m[2:] for m in moderations(db_session)] == [('keyword', 'pending', None), ('keyword', 'pending', None)]
+    with db_session() as db:  # 실패 원인은 판별 기록에만 남음
+        assert list(db.scalars(select(CommunityModeration.reason).order_by(CommunityModeration.moderation_id))) == [
+            'LLM 실패: test', "LLM 실패: 판별 유형이 아닌 응답: 'unknown'"]
+    use(None)
+    age(db_session)
+    assert write(board, '질문', 'EPS는?').json()['status'] == 'pending'
+    with db_session() as db:
+        assert db.scalars(select(CommunityModeration.reason).order_by(CommunityModeration.moderation_id.desc())).first() \
+            == 'LLM 실패: 설정 없음 (OPENAI_API_KEY 또는 LLM_CHAT_MODEL)'
 
 
 # ---------- 신고 (F-48) ----------
