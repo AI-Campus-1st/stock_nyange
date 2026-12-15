@@ -20,9 +20,9 @@ def make_world(seed=7):
     lessons = {}
     seq = {'post': 0, 'comment': 0}
 
-    def add_user(uid, nick, age_days, lessons_done):
+    def add_user(uid, nick, age_days, learning_days):
         users.append({'user_id': uid, 'nickname': nick, 'created_at': NOW - timedelta(days=age_days)})
-        lessons[uid] = lessons_done
+        lessons[uid] = learning_days  # 커뮤니티 해금 후 학습한 날 수
 
     def add_post(uid, stock, when, title, body, verdict='ok'):
         seq['post'] += 1
@@ -35,7 +35,7 @@ def make_world(seed=7):
     topics = ['유상증자 공시를 읽어 봤어요', '감사의견이 무엇인지 정리', 'PER과 PBR 차이 공부', '배당 기준일 헷갈려요',
               '전환사채 희석 효과 질문', '업종 대장주 비교해 보니 신기해요', '공시 원문 찾는 법 공유']
     for uid in (1, 2, 3):
-        add_user(uid, f'학습자{uid}', 200, 20)
+        add_user(uid, f'학습자{uid}', 200, 6)
         for k in range(6):
             when = NOW - timedelta(days=rng.randint(1, 25), hours=rng.randint(0, 23))
             add_post(uid, STOCKS[(uid + k) % len(STOCKS)], when, topics[(uid + k) % len(topics)], f'{topics[k % len(topics)]} {uid}{k} 메모')
@@ -261,3 +261,13 @@ def test_simulated_community_detects_all_suspects_with_few_false_alarms():
         without_news = community_sim.evaluate(world, with_news=False)
         assert without_news['missed'] == 0, without_news
         assert without_news['false_alarm'] <= 5, without_news     # 뉴스가 수집되지 않으면 이전 수준
+
+
+def test_account_signal_is_learning_stop_after_unlock():
+    '''커뮤니티가 열린 뒤 학습한 날이 없고 커뮤니티 활동이 5건 이상일 때만 1.0. 가입일·누적 학습량은 보지 않음'''
+    assert signals.account_signal(5, 0) == (1.0, {'learning_days': 0, 'activity': 5})
+    assert signals.account_signal(4, 0)[0] == 0.0     # 활동이 적으면 보지 않음
+    assert signals.account_signal(30, 1)[0] == 0.0    # 해금 후 단어 복습만 해도 학습으로 인정
+    assert signals.account_signal(30, None) == (None, None)  # 해금일을 모르면 계산 안 함
+    reasons = signals.reason_texts({'account': {'learning_days': 0, 'activity': 7}})
+    assert reasons == ['커뮤니티가 열린 뒤 학습 없이 커뮤니티 활동 7건']

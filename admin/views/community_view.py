@@ -14,7 +14,7 @@ from views.common import admin, connection, flash, kst, log_view_once, show_flas
 REASON = {'advice': '투자 권유', 'spam': '홍보·스팸', 'abuse': '욕설·비방', 'privacy': '개인정보'}
 KIND = {'warning': '경고', 'write_limit': '작성 횟수 제한', 'write_ban': '작성 금지'}
 SIGNAL_NAMES = {'concentration': '종목 집중', 'repetition': '반복·도배', 'moderation': '판별·신고',
-                'price_timing': '주가 시점', 'account': '계정 성격'}
+                'price_timing': '주가 시점', 'account': '해금 후 학습 중단'}
 
 
 @st.cache_data(ttl=120, show_spinner='점수 계산 중')
@@ -22,7 +22,7 @@ def compute(days):
     with db.connect() as conn:
         data = db.load_community(conn, days)
     results, groups = signals.score_all(data['users'], data['posts'], data['comments'], data['moderations'], data['reports'],
-                                        data['likes'], data['lessons'], data['prices'], db.now_utc(), days, data['news'])
+                                        data['likes'], data['learning'], data['prices'], db.now_utc(), days, data['news'])
     names = {u['user_id']: u['nickname'] for u in data['users']}
     return results, groups, names, data['prices']
 

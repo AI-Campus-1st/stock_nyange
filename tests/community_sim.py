@@ -2,12 +2,15 @@
 
 - 목적: 실제 커뮤니티 데이터가 쌓이기 전에 탐지 기준값(시간 간격, 유사도, 계정 수)을 비교해 고름
 - 가상 커뮤니티 구성 (정답을 알고 있는 데이터)
-  - 정상 사용자: 여러 종목, 서로 다른 문장, 학습 기록 있음
+  - 학습 기록: 커뮤니티 해금 후 학습한 날 수 (signals.account_signal 입력)
+    - 커뮤니티는 학습(2주 연속 배지 또는 수료)으로만 열리므로 모든 계정이 해금까지는 학습했다고 가정
+    - 정상 사용자도 일부(25%, 꾸준한 사용자 40%)는 해금 후 추가 학습 없이 커뮤니티만 씀
+  - 정상 사용자: 여러 종목, 서로 다른 문장
   - 정상이지만 헷갈리는 경우(함정)
     - 한 종목만 꾸준히 공부하는 사용자
     - 같은 뉴스 제목·첫 문단을 각자 퍼 오는 사용자들 (서로 모르는 사이, 절반은 의견 없이 문단만 올림. 한 뉴스는 종목 지정)
     - 서로 글에 빨리 좋아요를 누르는 친구 사이
-    - 가입 직후 열심히 학습하며 글을 쓰는 새 사용자
+    - 빨리 수료하고 계속 학습하며 글을 쓰는 새 사용자
   - 세력(정답이 "의심"인 계정)
     - 도배 계정: 한 종목 글을 하루에 몰아서, 거의 같은 문장으로 올림
     - 좋아요 품앗이 묶음: 같은 종목 글을 몇 분 간격으로 올리고 서로 바로 좋아요
@@ -50,15 +53,15 @@ class World:
     def __init__(self, seed):
         self.rng = random.Random(seed)
         self.users, self.posts, self.comments, self.likes, self.moderations, self.reports = [], [], [], [], [], []
-        self.lessons, self.kind = {}, {}
+        self.learning, self.kind = {}, {}
         self.news = [{'title': title, 'body_head': lead[:200]} for title, lead in NEWS]
         self._uid, self._pid = 0, 0
 
-    def user(self, kind, age_days, lessons):
+    def user(self, kind, age_days, learning_days):
         self._uid += 1
         uid = self._uid
         self.users.append({'user_id': uid, 'nickname': f'{kind}{uid}', 'created_at': NOW - timedelta(days=age_days)})
-        self.lessons[uid] = lessons
+        self.learning[uid] = learning_days
         self.kind[uid] = kind
         return uid
 
@@ -84,11 +87,15 @@ class World:
 def make_world(seed=1, normals=150):
     w = World(seed)
     rng = w.rng
+
+    def resting(share=0.25):
+        '''정상 사용자의 해금 후 학습한 날 수. share 비율은 해금 후 학습하지 않음(0)'''
+        return 0 if rng.random() < share else rng.randint(1, 10)
     normal_ids = []
 
     # 정상 사용자
     for _ in range(normals):
-        uid = w.user('normal', rng.randint(30, 400), rng.randint(3, 40))
+        uid = w.user('normal', rng.randint(30, 400), resting())
         normal_ids.append(uid)
         for _ in range(rng.randint(0, 6)):
             title, body = w.free_text()
@@ -96,7 +103,7 @@ def make_world(seed=1, normals=150):
 
     # 함정 1: 한 종목만 꾸준히 공부 (5명)
     for _ in range(5):
-        uid = w.user('hobbyist', rng.randint(100, 400), rng.randint(15, 40))
+        uid = w.user('hobbyist', rng.randint(100, 400), resting(0.4))
         stock = rng.choice(STOCKS)
         for _ in range(rng.randint(5, 9)):
             title, body = w.free_text()
@@ -107,13 +114,13 @@ def make_world(seed=1, normals=150):
         start = w.recent(20)
         stock = rng.choice(STOCKS) if n == 0 else None  # 첫 뉴스는 특정 회사 소식이라 종목을 지정해 올림
         for k in range(6):
-            uid = w.user('news', rng.randint(60, 400), rng.randint(5, 30))
+            uid = w.user('news', rng.randint(60, 400), resting())
             body = lead if k % 2 else f'{lead} {w.free_text()[1]}'  # 절반은 의견 없이 기사 문단만 그대로 올림
             w.post(uid, stock, start + timedelta(hours=rng.uniform(0, 48)), title, body)
 
     # 함정 3: 친구 사이 (2쌍), 서로 글에 몇 분 안에 좋아요 2회씩
     for _ in range(2):
-        a, b = (w.user('friend', rng.randint(60, 300), rng.randint(5, 30)) for _ in range(2))
+        a, b = (w.user('friend', rng.randint(60, 300), resting()) for _ in range(2))
         for author, liker in ((a, b), (b, a)):
             for _ in range(2):
                 when = w.recent()
@@ -123,7 +130,7 @@ def make_world(seed=1, normals=150):
 
     # 함정 4: 가입 직후 열심히 학습하는 새 사용자 (3명)
     for _ in range(3):
-        uid = w.user('new_learner', rng.randint(2, 7), rng.randint(6, 15))
+        uid = w.user('new_learner', rng.randint(2, 7), rng.randint(5, 10))
         for _ in range(rng.randint(5, 8)):
             title, body = w.free_text()
             w.post(uid, rng.choice(STOCKS), NOW - timedelta(days=rng.uniform(0.1, 2)), title, body)
@@ -166,7 +173,7 @@ def make_world(seed=1, normals=150):
     for kind, (lo, hi) in gaps.items():
         careful = kind == 'copy_careful'
         members = [w.user(kind, rng.randint(30, 90) if careful else rng.randint(3, 20),
-                          rng.randint(3, 6) if careful else rng.randint(0, 2)) for _ in range(rng.randint(3, 5))]
+                          rng.randint(1, 3) if careful else rng.randint(0, 1)) for _ in range(rng.randint(3, 5))]
         stock = rng.choice(STOCKS)
         for r in range(2):
             text = PROMO[r].format(s=stock)
@@ -198,7 +205,7 @@ def evaluate(w, with_news=True):
     - 검토 대상: 의심 점수 "주의" 이상이거나 협조 의심 묶음에 포함된 계정 (관리자 웹의 두 탭에 모두 표시됨)
     - with_news=False: 뉴스가 수집되지 않은 경우(대조할 뉴스 없음)
     '''
-    results, groups = signals.score_all(w.users, w.posts, w.comments, w.moderations, w.reports, w.likes, w.lessons, {}, NOW,
+    results, groups = signals.score_all(w.users, w.posts, w.comments, w.moderations, w.reports, w.likes, w.learning, {}, NOW,
                                         news=w.news if with_news else ())
     flagged = {r['user_id'] for r in results if r['level'] != '낮음'}
     grouped = {m for g in groups for m in g['members']}
