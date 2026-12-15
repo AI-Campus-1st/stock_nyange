@@ -167,17 +167,17 @@ def fetch_docs(conn, source_type, term=None, since=None):
 
 
 def target_terms(conn, chapter=None, top=None, terms=None):
-    '''(term, category, english) 목록. chapter 생략 시 전체 분류'''
+    '''(term, category, english) 목록. chapter 생략 시 전체 분류. 출제 대상(quiz_target = TRUE) 용어만'''
     categories = [CATEGORY_BY_CHAPTER[chapter]] if chapter else list(CATEGORY_BY_CHAPTER.values())
     if terms:
-        rows = conn.execute('SELECT term, category, english FROM glossary WHERE category = ANY(%s) AND term = ANY(%s)',
-                            (categories, terms)).fetchall()
+        rows = conn.execute('''SELECT term, category, english FROM glossary
+                               WHERE category = ANY(%s) AND term = ANY(%s) AND quiz_target''', (categories, terms)).fetchall()
         missing = set(terms) - {r[0] for r in rows}
         if missing:
-            raise ValueError(f'{categories} 분류에 없는 용어: {sorted(missing)}')
+            raise ValueError(f'{categories} 분류에 없거나 출제 대상이 아닌 용어: {sorted(missing)}')
         order = {t: i for i, t in enumerate(terms)}
         return sorted(rows, key=lambda r: (order[r[0]], r[1]))
-    sql = '''SELECT term, category, english FROM glossary WHERE category = ANY(%s)
+    sql = '''SELECT term, category, english FROM glossary WHERE category = ANY(%s) AND quiz_target
              ORDER BY category, frequency DESC NULLS LAST, term'''
     rows = conn.execute(sql, (categories,)).fetchall()
     if top:

@@ -27,8 +27,8 @@ def test_parses_row_and_blank_fields(tmp_path):
         ['1', '주식·시장', '', 'PER', '', '주가 / 주당순이익', '', ''],
     ])
     rows = lr.glossary_rows(path)
-    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12, None)
-    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None, None)
+    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12, None, None, True)
+    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None, None, None, True)
 
 
 def test_same_term_in_two_categories_allowed(tmp_path):
@@ -62,7 +62,8 @@ def test_missing_explanation_rejected(tmp_path):
 
 def test_shared_csv_is_valid():
     rows = lr.glossary_rows()
-    assert len(rows) == 403
+    assert len(rows) == 2599
+    assert sum(r[9] for r in rows) == 403  # 출제 대상은 기존 1~3장 용어만 (외부 사전 신규 용어는 F)
 
 
 def write_level_csv(path, rows):
@@ -87,6 +88,30 @@ def test_max_level_column_parsed(tmp_path):
 def test_max_level_rejects_other_values(tmp_path):
     path = write_level_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '초보']])
     with pytest.raises(ValueError, match='최고 수준'):
+        lr.glossary_rows(path)
+
+
+def write_source_csv(path, rows):
+    '''`최고 수준`, `출처`, `출제 대상` 칼럼을 추가한 CSV'''
+    with open(path, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(HEADER + ['최고 수준', '출처', '출제 대상'])
+        w.writerows(rows)
+    return path
+
+
+def test_source_and_quiz_target_parsed(tmp_path):
+    path = write_source_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '하수', ' 한국은행 경제금융용어 800선 (LLM 수정) ', 'T'],
+        ['2장 금융', '금융·경제', '', '통화승수', '', '풀이', '', '', '', '', 'F'],
+    ])
+    assert [(r[8], r[9]) for r in lr.glossary_rows(path)] == [('한국은행 경제금융용어 800선 (LLM 수정)', True), (None, False)]
+
+
+@pytest.mark.parametrize('value', ['', 'Y', 'TRUE'])
+def test_quiz_target_rejects_other_values(tmp_path, value):
+    path = write_source_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '', '', value]])
+    with pytest.raises(ValueError, match='출제 대상'):
         lr.glossary_rows(path)
 
 

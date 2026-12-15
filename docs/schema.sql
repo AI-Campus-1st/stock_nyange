@@ -368,6 +368,7 @@ CREATE TABLE mart_price_jumps (
 -- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
 -- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
+-- - 외부 사전(재정경제부 시사경제용어사전, 한국은행 경제금융용어 800선)에서 가져온 용어도 함께 관리하고, 출제하지 않는 용어는 quiz_target = FALSE
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
     category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
@@ -378,6 +379,8 @@ CREATE TABLE glossary (
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
     max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
+    source          TEXT,                             -- 쉬운 풀이의 출처. 여러 곳이면 '; '로 병기, LLM이 고쳐 쓴 풀이는 출처 뒤에 '(LLM 수정)'. 유사한 출처가 없으면 NULL
+    quiz_target     BOOLEAN      NOT NULL DEFAULT TRUE, -- 레슨 단어·단어 문항 출제 대상 여부. FALSE면 툴팁·챗봇·RAG에만 사용
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );

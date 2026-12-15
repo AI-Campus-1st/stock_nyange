@@ -94,10 +94,11 @@ def read_questions(directory=QUESTION_DIR):
 
 
 def read_glossary(path=GLOSSARY_PATH):
-    '''(용어, 분류) → {'subcategory', 'max_level'}'''
+    '''(용어, 분류) → {'subcategory', 'max_level', 'quiz_target'}. `출제 대상` 칼럼이 없으면 출제 대상(True)'''
     with open(path, encoding='utf-8-sig', newline='') as f:
         return {(r['용어'].strip(), r['분류'].strip()): {'subcategory': (r['하위 분류'] or '').strip(),
-                                                         'max_level': (r.get('최고 수준') or '').strip() or None}
+                                                         'max_level': (r.get('최고 수준') or '').strip() or None,
+                                                         'quiz_target': (r.get('출제 대상') or 'T').strip() != 'F'}
                 for r in csv.DictReader(f)}
 
 
@@ -176,6 +177,8 @@ def check_one(q, glossary):
     word = glossary.get((q['term'], q['category']))
     if word is None:
         errors.append(f'용어 사전에 없는 (용어, 분류): ({q["term"]}, {q["category"]})')
+    elif not word.get('quiz_target', True):
+        errors.append('출제 대상(glossary_terms.csv 출제 대상 T)이 아닌 용어')
     elif word['subcategory'] != q['subcategory']:
         errors.append(f'하위 분류가 용어 사전({word["subcategory"]})과 다름')
 
