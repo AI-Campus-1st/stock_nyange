@@ -10,6 +10,8 @@
     비워 두면 재적재가 원본 값(검수 완료)으로 되돌림
   - 내용이 바뀐 문항을 재적재하면 출제 여부는 원본 값, 검수 결과는 NULL(다시 검수), 메모는 유지
   - 검수 결과가 NULL인 행: 원본 파일에서 검수 완료로 적재했으면 '통과(원본)', 아니면 '미검수'로 봄 (review_of)
+- AI 검수 결과: 단어 문항 원본의 review_notes(출제 의도·변별력·풀이 소감·작성 모델). 적재 시 evidence 안에 들어감
+  - 상세 화면에서 정답 근거와 나눠 따로 표시 (split_review_notes)
 - 미리보기 자료: 백엔드가 회원에게 보내는 응답과 같은 모양 + 정답·해설 (미리보기 화면이 직접 채점)
   - 단어 문항: backend/app/lessons.py Question / AnswerOut
   - 자료 세트: backend/app/challenge.py ChallengeSet / SetQuestion
@@ -25,6 +27,8 @@ RESULTS = {'pass': '통과', 'revise': '수정 필요', 'discard': '폐기'}
 REVIEWS = {'none': '미검수', 'source': '통과(원본)', **RESULTS}  # 화면 표시·필터용 검수 결과 (review_of)
 GENERATOR_KINDS = {'ai': 'AI 작성', 'admin': '관리자 작성', 'template': '자동 생성'}
 REVIEW_TABLES = {'question': ('learn_questions', 'question_id'), 'set': ('learn_challenge_sets', 'set_id')}
+# review_notes 항목 이름 (키는 pipeline/process/word_questions.py REVIEW_NOTE_KEYS와 같음), 화면 표시 순서
+REVIEW_NOTE_LABELS = {'intent': '출제 의도', 'discrimination': '변별력', 'solver_view': '풀이 소감', 'model': '작성 모델'}
 PRICE_SOURCE = 'krx'
 # backend/app/challenge.py REALDATA_TYPES와 같은 이름
 # shortcut: 백엔드 상수를 옮겨 적음(같은지 tests/test_admin_questions.py가 확인), 유형이 자주 바뀌면 shared/로 옮길 것
@@ -61,6 +65,19 @@ def generator_kind(generator):
     if generator.startswith('admin:'):
         return 'admin'
     return 'template' if generator.startswith('template:') else 'ai'
+
+
+def split_review_notes(evidence):
+    '''evidence → (AI 검수 결과 review_notes 또는 None, review_notes를 뺀 나머지 evidence)
+
+    - review_notes가 객체(dict)가 아니면 AI 검수 결과로 보지 않고 evidence에 그대로 둠
+    - 원본 evidence는 바꾸지 않음 (새 dict 반환)
+    '''
+    evidence = evidence or {}
+    notes = evidence.get('review_notes')
+    if not isinstance(notes, dict):
+        return None, dict(evidence)
+    return notes, {k: v for k, v in evidence.items() if k != 'review_notes'}
 
 
 def where_of(kind=None, chapter=None, generator_kind=None, generator=None, state=None, review=None, text=None):

@@ -76,6 +76,28 @@ def test_set_review_rejects_unknown_result():
         qb.set_review(None, {'username': 'x'}, 'question', [1], 'approved')
 
 
+NOTES = {'intent': '의도', 'discrimination': '변별력', 'solver_view': '소감', 'model': 'claude-opus-5-5'}
+
+
+@pytest.mark.parametrize('evidence, notes, rest', [
+    ({'choice_notes': {'2': {}}, 'review_notes': NOTES}, NOTES, {'choice_notes': {'2': {}}}),
+    ({'choice_notes': {'2': {}}}, None, {'choice_notes': {'2': {}}}),
+    (None, None, {}),
+    ({'review_notes': '문자열'}, None, {'review_notes': '문자열'}),   # 객체가 아니면 evidence에 그대로 둠
+])
+def test_split_review_notes(evidence, notes, rest):
+    original = None if evidence is None else dict(evidence)
+    assert qb.split_review_notes(evidence) == (notes, rest)
+    assert evidence == original  # 원본은 바꾸지 않음
+
+
+def test_review_note_labels_match_pipeline():
+    '''AI 검수 결과 항목이 원본 검사(word_questions.py REVIEW_NOTE_KEYS)의 키와 같음'''
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pipeline.process import word_questions as wq
+    assert set(qb.REVIEW_NOTE_LABELS) == wq.REVIEW_NOTE_KEYS
+
+
 def test_type_names_match_backend():
     '''문제은행 미리보기 유형 이름이 백엔드 REALDATA_TYPES(회원 화면)와 같음 (백엔드 설정 없이 소스에서 읽음)'''
     import re

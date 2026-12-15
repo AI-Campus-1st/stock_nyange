@@ -8,7 +8,8 @@
   - 고른 문항 1개는 결과와 메모를 함께 저장
 - 고른 문항 1개를 회원 앱 문항 화면 그대로 미리보기 (frontend/src/preview, 빌드 결과 admin/question_preview)
   - 보기를 고르고 [확인]을 누르면 정답·해설까지 회원 화면과 같게 표시. 풀이 기록은 남기지 않음
-- 옆에는 회원 화면에 나오지 않는 내부 정보: 정답, 정답 근거, 자동 검사 결과, 작성자, 검수 기록
+- 옆에는 회원 화면에 나오지 않는 내부 정보: 정답, AI 검수 결과, 정답 근거, 자동 검사 결과, 작성자, 검수 기록
+  - AI 검수 결과: 단어 문항 원본의 출제 의도·변별력·풀이 소감·작성 모델 (기본값은 접어 둠)
 - 자료 세트 문항은 세트도 검수 완료여야 출제되므로 세트 검수도 이 화면에서 함
 '''
 import json
@@ -185,8 +186,10 @@ def detail(question_id):
         st.text(f'정답: {q["answer"]}번')
         if q['source_url']:
             st.text(f'출처: {q["source_url"]}')
-        with st.expander('정답 근거 (evidence)', expanded=bool(q['evidence'])):
-            st.json(q['evidence'] or {})
+        notes, evidence = qb.split_review_notes(q['evidence'])
+        ai_review(notes)
+        with st.expander('정답 근거 (evidence)', expanded=bool(evidence)):
+            st.json(evidence)
         with st.expander('자동 검사 결과 (auto_check)'):
             st.json(q['auto_check'] or {})
         with st.expander('제시 자료 원본 (materials)'):
@@ -195,6 +198,20 @@ def detail(question_id):
         if s is not None:
             set_review_form(s)
         serving_form(dict(q, report_id='bank'))
+
+
+def ai_review(notes):
+    '''AI 검수 결과 칸 (기본값은 접어 둠). 항목별 제목 + 본문
+
+    - 본문은 st.text로 표시: AI가 쓴 글의 '~', '*' 같은 글자가 마크다운 서식(취소선·굵게)으로 바뀌지 않게 함
+    '''
+    with st.expander('AI 검수 결과 (review_notes)', expanded=False):
+        if not notes:
+            st.caption('AI 검수 결과가 없는 문항이에요')
+            return
+        for key, label in qb.REVIEW_NOTE_LABELS.items():
+            st.markdown(f'**{label}**')
+            st.text(notes.get(key) or '-', width='stretch')
 
 
 def set_review_form(s):
