@@ -9,8 +9,13 @@
   2. repetition 반복·도배: 같은 종목 하루 최다 글 수, 본인 글끼리의 문장 유사도
   3. moderation 판별·신고: 투자 권유·홍보 판정 비율, 신고한 서로 다른 사용자 수
   4. price_timing 주가 시점: 종목 글을 쓴 뒤 그 종목이 평소보다 크게 오른 비율 (인과가 아닌 보조 신호)
-  5. account 계정 성격: 가입 직후 활동, 학습 없이 커뮤니티만 사용
+  5. account 해금 후 학습 중단: 커뮤니티가 열린 뒤 학습(레슨 완료·도전 풀이·단어 복습)을 한 번도 하지 않고 커뮤니티만 사용
+     - 커뮤니티는 학습(2주 연속 배지 또는 수료)으로만 열리므로 가입일·누적 학습량은 보지 않음
 - 점수: 가중합. 신호 하나만 높으면 상한 CAP_SINGLE을 둬서 정상 사용자의 오판을 줄임
+  - 도배 하한: 본인 글·댓글 중 같은 문구(COPY_SIMILARITY 이상)가 SPAM_MIN_REPEATS개 이상 한 묶음이면 점수 최소 SPAM_FLOOR
+    - 종목을 지정하지 않은 도배는 반복 신호 하나만 높아 상한·가중치 때문에 '낮음'으로 묻히는 것 방지
+    - COPY_MIN_CHARS보다 짧은 글은 묶음에서 제외 ("감사합니다" 같은 흔한 댓글 반복은 도배로 보지 않음)
+  - 같은 문구가 SPAM_ALERT_REPEATS개 이상이면 결과에 spam=True. 관리자 화면 상단에 도배 계정으로 따로 알림 (자동 조치 없음)
 - 협조 계정: 아래 관계 중 하나가 있는 계정 쌍을 이어 붙여 묶음
   - 글 등록 직후 서로 좋아요를 주고받음
   - 같은 종목 글을 짧은 간격으로 함께 올림
@@ -24,14 +29,15 @@ from datetime import timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
 
-WEIGHTS = {'concentration': 0.25, 'repetition': 0.2, 'moderation': 0.25, 'price_timing': 0.15, 'account': 0.15}
+# 해금 후 학습 중단은 학습하지 않는 정상 사용자와 겹쳐 보조 근거로만 씀 (시뮬레이션 정상 오탐 회당: 0.05면 0.1, 0.10이면 1.37)
+WEIGHTS = {'concentration': 0.28, 'repetition': 0.22, 'moderation': 0.28, 'price_timing': 0.17, 'account': 0.05}
 COORDINATION_BONUS = 0.15
 STRONG = 0.5          # 이 값 이상인 신호를 "강한 신호"로 셈
 CAP_SINGLE = 0.4      # 강한 신호가 1개 이하이면 점수 상한
 LEVELS = [(0.6, '높음'), (0.4, '주의'), (0.0, '낮음')]
 
 MIN_TAGGED_POSTS = 3          # 종목 집중도를 계산할 최소 종목 지정 글 수
-NEW_ACCOUNT_DAYS = 14
+MIN_COMMUNITY_ACTIVITY = 5   # 학습 중단으로 볼 최소 커뮤니티 활동(글·댓글) 수
 FORWARD_DAYS = 3              # 글 작성 후 수익률을 볼 거래일 수
 BASELINE_DAYS = 60            # 평소 수익률 분포를 볼 기간(거래일)
 FAST_LIKE_MINUTES = 10        # 글 등록 후 이 시간 안의 좋아요를 "빠른 좋아요"로 봄
@@ -49,6 +55,9 @@ NEWS_MATCH_COVER = 0.3        # 게시글 3글자 조각 중 이 비율 이상�
 NEWS_LIKE_SHARE = 0.5         # 같은 문구 묶음 글 중 기사를 퍼 온 글이 이 비율 이상이면 "뉴스 기사 포함" 표시
 NEWS_LOOKBACK_DAYS = 7        # 분석 기간 시작일보다 이 일수만큼 앞선 뉴스까지 대조
 MUTUAL_LIKE_ALONE = 6         # 다른 관계 없이 서로 빠른 좋아요만 있을 때 묶음으로 볼 합계 횟수 (친구 사이 오판 방지)
+SPAM_MIN_REPEATS = 3          # 본인의 같은 문구 글·댓글이 이 수 이상이면 도배로 봄 (2개는 실수로 두 번 올린 경우일 수 있어 제외)
+SPAM_FLOOR = 0.4              # 도배로 본 계정의 최소 점수 ('주의'). '높음'은 다른 신호가 함께 있어야 함
+SPAM_ALERT_REPEATS = 5        # 같은 문구가 이 수 이상이면 '도배 계정'으로 관리자 화면 상단에 알림
 
 
 def clip(value):
@@ -89,19 +98,38 @@ def concentration_signal(posts):
 
 
 def repetition_signal(posts, comments):
-    '''같은 종목 하루 최다 글 수(5개 이상이면 1)와 본인 글끼리 최대 문장 유사도 중 큰 값'''
+    '''같은 종목 하루 최다 글 수(5개 이상이면 1)와 본인 글끼리 최대 문장 유사도 중 큰 값
+
+    details의 similar_group: 같은 문구(COPY_SIMILARITY 이상)로 이어지는 가장 큰 글·댓글 묶음의 크기 (도배 하한 판단용)
+    '''
     per_day = Counter((p['stock_code'], _day(p['created_at'])) for p in posts if p.get('stock_code'))
     max_per_day = max(per_day.values(), default=0)
     texts = [f'{p.get("title", "")} {p.get("body", "")}' for p in posts] + [c.get('body', '') for c in comments]
-    grams = [shingles(t) for t in texts if t.strip()]
+    texts = [t for t in texts if t.strip()]
+    grams = [shingles(t) for t in texts]
+    long_enough = [len(''.join(t.split())) >= COPY_MIN_CHARS for t in texts]
+    parent = list(range(len(grams)))  # 같은 문구 글끼리 묶는 union-find
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
     max_sim = 0.0
     for i in range(len(grams)):
         for j in range(i + 1, len(grams)):
-            max_sim = max(max_sim, jaccard(grams[i], grams[j]))
+            sim = jaccard(grams[i], grams[j])
+            max_sim = max(max_sim, sim)
+            if sim >= COPY_SIMILARITY and long_enough[i] and long_enough[j]:
+                parent[root(i)] = root(j)
+    groups = Counter(root(i) for i in range(len(grams)) if long_enough[i])
+    similar_group = max((n for n in groups.values() if n >= 2), default=0)
     if max_per_day == 0 and len(grams) < 2:
         return None, None
     value = max(clip((max_per_day - 1) / 4), clip((max_sim - 0.5) / 0.4))
-    return value, {'max_posts_same_stock_day': max_per_day, 'max_similarity': round(max_sim, 2)}
+    return value, {'max_posts_same_stock_day': max_per_day, 'max_similarity': round(max_sim, 2),
+                   'similar_group': similar_group}
 
 
 def moderation_signal(verdicts, reporters):
@@ -148,18 +176,15 @@ def price_timing_signal(posts, prices_by_stock):
     return clip(frac / 0.5), {'posts_checked': len(checks), 'followed_by_jump': sum(checks)}
 
 
-def account_signal(user, activity_count, lessons_completed, now):
-    '''가입 직후 활동(14일 미만일수록 높음), 학습 없이 커뮤니티 활동만 하는 계정'''
-    age_days = (now - user['created_at']).total_seconds() / 86400
-    newness = clip(1 - age_days / NEW_ACCOUNT_DAYS) if activity_count else 0.0
-    if activity_count >= 5 and lessons_completed == 0:
-        community_only = 1.0
-    elif activity_count >= 5 and lessons_completed < 3:
-        community_only = 0.5
-    else:
-        community_only = 0.0
-    return max(newness, community_only), {'account_age_days': round(age_days, 1), 'lessons_completed': lessons_completed,
-                                          'activity': activity_count}
+def account_signal(activity_count, learning_days):
+    '''해금 후 학습 중단: 커뮤니티가 열린 뒤 학습한 날이 없는데 커뮤니티 활동이 MIN_COMMUNITY_ACTIVITY건 이상이면 1.0
+
+    learning_days: 해금일 다음 날부터 오늘까지 레슨 완료·도전 풀이·단어 복습을 한 날 수. 해금일을 모르면 None(계산 안 함)
+    '''
+    if learning_days is None:
+        return None, None
+    stopped = activity_count >= MIN_COMMUNITY_ACTIVITY and learning_days == 0
+    return (1.0 if stopped else 0.0), {'learning_days': learning_days, 'activity': activity_count}
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +209,10 @@ def reason_texts(details):
             out.append(f'같은 종목 하루 최대 {r["max_posts_same_stock_day"]}개 작성')
         if r['max_similarity'] >= 0.6:
             out.append(f'본인 글끼리 문장 유사도 최대 {r["max_similarity"]:.2f}')
+        if r['similar_group'] >= SPAM_ALERT_REPEATS:
+            out.append(f'도배: 같은 문구 글·댓글 {r["similar_group"]}개')
+        elif r['similar_group'] >= SPAM_MIN_REPEATS:
+            out.append(f'같은 문구 글·댓글 {r["similar_group"]}개 반복 (도배 하한 적용)')
     if d.get('moderation'):
         m = d['moderation']
         if m['bad_verdicts']:
@@ -195,14 +224,12 @@ def reason_texts(details):
         out.append(f'종목 글 {p["posts_checked"]}개 중 {p["followed_by_jump"]}개 뒤 평소보다 큰 상승 (인과 아님)')
     if d.get('account'):
         a = d['account']
-        if a['account_age_days'] < NEW_ACCOUNT_DAYS and a['activity']:
-            out.append(f'가입 {a["account_age_days"]:.0f}일 차 계정')
-        if a['activity'] >= 5 and a['lessons_completed'] < 3:
-            out.append(f'완료 레슨 {a["lessons_completed"]}개, 커뮤니티 활동 {a["activity"]}건')
+        if a['activity'] >= MIN_COMMUNITY_ACTIVITY and a['learning_days'] == 0:
+            out.append(f'커뮤니티가 열린 뒤 학습 없이 커뮤니티 활동 {a["activity"]}건')
     return out
 
 
-def score_user(user, posts, comments, verdicts, reporters, lessons_completed, prices_by_stock, now, in_group=None):
+def score_user(user, posts, comments, verdicts, reporters, learning_days, prices_by_stock, now, in_group=None):
     '''한 사용자의 신호·점수·사유 계산
 
     in_group: 협조 계정 묶음 번호(속하면). 속하면 COORDINATION_BONUS를 더함
@@ -212,7 +239,7 @@ def score_user(user, posts, comments, verdicts, reporters, lessons_completed, pr
     signals['repetition'], details['repetition'] = repetition_signal(posts, comments)
     signals['moderation'], details['moderation'] = moderation_signal(verdicts, reporters)
     signals['price_timing'], details['price_timing'] = price_timing_signal(posts, prices_by_stock)
-    signals['account'], details['account'] = account_signal(user, len(posts) + len(comments), lessons_completed, now)
+    signals['account'], details['account'] = account_signal(len(posts) + len(comments), learning_days)
 
     score = sum(WEIGHTS[k] * (v or 0.0) for k, v in signals.items())
     strong = sum(1 for k, v in signals.items() if v is not None and v >= STRONG)
@@ -221,21 +248,25 @@ def score_user(user, posts, comments, verdicts, reporters, lessons_completed, pr
         strong += 1
     if strong <= 1:
         score = min(score, CAP_SINGLE)
+    repeats = (details['repetition'] or {}).get('similar_group', 0)
+    if repeats >= SPAM_MIN_REPEATS:
+        score = max(score, SPAM_FLOOR)
     score = round(min(score, 1.0), 3)
     reasons = reason_texts(details)
     if in_group is not None:
         reasons.append(f'협조 의심 계정 묶음 {in_group}번에 포함')
     return {'user_id': user['user_id'], 'nickname': user.get('nickname', ''), 'score': score, 'level': level_of(score),
             'signals': {k: (None if v is None else round(v, 2)) for k, v in signals.items()}, 'details': details,
-            'reasons': reasons, 'posts': len(posts), 'comments': len(comments)}
+            'reasons': reasons, 'posts': len(posts), 'comments': len(comments),
+            'repeats': repeats, 'spam': repeats >= SPAM_ALERT_REPEATS}
 
 
-def score_all(users, posts, comments, moderations, reports, likes, lessons_completed, prices_by_stock, now, days=30, news=()):
+def score_all(users, posts, comments, moderations, reports, likes, learning_days, prices_by_stock, now, days=30, news=()):
     '''최근 days일 활동이 있는 사용자 전체의 점수 (점수 높은 순)
 
     - moderations: {'post_id' 또는 'comment_id', 'verdict', 'decided_at'}
     - reports: {'post_id' 또는 'comment_id', 'user_id'(신고자), 'created_at'}
-    - lessons_completed: {user_id: 완료 레슨 수}
+    - learning_days: {user_id: 커뮤니티 해금 후 학습한 날 수} (해금일을 모르는 사용자는 빠짐 → 신호 계산 안 함)
     - news: 같은 문구 복사 판단에서 대조할 뉴스 {'title', 'body_head'} 목록 (없으면 대조하지 않음)
     '''
     since = now - timedelta(days=days)
@@ -274,7 +305,7 @@ def score_all(users, posts, comments, moderations, reports, likes, lessons_compl
             continue
         uid = u['user_id']
         results.append(score_user(u, by_user_posts[uid], by_user_comments[uid], verdicts[uid], reporters[uid],
-                                  lessons_completed.get(uid, 0), prices_by_stock, now, group_of.get(uid)))
+                                  learning_days.get(uid), prices_by_stock, now, group_of.get(uid)))
     results.sort(key=lambda r: (-r['score'], r['user_id']))
     return results, groups
 

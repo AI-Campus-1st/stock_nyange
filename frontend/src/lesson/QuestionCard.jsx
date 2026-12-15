@@ -11,7 +11,7 @@
 //   유형 태그는 question.label(서버가 준 유형 이름)
 // - 용어 풀이 툴팁(CMP-02): 질문문, 예시 문장, 보기, 해설, 정답 근거 안의 사전 용어
 //   - 풀이 중에는 문항이 묻는 단어(question.term)에 툴팁을 붙이지 않음 (뜻이 보이면 정답이 드러남)
-//   - 정답 공개 후에는 모든 용어에 툴팁
+//   - 정답 공개 후에는 예시 문장의 밑줄 단어를 포함한 모든 용어에 툴팁
 import { useState } from 'react'
 import GlossaryText from '../components/GlossaryText.jsx'
 import ReportModal from './ReportModal.jsx'
@@ -89,7 +89,16 @@ export default function QuestionCard({
           <GlossaryText text={question.prompt} exclude={exclude} />
         </p>
       )}
-      {m.sentence && <Sentence sentence={m.sentence} underline={m.underline} source={source} tips exclude={exclude} />}
+      {m.sentence && (
+        <Sentence
+          sentence={m.sentence}
+          underline={m.underline}
+          source={source}
+          tips
+          exclude={exclude}
+          underlineTip={answered}
+        />
+      )}
 
       <ol className="choices">
         {question.choices.map((text, i) => {

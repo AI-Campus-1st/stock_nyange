@@ -1,6 +1,8 @@
-'''커뮤니티 관리: 선동 의심 사용자, 협조 의심 계정 묶음, 신고 목록, 조치(경고·작성 제한·작성 금지·재판별 요청)
+'''커뮤니티 관리: 관리자 확인, 투자 권유 판별, 선동 의심 사용자, 협조 의심 계정 묶음, 신고 목록, 조치(경고·작성 제한·작성 금지·재판별 요청)
 
-- 점수는 관리자 판단을 돕는 순위일 뿐 자동 조치하지 않음. 글 숨김은 LLM 판별 결과로만 결정 (F-48)
+- 관리자 확인: 보류(held, 홍보)와 알림(flagged, LLM이 욕설·개인정보로 판별)을 승인·숨김·숨김과 작성 금지로 처리
+- 투자 권유 판별: LLM이 권유로 판별한 게시 중 글·댓글 목록. 숨기지 않고 선동 의심 점수와 함께 모니터링
+- 점수는 관리자 판단을 돕는 순위일 뿐 자동 조치하지 않음 (F-48)
 - 사용자가 쓴 글 본문은 st.text로만 표시 (마크다운·링크로 해석되지 않게)
 '''
 import pandas as pd
@@ -9,9 +11,10 @@ import streamlit as st
 from admin_core import db, signals
 from views.common import admin, connection, flash, kst, log_view_once, show_flash
 
+REASON = {'advice': '투자 권유', 'spam': '홍보·스팸', 'abuse': '욕설·비방', 'privacy': '개인정보'}
 KIND = {'warning': '경고', 'write_limit': '작성 횟수 제한', 'write_ban': '작성 금지'}
 SIGNAL_NAMES = {'concentration': '종목 집중', 'repetition': '반복·도배', 'moderation': '판별·신고',
-                'price_timing': '주가 시점', 'account': '계정 성격'}
+                'price_timing': '주가 시점', 'account': '해금 후 학습 중단'}
 
 
 @st.cache_data(ttl=120, show_spinner='점수 계산 중')
@@ -19,7 +22,7 @@ def compute(days):
     with db.connect() as conn:
         data = db.load_community(conn, days)
     results, groups = signals.score_all(data['users'], data['posts'], data['comments'], data['moderations'], data['reports'],
-                                        data['likes'], data['lessons'], data['prices'], db.now_utc(), days, data['news'])
+                                        data['likes'], data['learning'], data['prices'], db.now_utc(), days, data['news'])
     names = {u['user_id']: u['nickname'] for u in data['users']}
     return results, groups, names, data['prices']
 
@@ -31,7 +34,23 @@ def render():
     if st.button('다시 계산'):
         compute.clear()
     results, groups, names, prices = compute(days)
-    tab_score, tab_group, tab_report, tab_action = st.tabs(['선동 의심 사용자', f'협조 의심 묶음 ({len(groups)})', '신고 목록', '조치 목록'])
+    spam = [r for r in results if r['spam']]
+    if spam:
+        st.warning(f'도배 계정 {len(spam)}명: 같은 문구 글·댓글을 {signals.SPAM_ALERT_REPEATS}개 이상 올림 '
+                   '(선동 의심 사용자 탭의 도배 목록에서 확인)')
+    with connection() as conn:
+        review, advice = db.list_review(conn), db.list_advice(conn, days)
+    if review:
+        held = sum(r['status'] == 'held' for r in review)
+        st.warning(f'관리자 확인이 필요한 글·댓글 {len(review)}개 (보류 {held}, 욕설·개인정보 알림 {len(review) - held}): '
+                   '관리자 확인 탭에서 처리해 주세요')
+    tab_review, tab_score, tab_advice, tab_group, tab_report, tab_action = st.tabs(
+        [f'관리자 확인 ({len(review)})', '선동 의심 사용자', f'투자 권유 판별 ({len(advice)})', f'협조 의심 묶음 ({len(groups)})',
+         '신고 목록', '조치 목록'])
+    with tab_review:
+        review_tab(review)
+    with tab_advice:
+        advice_tab(advice, {r['user_id']: r for r in results})
     with tab_score:
         score_tab(results, prices, days)
     with tab_group:
@@ -42,15 +61,83 @@ def render():
         action_tab()
 
 
+LABELS = {  # 확인 대기 상태별 (안내, 버튼 이름: 승인 / 숨김 / 숨김 + 작성 금지)
+    'held': ('보류: 작성자에게만 게시된 것처럼 보이고 다른 회원에게는 안 보임', ('승인', '숨김', '숨김 + 작성 금지')),
+    'flagged': ('알림: 게시 중', ('문제없음', '삭제(숨김)', '삭제 + 작성 금지')),
+}
+
+
+def review_tab(rows):
+    st.caption('보류: 홍보 금칙어에 걸렸거나 LLM이 홍보로 판별한 글·댓글. 처리 전까지 작성자에게만 보여요. '
+               '알림: LLM이 욕설·개인정보로 판별한 글·댓글(금칙어에 없는 표현). 게시 중이며 삭제하면 숨김 처리되고 작성자에게 사유가 보여요. '
+               '오래된 순, 처리하지 않으면 그대로 남아요')
+    if not rows:
+        st.write('확인할 글·댓글이 없어요')
+        return
+    for h in rows:
+        key = f'{h["kind"]}_{h["id"]}'
+        note, names = LABELS[h['status']]
+        with st.container(border=True):
+            where = f'글 #{h["id"]}' if h['kind'] == 'post' else f'댓글 #{h["id"]} (글 #{h["post_id"]})'
+            st.markdown(f'**{where}** · {REASON.get(h["hidden_reason"], h["hidden_reason"])} · '
+                        f'{h["nickname"]}(ID {h["user_id"]}) · {kst(h["created_at"])}'
+                        + (f' · 종목 {h["stock_code"]}' if h['stock_code'] else ''))
+            st.caption(note)
+            if h['title']:
+                st.text(h['title'])
+            st.text(h['body'])
+            if h['llm_reason']:
+                st.caption(f'판별 사유: {h["llm_reason"]}')
+            c1, c2, c3, c4 = st.columns([1, 1, 1, 2])
+            action = ('approve' if c1.button(names[0], key=f'ok_{key}', type='primary') else
+                      'hide' if c2.button(names[1], key=f'hide_{key}') else
+                      'ban' if c3.button(names[2], key=f'ban_{key}') else None)
+            ban_days = c4.selectbox('작성 금지 기간', [1, 3, 7, 30, 0], index=2, key=f'days_{key}', label_visibility='collapsed',
+                                    format_func=lambda d: '작성 금지: 해제할 때까지' if d == 0 else f'작성 금지: {d}일')
+            if action:
+                with connection() as conn:
+                    done = db.decide_review(conn, admin(), h['kind'], h['id'], action, ban_days or None)
+                label = dict(zip(('approve', 'hide', 'ban'), names))[action]
+                flash(f'{where}: {label} 처리했어요' if done else f'{where}: 작성자가 고치거나 지워 이미 확인 대상이 아니에요')
+                compute.clear()
+                st.rerun()
+
+
+def advice_tab(rows, by_user):
+    st.caption('LLM이 투자 권유로 판별했지만 게시 중인 글·댓글 (최신순). 권유 판별 건수는 선동 의심 점수의 판별·신고 신호에 반영돼요. '
+               '계정 조치는 선동 의심 사용자 탭에서 해요')
+    if not rows:
+        st.write('투자 권유로 판별된 글·댓글이 없어요')
+        return
+    per_user = pd.DataFrame(rows).groupby(['user_id', 'nickname']).size().sort_values(ascending=False)
+    st.dataframe(pd.DataFrame([{'닉네임': name, 'ID': uid, '권유 판별 수': int(n),
+                                '점수': by_user.get(uid, {}).get('score', '-'), '단계': by_user.get(uid, {}).get('level', '-')}
+                               for (uid, name), n in per_user.items()]), hide_index=True, width='stretch')
+    st.dataframe(pd.DataFrame([{'작성 시각': kst(r['created_at']), '구분': '글' if r['kind'] == 'post' else '댓글',
+                                'ID': r['id'], '글 ID': r['post_id'], '작성자': r['nickname'], '종목': r['stock_code'] or '',
+                                '제목': r['title'] or '', '본문': r['body'][:80], '판별 사유': r['llm_reason'] or ''}
+                               for r in rows]), hide_index=True, width='stretch', height=360)
+
+
 def score_tab(results, prices, days):
     st.caption('점수 = 신호 5개 가중합 + 협조 묶음 가산. 강한 신호(0.5 이상)가 1개뿐이면 상한 0.4. '
+               f'같은 문구 글·댓글이 {signals.SPAM_MIN_REPEATS}개 이상이면 최소 {signals.SPAM_FLOOR}(도배 하한), '
+               f'{signals.SPAM_ALERT_REPEATS}개 이상이면 도배 계정으로 알림. '
                '높음 0.6 이상 / 주의 0.4 이상. 주가 시점은 같은 시기 발생 여부일 뿐 인과가 아님')
     if not results:
         st.write(f'최근 {days}일 동안 커뮤니티 활동이 없어요')
         return
+    spam = [r for r in results if r['spam']]
+    if spam:
+        st.markdown(f'##### 도배 계정 ({len(spam)})')
+        st.dataframe(pd.DataFrame([{'닉네임': r['nickname'], 'ID': r['user_id'], '같은 문구 수': r['repeats'],
+                                    '점수': r['score'], '단계': r['level']}
+                                   for r in sorted(spam, key=lambda r: -r['repeats'])]),
+                     hide_index=True, width='stretch')
     level = st.radio('단계', ['높음·주의', '전체'], horizontal=True)
     shown = [r for r in results if level == '전체' or r['level'] != '낮음']
     table = pd.DataFrame([{'닉네임': r['nickname'], 'ID': r['user_id'], '점수': r['score'], '단계': r['level'],
+                           '도배': '도배' if r['spam'] else '',
                            '주요 사유': ' / '.join(r['reasons'][:3]), '글': r['posts'], '댓글': r['comments'],
                            **{SIGNAL_NAMES[k]: v for k, v in r['signals'].items()}} for r in shown])
     st.dataframe(table, hide_index=True, width='stretch', height=300)

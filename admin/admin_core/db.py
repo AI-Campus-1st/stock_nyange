@@ -294,9 +294,26 @@ def load_community(conn, days=30):
     likes = conn.execute('SELECT post_id, user_id, created_at FROM community_likes WHERE created_at >= %s', (since,)).fetchall()
     user_ids = sorted({p['user_id'] for p in posts} | {c['user_id'] for c in comments})
     users = conn.execute('SELECT user_id, nickname, created_at, status FROM users WHERE user_id = ANY(%s)', (user_ids,)).fetchall()
-    lessons = {r['user_id']: r['n'] for r in conn.execute(
-        '''SELECT user_id, count(*) AS n FROM user_lesson_progress WHERE completed_at IS NOT NULL AND user_id = ANY(%s)
-           GROUP BY user_id''', (user_ids,)).fetchall()}
+    # 커뮤니티 해금 후 학습한 날 수 (레슨 완료·도전 풀이·단어 복습, 한국 날짜, 해금일 다음 날부터)
+    # 해금일 = 수료일과 2주·4주 연속 배지를 받은 날 중 이른 날 (app.badges.community_open과 같은 조건). 모르면 빠짐
+    learning = {r['user_id']: r['n'] for r in conn.execute(
+        '''WITH unlocked AS (
+               SELECT ul.user_id, LEAST(ul.completed_on,
+                      (SELECT min((b->>'earned_on')::date) FROM jsonb_array_elements(ul.badges) b
+                       WHERE b->>'code' IN ('streak_2', 'streak_4'))) AS unlocked_on
+               FROM user_learning ul WHERE ul.user_id = ANY(%(ids)s)),
+           days AS (
+               SELECT user_id, (completed_at AT TIME ZONE 'Asia/Seoul')::date AS day FROM user_lesson_progress
+               WHERE completed_at IS NOT NULL AND user_id = ANY(%(ids)s)
+               UNION ALL
+               SELECT user_id, (answered_at AT TIME ZONE 'Asia/Seoul')::date FROM user_challenge_attempts
+               WHERE user_id = ANY(%(ids)s)
+               UNION ALL
+               SELECT user_id, last_answered_on FROM user_words
+               WHERE last_answered_on IS NOT NULL AND user_id = ANY(%(ids)s))
+           SELECT u.user_id, count(DISTINCT d.day) AS n FROM unlocked u
+           LEFT JOIN days d ON d.user_id = u.user_id AND d.day > u.unlocked_on
+           WHERE u.unlocked_on IS NOT NULL GROUP BY u.user_id''', {'ids': user_ids}).fetchall()}
     codes = sorted({p['stock_code'] for p in posts if p['stock_code']})
     prices = {}
     if codes:
@@ -309,7 +326,7 @@ def load_community(conn, days=30):
     news = conn.execute('SELECT title, body_head FROM raw_news WHERE news_date >= %s',
                         ((since - timedelta(days=NEWS_LOOKBACK_DAYS)).date(),)).fetchall()
     return {'users': users, 'posts': posts, 'comments': comments, 'moderations': moderations, 'reports': reports,
-            'likes': likes, 'lessons': lessons, 'prices': prices, 'news': news}
+            'likes': likes, 'learning': learning, 'prices': prices, 'news': news}
 
 
 def user_activity(conn, user_id, days=30):
@@ -352,6 +369,67 @@ def request_rescan(conn, admin, post_ids, note=RESCAN_NOTE):
     audit(conn, admin, 'post_rescan_request', 'post', ','.join(map(str, post_ids)), {'note': note})
     conn.commit()
     return cur.rowcount
+
+
+REVIEW_STATUS = ('held', 'flagged')  # 관리자 확인 대기: 보류(작성자에게만 보임) / 알림(게시 중)
+SHOWN = ('visible', 'pending', 'flagged')  # 댓글 수에 세는 상태 (backend community.SHOWN과 같음)
+
+
+def _target_rows(where):
+    '''글·댓글을 한 목록으로 (kind, id, post_id, title, body, stock_code, status, hidden_reason, created_at, 작성자, 판별 사유)'''
+    return f'''SELECT 'post' AS kind, p.post_id AS id, p.post_id, p.title, p.body, p.stock_code, p.status, p.hidden_reason,
+                      p.created_at, u.user_id, u.nickname,
+                      (SELECT reason FROM community_moderations m WHERE m.post_id = p.post_id
+                       ORDER BY decided_at DESC LIMIT 1) AS llm_reason
+               FROM community_posts p JOIN users u ON u.user_id = p.user_id WHERE {where.format(t='p', key='post_id')}
+               UNION ALL
+               SELECT 'comment', c.comment_id, c.post_id, NULL, c.body, NULL, c.status, c.hidden_reason, c.created_at,
+                      u.user_id, u.nickname,
+                      (SELECT reason FROM community_moderations m WHERE m.comment_id = c.comment_id
+                       ORDER BY decided_at DESC LIMIT 1)
+               FROM community_comments c JOIN users u ON u.user_id = c.user_id WHERE {where.format(t='c', key='comment_id')}'''
+
+
+def list_review(conn):
+    '''관리자 확인 대기(held, flagged) 글·댓글, 오래된 것부터'''
+    return conn.execute(_target_rows("{t}.status IN ('held', 'flagged')") + ' ORDER BY created_at').fetchall()
+
+
+def list_advice(conn, days=30):
+    '''최근 days일 동안 마지막 판별이 투자 권유(advice)인 게시 중 글·댓글, 최신순 (이상탐지 모니터링용)'''
+    last = "(SELECT verdict FROM community_moderations m WHERE m.{key} = {t}.{key} ORDER BY decided_at DESC LIMIT 1)"
+    return conn.execute(_target_rows(f"{{t}}.created_at >= %s AND {{t}}.status IN ('visible', 'pending') AND {last} = 'advice'")
+                        + ' ORDER BY created_at DESC', (now_utc() - timedelta(days=days),) * 2).fetchall()
+
+
+def decide_review(conn, admin, kind, row_id, action, ban_days=None):
+    '''관리자 확인 대기 처리. action: approve(게시 유지·승인) / hide(숨김, 작성자에게 사유 표시)
+    / ban(숨김 + 작성 금지 ban_days일, None이면 해제할 때까지)
+
+    - 그 사이 작성자가 고쳐 다시 판별됐거나 지웠으면(held·flagged가 아님) 아무것도 바꾸지 않고 False
+    - 숨긴 행은 주기 DB 스캔이 다시 판별하지 않음 (scan_community.py는 게시 중인 행만 대상)
+    '''
+    table, key = ('community_posts', 'post_id') if kind == 'post' else ('community_comments', 'comment_id')
+    old = conn.execute(f'SELECT status FROM {table} WHERE {key} = %s', (row_id,)).fetchone()
+    status = 'visible' if action == 'approve' else 'hidden'
+    row = conn.execute(f'''UPDATE {table} SET status = %s, hidden_reason = CASE WHEN %s = 'visible' THEN NULL ELSE hidden_reason END,
+                                moderated_at = now() WHERE {key} = %s AND status IN ('held', 'flagged')
+                            RETURNING user_id, post_id, hidden_reason''', (status, status, row_id)).fetchone()
+    if row is None:
+        conn.rollback()
+        return False
+    if kind == 'comment':  # 보류 댓글은 댓글 수에 없었고, 알림 댓글은 있었음
+        delta = (status in SHOWN) - (old['status'] in SHOWN)
+        if delta:
+            conn.execute('UPDATE community_posts SET comment_count = comment_count + %s WHERE post_id = %s',
+                         (delta, row['post_id']))
+    audit(conn, admin, f'review_{action}', kind, row_id,
+          {'user_id': row['user_id'], 'from': old['status'], 'ban_days': ban_days})
+    if action == 'ban':
+        add_restriction(conn, admin, row['user_id'], 'write_ban',
+                        f'{"글" if kind == "post" else "댓글"} #{row_id} 관리자 검토 ({row["hidden_reason"]})', ban_days)
+    conn.commit()
+    return True
 
 
 def list_restrictions(conn, active_only=True, user_id=None):

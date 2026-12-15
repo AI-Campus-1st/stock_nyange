@@ -28,7 +28,7 @@ class Settings:
     embed_model: str          # 질문 임베딩 모델. public_docs 적재 모델과 같아야 함
     llm_daily_limit: int      # 회원별 하루 챗봇 요청 수
     llm_timeout_seconds: float
-    moderation_timeout_seconds: float  # 커뮤니티 글·댓글 판별 (넘으면 금칙어로 1차 판단)
+    moderation_timeout_seconds: float  # 커뮤니티 글·댓글 판별 (넘으면 pending으로 게시, 다음 DB 스캔에서 재판별)
     rag_min_score: float      # 근거로 인정하는 최소 코사인 유사도 (0~1)
 
 

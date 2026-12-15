@@ -605,7 +605,7 @@ class CommunityPost(Base):
     stock_code: Mapped[str | None] = mapped_column(String(12))
     title: Mapped[str] = mapped_column(String(50), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)  # visible / pending / hidden
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)  # visible / pending / flagged / held / hidden
     hidden_reason: Mapped[str | None] = mapped_column(String(10))  # advice / spam / abuse / privacy
     like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

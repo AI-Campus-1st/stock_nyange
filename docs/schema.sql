@@ -789,8 +789,10 @@ CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, cor
 -- =========================================================
 -- - 읽기·작성·좋아요·신고 모두 수료 사용자만 (user_learning.completed_on IS NOT NULL)
 -- - 게시 상태: visible(게시) / pending(판별 대기, 게시 유지 후 DB 스캔에서 재판별) / hidden(숨김, 작성자 본인에게만 표시)
+--   / held(보류: 홍보. 작성자에게만 게시된 것처럼 보임) / flagged(알림: LLM이 욕설·개인정보로 판별, 게시 유지)
+--   held·flagged는 관리자 웹에서 승인(visible) 또는 숨김(hidden) 처리. 욕설·개인정보 금칙어는 저장 전에 거부
 -- - 판별 유형: ok(정상) / advice(투자 권유·종목 추천) / spam(홍보·스팸) / abuse(욕설·비방) / privacy(개인정보 노출)
--- - 숨김 여부는 판별 결과로만 결정. 신고는 기록만 하고 게시 상태를 바꾸지 않음
+-- - 보류·알림 여부는 금칙어·판별 결과로 결정하고, 숨김(hidden)은 관리자 확인 처리로만. 신고는 기록만 하고 게시 상태를 바꾸지 않음
 -- - 판별 시점: 등록·수정 시(backend) + 주기 DB 스캔(pipeline/llm scan_community)
 --   스캔 대상: ① status = 'pending' ② last_reported_at > moderated_at ③ prompt_version IS DISTINCT FROM 현재 버전 (NULL 포함)
 -- - 커뮤니티 글은 RAG 자료(public_docs)로 임베딩하지 않음
@@ -803,8 +805,8 @@ CREATE TABLE community_posts (
     stock_code      VARCHAR(12),                      -- 지정 종목 (최대 1개, corp_master.stock_code). NULL이면 전체 게시판에만 표시
     title           VARCHAR(50)  NOT NULL,
     body            TEXT         NOT NULL CHECK (char_length(body) <= 2000),
-    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
-    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김 사유 = 판별 유형
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김·보류·알림 사유 = 판별 유형
     like_count      INTEGER      NOT NULL DEFAULT 0,  -- community_likes 집계 캐시
     comment_count   INTEGER      NOT NULL DEFAULT 0,  -- 게시 중인 댓글 수 캐시
     report_count    INTEGER      NOT NULL DEFAULT 0,  -- 서로 다른 사용자 신고 수 캐시 (숨김 기준 아님)
@@ -825,7 +827,7 @@ CREATE TABLE community_comments (
     post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     body            TEXT         NOT NULL CHECK (char_length(body) <= 500),
-    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
     hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')),
     report_count    INTEGER      NOT NULL DEFAULT 0,
     moderated_at    TIMESTAMPTZ,
@@ -866,9 +868,9 @@ CREATE TABLE community_moderations (
     post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
     comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
     trigger_type    VARCHAR(10)  NOT NULL CHECK (trigger_type IN ('create', 'edit', 'scan')), -- 등록 / 수정 / 주기 DB 스캔
-    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / LLM 실패 시 금칙어 1차 판단
-    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: 금칙어 미검출, 다음 DB 스캔에서 재판별
-    reason          TEXT,                             -- 판별 사유 한 줄 (작성자 안내에 사용)
+    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / 홍보 금칙어 보류(spam) 또는 LLM 실패(pending)
+    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: LLM 실패, 다음 DB 스캔에서 재판별
+    reason          TEXT,                             -- 판별 사유 한 줄. LLM 실패(verdict = 'pending')면 'LLM 실패: 원인'
     model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때)
     prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm'일 때)
     decided_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
