@@ -9,6 +9,9 @@ export const HIDDEN_REASONS = {
   privacy: '개인정보가 담겨 있어요',
 }
 
+// 글·댓글 입력란 안내 (입력 전 placeholder로 표시)
+export const ADVICE_NOTICE = '과도한 투자 권유는 제재의 대상이 될 수 있어요'
+
 // 작성 시각을 상대 시간으로: 방금 / N분 전 / N시간 전 / N일 전 / 7일 넘으면 날짜(M월 D일)
 export function relativeTime(iso, now = new Date()) {
   const date = new Date(iso)
