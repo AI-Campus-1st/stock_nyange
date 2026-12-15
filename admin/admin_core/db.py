@@ -294,9 +294,26 @@ def load_community(conn, days=30):
     likes = conn.execute('SELECT post_id, user_id, created_at FROM community_likes WHERE created_at >= %s', (since,)).fetchall()
     user_ids = sorted({p['user_id'] for p in posts} | {c['user_id'] for c in comments})
     users = conn.execute('SELECT user_id, nickname, created_at, status FROM users WHERE user_id = ANY(%s)', (user_ids,)).fetchall()
-    lessons = {r['user_id']: r['n'] for r in conn.execute(
-        '''SELECT user_id, count(*) AS n FROM user_lesson_progress WHERE completed_at IS NOT NULL AND user_id = ANY(%s)
-           GROUP BY user_id''', (user_ids,)).fetchall()}
+    # 커뮤니티 해금 후 학습한 날 수 (레슨 완료·도전 풀이·단어 복습, 한국 날짜, 해금일 다음 날부터)
+    # 해금일 = 수료일과 2주·4주 연속 배지를 받은 날 중 이른 날 (app.badges.community_open과 같은 조건). 모르면 빠짐
+    learning = {r['user_id']: r['n'] for r in conn.execute(
+        '''WITH unlocked AS (
+               SELECT ul.user_id, LEAST(ul.completed_on,
+                      (SELECT min((b->>'earned_on')::date) FROM jsonb_array_elements(ul.badges) b
+                       WHERE b->>'code' IN ('streak_2', 'streak_4'))) AS unlocked_on
+               FROM user_learning ul WHERE ul.user_id = ANY(%(ids)s)),
+           days AS (
+               SELECT user_id, (completed_at AT TIME ZONE 'Asia/Seoul')::date AS day FROM user_lesson_progress
+               WHERE completed_at IS NOT NULL AND user_id = ANY(%(ids)s)
+               UNION ALL
+               SELECT user_id, (answered_at AT TIME ZONE 'Asia/Seoul')::date FROM user_challenge_attempts
+               WHERE user_id = ANY(%(ids)s)
+               UNION ALL
+               SELECT user_id, last_answered_on FROM user_words
+               WHERE last_answered_on IS NOT NULL AND user_id = ANY(%(ids)s))
+           SELECT u.user_id, count(DISTINCT d.day) AS n FROM unlocked u
+           LEFT JOIN days d ON d.user_id = u.user_id AND d.day > u.unlocked_on
+           WHERE u.unlocked_on IS NOT NULL GROUP BY u.user_id''', {'ids': user_ids}).fetchall()}
     codes = sorted({p['stock_code'] for p in posts if p['stock_code']})
     prices = {}
     if codes:
@@ -309,7 +326,7 @@ def load_community(conn, days=30):
     news = conn.execute('SELECT title, body_head FROM raw_news WHERE news_date >= %s',
                         ((since - timedelta(days=NEWS_LOOKBACK_DAYS)).date(),)).fetchall()
     return {'users': users, 'posts': posts, 'comments': comments, 'moderations': moderations, 'reports': reports,
-            'likes': likes, 'lessons': lessons, 'prices': prices, 'news': news}
+            'likes': likes, 'learning': learning, 'prices': prices, 'news': news}
 
 
 def user_activity(conn, user_id, days=30):
