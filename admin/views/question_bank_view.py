@@ -188,7 +188,7 @@ def detail(question_id):
             st.text(f'출처: {q["source_url"]}')
         notes, evidence = qb.split_review_notes(q['evidence'])
         ai_review(notes)
-        with st.expander('정답 근거 (evidence)', expanded=bool(evidence)):
+        with st.expander('정답 근거 (evidence)', expanded=False):
             st.json(evidence)
         with st.expander('자동 검사 결과 (auto_check)'):
             st.json(q['auto_check'] or {})
