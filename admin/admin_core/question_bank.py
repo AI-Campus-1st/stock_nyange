@@ -183,10 +183,13 @@ def prereq_of(conn, terms):
     return [{'term': t, 'category': categories.get(t)} for t in terms]
 
 
+OHLC = ('open', 'high', 'low', 'close')
+
+
 def chart_of(conn, materials):
     '''실데이터 문항 차트 (백엔드 chart_of와 같은 계산)
 
-    - 1종목은 종가(원), 여러 종목은 첫날을 0%로 둔 누적 수익률(%). 시세 없는 날은 None
+    - 1종목은 시가·고가·저가·종가(원, 캔들), 여러 종목은 첫날을 0%로 둔 누적 수익률(%). 시세 없는 날은 None
     '''
     m = materials or {}
     codes = m.get('stocks') or ([m['stock']] if m.get('stock') else [])
@@ -198,23 +201,30 @@ def chart_of(conn, materials):
            ORDER BY trade_date DESC LIMIT %s''', (PRICE_SOURCE, codes, base, int(m.get('period_days') or 120))).fetchall())
     if not dates:
         return None
-    close = {(r['stock_code'], r['trade_date']): float(r['close']) for r in conn.execute(
-        'SELECT stock_code, trade_date, close FROM raw_prices WHERE source = %s AND stock_code = ANY(%s) AND trade_date = ANY(%s)',
-        (PRICE_SOURCE, codes, dates)).fetchall()}
+    rows = conn.execute(
+        'SELECT stock_code, trade_date, open, high, low, close FROM raw_prices '
+        'WHERE source = %s AND stock_code = ANY(%s) AND trade_date = ANY(%s)', (PRICE_SOURCE, codes, dates)).fetchall()
+    ohlc = {(r['stock_code'], r['trade_date']): {k: None if r[k] is None else float(r[k]) for k in OHLC} for r in rows}
+    close = {k: v['close'] for k, v in ohlc.items()}
     single = len(codes) == 1
 
     def value(code, d):
         v, first = close.get((code, d)), close.get((code, dates[0]))
-        if single or v is None:
+        if v is None:
             return v
         return round((v / first - 1) * 100, 2) if first else None
+
+    def point(d):
+        if single:
+            return {'date': d.isoformat(), **ohlc.get((codes[0], d), dict.fromkeys(OHLC))}
+        return {'date': d.isoformat(), **{c: value(c, d) for c in codes}}
 
     names = {r['stock_code']: r['stock_name'] for r in conn.execute(
         '''SELECT stock_code, stock_name FROM stock_sectors
            WHERE base_date = (SELECT max(base_date) FROM stock_sectors) AND stock_code = ANY(%s)''', (codes,)).fetchall()}
     return {'unit': 'won' if single else 'pct',
             'series': [{'code': c, 'name': names.get(c)} for c in codes],
-            'points': [{'date': d.isoformat(), **{c: value(c, d) for c in codes}} for d in dates],
+            'points': [point(d) for d in dates],
             'mark_date': m.get('mark_date')}
 
 

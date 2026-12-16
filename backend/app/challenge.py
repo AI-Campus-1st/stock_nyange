@@ -21,7 +21,7 @@
 문항 자료 (실데이터 문항, docs/quiz/quiz_pipeline_spec.md 7장)
 - table: materials.table(풀이용 표) 그대로
 - chart: materials.chart가 있으면 materials.stock(1종목) 또는 stocks(여러 종목)의 기준일(base_date)까지 period_days 거래일 시세
-  - 1종목은 종가(원), 여러 종목은 첫날을 0%로 둔 누적 수익률(%). 시세 없는 날은 null
+  - 1종목은 시가·고가·저가·종가(원, 캔들), 여러 종목은 첫날을 0%로 둔 누적 수익률(%). 시세 없는 날은 null
   - mark_date: 차트에 표시할 날 (급변일 문항)
 
 답안 채점 (POST /api/challenge/answers)
@@ -131,9 +131,9 @@ class ChartSeries(BaseModel):
 
 
 class Chart(BaseModel):
-    unit: Literal['won', 'pct']  # 1종목은 종가(원), 여러 종목은 누적 수익률(%)
+    unit: Literal['won', 'pct']  # 1종목은 캔들(원), 여러 종목은 누적 수익률(%)
     series: list[ChartSeries]
-    points: list[dict]  # {'date': 'YYYY-MM-DD', <종목코드>: 값}
+    points: list[dict]  # won: {'date', 'open', 'high', 'low', 'close'}, pct: {'date', <종목코드>: 값}
     mark_date: date | None
 
 
@@ -252,6 +252,7 @@ def challenge_set(db: Session, request: Request, user_id: int, set_id: int) -> C
 
 
 TYPE_NAMES = {qtype: name for types in REALDATA_TYPES.values() for qtype, name in types}
+OHLC = ('open', 'high', 'low', 'close')
 
 
 def chart_of(db: Session, materials: dict | None) -> Chart | None:
@@ -266,23 +267,29 @@ def chart_of(db: Session, materials: dict | None) -> Chart | None:
     dates = sorted(db.scalars(q.order_by(RawPrice.trade_date.desc()).limit(int(m.get('period_days') or 120))).all())
     if not dates:
         return None
-    rows = db.execute(select(RawPrice.stock_code, RawPrice.trade_date, RawPrice.close)
+    rows = db.execute(select(RawPrice.stock_code, RawPrice.trade_date, RawPrice.open, RawPrice.high, RawPrice.low,
+                             RawPrice.close)
                       .where(RawPrice.source == PRICE_SOURCE, RawPrice.stock_code.in_(codes),
                              RawPrice.trade_date.in_(dates))).all()
-    close = {(c, d): float(v) for c, d, v in rows}
+    ohlc = {(c, d): {k: None if v is None else float(v) for k, v in zip(OHLC, vals)} for c, d, *vals in rows}
+    close = {k: v['close'] for k, v in ohlc.items()}
     single = len(codes) == 1
 
     def value(code, d):
         v, first = close.get((code, d)), close.get((code, dates[0]))
-        if single or v is None:
+        if v is None:
             return v
         return round((v / first - 1) * 100, 2) if first else None
+
+    def point(d):
+        if single:
+            return {'date': d.isoformat(), **ohlc.get((codes[0], d), dict.fromkeys(OHLC))}
+        return {'date': d.isoformat(), **{c: value(c, d) for c in codes}}
 
     names = stock_info(db, codes)
     return Chart(unit='won' if single else 'pct',
                  series=[ChartSeries(code=c, name=names[c].stock_name if c in names else None) for c in codes],
-                 points=[{'date': d.isoformat(), **{c: value(c, d) for c in codes}} for d in dates],
-                 mark_date=m.get('mark_date'))
+                 points=[point(d) for d in dates], mark_date=m.get('mark_date'))
 
 
 def data_question(db: Session, q: LearnQuestion) -> dict:

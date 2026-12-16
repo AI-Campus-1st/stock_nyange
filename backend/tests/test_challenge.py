@@ -161,6 +161,25 @@ def test_realdata_question(client, db_session, seeded):
     assert r.status_code == 404 and r.json()['error']['code'] == 'QUESTION_NOT_FOUND'
 
 
+def test_realdata_single_stock_candle(client, db_session, seeded):
+    '''1종목 차트는 날마다 시가·고가·저가·종가 (캔들). 시가·고가·저가가 없는 날은 null'''
+    finish_chapter(db_session, seeded, 1)
+    with db_session() as db:
+        seed_prices(db, ['000002'], {'000002': [200, 180, 190]})  # 다른 종목 시세는 차트에 안 들어감
+        db.add(RawPrice(stock_code='000001', trade_date=date(2026, 12, 1), source='krx', close=100))
+        db.add(RawPrice(stock_code='000001', trade_date=date(2026, 12, 2), source='krx',
+                        open=105, high=112, low=101, close=110))
+        db.add(LearnQuestion(purpose='challenge', chapter_no=1, qtype='vol_pick', prompt='p', choices=['a', 'b'],
+                             answer='1', explanation='해설', reviewed=True, case_key='vol:000001',
+                             materials={'chart': 'line', 'period_days': 2, 'base_date': '2026-12-03', 'stock': '000001'}))
+        db.commit()
+    # 거래일 목록은 차트 종목(000001) 기준이라 12-01, 12-02
+    chart = client.get('/api/challenge/questions', params={'type': 'vol_pick'}).json()['chart']
+    assert chart['unit'] == 'won'
+    assert chart['points'] == [{'date': '2026-12-01', 'open': None, 'high': None, 'low': None, 'close': 100.0},
+                               {'date': '2026-12-02', 'open': 105.0, 'high': 112.0, 'low': 101.0, 'close': 110.0}]
+
+
 def test_realdata_question_order_and_errors(client, db_session, seeded):
     get = lambda t: client.get('/api/challenge/questions', params={'type': t})
     assert get('vol_pick').status_code == 403  # 1장 완료 전
