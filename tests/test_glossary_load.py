@@ -63,7 +63,7 @@ def test_missing_explanation_rejected(tmp_path):
 def test_shared_csv_is_valid():
     rows = lr.glossary_rows()
     assert len(rows) == 2599
-    assert sum(r[9] for r in rows) == 403  # 출제 대상은 기존 1~3장 용어만 (외부 사전 신규 용어는 F)
+    assert sum(r[9] for r in rows) == 481  # 기존 403 + 신규 출제 대상 78
 
 
 def write_level_csv(path, rows):
