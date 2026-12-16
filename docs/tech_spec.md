@@ -139,7 +139,7 @@ Nov 30, 2026 · @안현우
 | 수집 | HTTP 클라이언트, HTML 파서 | 미정 | DART·공공데이터·ECOS·금감원 API 호출, 빅카인즈 엑셀 파일 1회 적재(용어 추출), KIND·보도자료 크롤링 (KIND는 POST 폼, 거래소는 일회용 코드 발급 후 조회) | 초안 (라이브러리 미정) |
 | 수집 | PDF·HWPX 텍스트 추출 | 미정 | 정책브리핑·한국거래소 보도자료 본문 (첨부에만 본문 존재) | 제안 |
 | 수집 보조 | FinanceDataReader | 0.9.202 (확인 버전) | 상장폐지 목록·사유(`KRX-DELISTING`) | 초안 |
-| 수집 보조 | pykrx | 1.2.10 (확인 버전) | KOSPI·KOSDAQ 지수(`get_index_ohlcv`, 2015년부터), KOSPI 투자지표(`get_index_fundamental`, PER·PBR·배당수익률, 2015년부터), 2015년부터 과거 수정주가(`get_market_ohlcv`, `adjusted=True`, 심화 문항 과거 사례). 수집 스크립트 `pipeline/collect/pykrx_collect.py`. pykrx는 `pandas<3.0`을 선언해 pandas 3.1.1과 충돌하므로 `pipeline/requirements-nodeps.txt`에 두고 `pip install --no-deps`로 설치 (pandas 3.1.1에서 같은 값 반환 확인). 정보데이터시스템 회원 로그인 필요(`KRX_ID`·`KRX_PW`, 수정주가는 네이버 금융 값이라 로그인 불필요). 일별 시세는 KRX Open API로 수집 | 초안 |
+| 수집 보조 | pykrx | 1.2.10 (확인 버전) | 2015 ~ 2019년 KOSPI·KOSDAQ 지수(`get_index_ohlcv`), KOSPI 투자지표(`get_index_fundamental`, PER·PBR·배당수익률, 보류), 2015년부터 과거 수정주가(`get_market_ohlcv`, `adjusted=True`, 심화 문항 과거 사례). 수집 스크립트 `pipeline/collect/pykrx_collect.py`. pykrx는 `pandas<3.0`을 선언해 pandas 3.1.1과 충돌하므로 `pipeline/requirements-nodeps.txt`에 두고 `pip install --no-deps`로 설치 (pandas 3.1.1에서 같은 값 반환 확인). 정보데이터시스템 회원 로그인 필요(`KRX_ID`·`KRX_PW`, 수정주가는 네이버 금융 값이라 로그인 불필요). 일별 시세와 2020년 이후 지수는 공공데이터포털 금융위원회 API로 수집. 모두 수동 실행 | 초안 |
 | DB | PostgreSQL | 16 | raw·mart·학습 콘텐츠·사용자·세션 테이블 | 확정 |
 | DB 접근 | SQLAlchemy 2 + psycopg 3 | 착수 시 고정 | 테이블 정의, `INSERT ... ON CONFLICT` upsert | 확정 (팀 결정) |
 | 스키마 이력 관리 | Alembic | 착수 시 고정 | 테이블 생성·변경 이력 관리 (마이그레이션) | 확정 (팀 결정) |
@@ -220,7 +220,7 @@ Nov 30, 2026 · @안현우
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `collect_dart` | `pipeline/collect` | 일 (재무제표는 분기) | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견, 공시 목록·원문 수집, 원문 본문 텍스트 추출 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures` |
 | 2 | `collect_kind` | `pipeline/collect` | 일 | KRX KIND (국내 IP 필요) | 관리종목 지정 공시 이력, 관리종목·투자주의환기·거래정지 현재 목록, 투자주의·경고·위험 이력, 실질심사법인 | `raw_kind_managed`, `raw_market_actions` |
-| 3 | `collect_prices` | `pipeline/collect` | 일 | KRX Open API 일별매매정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 KRX Open API `krx_daily_prices.py`, 2026-11 이전 최근 5년은 금융위 API, 2015년부터 과거 수정주가는 pykrx), KOSPI·KOSDAQ 지수와 KOSPI 투자지표(pykrx `pykrx_collect.py`, `run_all.py` daily `collect_pykrx_index`), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
+| 3 | `collect_prices` | `pipeline/collect` | 일 | 공공데이터포털 금융위원회_주식시세정보·지수시세정보, pykrx, FinanceDataReader | 일별 주가·시가총액(일 갱신은 금융위 주식시세정보 V2 `krx_daily_prices.py`, 2026-12-02까지는 KRX Open API, 2015년부터 과거 수정주가는 pykrx), KOSPI·KOSDAQ 지수(금융위 지수시세정보 V2 `fsc_index.py`, `run_all.py` daily `collect_index`), 상장폐지 목록·사유(FinanceDataReader). 7-1 용도별 출처 참고 | `raw_prices`, `raw_indicators`, `raw_delisting` |
 | 4 | `collect_press` | `pipeline/collect` | 일 | 금융위 홈페이지, 금감원 API·홈페이지, 거래소 홈페이지, 정책브리핑 | 보도자료·소비자경보 수집, 첨부 PDF 본문 추출 | `raw_press_releases` |
 | 4-1 | `collect_analyst`, `load_analyst` (심화) | `pipeline/collect` (`mirae_analyst.py`, `load_raw.py analyst`) | 일 | 미래에셋증권 리서치 리포트 게시판 목록 | 목록 제목 수집(첫 실행 최근 1개월, 이후 새 글만), 제목에서 종목코드·업종명·의견 추출과 매핑, 매핑된 글만 upsert (`docs/data_spec.md` 3-6) | `raw_analyst_opinions` |
 | 4-2 | `summarize_analyst` (심화) | `pipeline/llm` | 일 (`load_analyst` 뒤) | `raw_analyst_opinions` (업종, 최근 1개월) | 업계 분석 요약본과 한 줄 요약 생성(6-11). 넣을 업종이 없으면 LLM을 부르지 않음 | `mart_analyst_summaries` |
@@ -544,8 +544,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 공시 목록·원문 | DART OpenAPI | API | LLM 분류, 원인 공시 문항, RAG | 일 | `DART_API_KEY` |
 | 일별 주가·시가총액 (최근 5년, 일 갱신) | 공공데이터포털 금융위원회\_주식시세정보 (2020-01-02부터, 수정주가 아님) | API | 화면 차트, 업종 대장주 수익률, 급변일 탐지, 1장 문항(변동성·최대낙폭·시가총액), 모의 계좌 수익률 (분할·병합 보정 후 사용) | 일 | `DATA_GO_KR_API_KEY` |
 | 과거 수정주가 (2015년부터) | pykrx `get_market_ohlcv` (`adjusted=True`) | 라이브러리 | 2020년 이전 과거 사례 문항 차트, 금융위 API 분할·병합 보정 검증 | 수시 | - |
-| KOSPI·KOSDAQ 지수 | pykrx `get_index_ohlcv` (`1001`, `2001`, 2015년부터) | 라이브러리 | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | `KRX_ID`, `KRX_PW` |
-| KOSPI 투자지표 | pykrx `get_index_fundamental` (`1001`, PER·PBR·배당수익률, 2015년부터) | 라이브러리 | 2장 투자지표 단어 카드 예시 | 일 | `KRX_ID`, `KRX_PW` |
+| KOSPI·KOSDAQ 지수 | 공공데이터포털 금융위원회\_지수시세정보 (2020-01-02부터), 2015 ~ 2019년은 pykrx `get_index_ohlcv` (`1001`, `2001`) | API | 1장 문항 차트, 급변일 시장 전체 제외 기준 | 일 | `DATA_GO_KR_API_KEY` |
+| KOSPI 투자지표 (보류) | pykrx `get_index_fundamental` (`1001`, PER·PBR·배당수익률, 2015년부터) | 라이브러리 | 2장 투자지표 단어 카드 예시 (사용하는 코드 없음) | 보류 (수동 실행만) | `KRX_ID`, `KRX_PW` |
 | 상장폐지 목록·사유 | FinanceDataReader `KRX-DELISTING` | 라이브러리 | `corp_master` 폐지일, 3장 상장폐지 단어 카드 예시 | 수시 | - |
 | 관리종목 (현재 지정) | KRX KIND 투자유의사항 | POST 조회·엑셀 | 3장 레슨 예시 | 일 (스냅샷) | - |
 | 관리종목 지정 공시 이력 | KRX KIND 공시 상세검색 (공시명 "관리종목지정") | POST 조회, 사유가 제목에 없으면 본문에서 추출 | 3장 관리종목 단어 카드 예시 (지정 사유) | 수시 | - |
@@ -568,7 +568,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 - KIND는 클라우드 IP 접속 차단이 확인되어 국내 IP 환경에서 수집. 메뉴별 응답 인코딩이 UTF-8·EUC-KR로 섞여 있어 응답 헤더 charset 기준으로 디코딩
 - 크롤링은 요청 간격 유지, 실패 시 재시도(확인 중 간헐적 연결 끊김 발생), 사이트별 파서 분리
-- pykrx는 과거 수정주가, KOSPI·KOSDAQ 지수, KOSPI 투자지표에만 사용 (일별 시세는 KRX Open API). 지수·투자지표·종목 목록은 정보데이터시스템 회원 로그인(`KRX_ID`·`KRX_PW`) 필요. 로그인 실패 상태로 호출을 반복하면 계정이 잠기므로 수집 스크립트는 실패 즉시 종료 (`docs/data_spec.md` 4-8)
+- pykrx는 과거 수정주가, 2015 ~ 2019년 KOSPI·KOSDAQ 지수, KOSPI 투자지표(보류)에만 수동 실행으로 사용 (일별 시세와 2020년 이후 지수는 공공데이터포털 금융위원회 API). 지수·투자지표·종목 목록은 정보데이터시스템 회원 로그인(`KRX_ID`·`KRX_PW`) 필요. 로그인 실패 상태로 호출을 반복하면 계정이 잠기므로 수집 스크립트는 실패 즉시 종료 (`docs/data_spec.md` 4-8)
 - 용도별 기간: 용어 추출 뉴스 최근 3년, 실데이터 문항 사례(주가·공시 5년), 업종 대장주 재무비율 최근 3사업연도, RAG 보도자료 최근 5년, 화면 차트 최근 6개월(주가 차트 1년) (`docs/data_spec.md` 용도별 데이터 기간)
 - 애널리스트 투자의견: 네이버 증권 리서치는 robots.txt가 `Disallow: /`라 수집 대상에서 제외
 - 애널리스트 투자의견: 삼성증권 리서치 탐색기는 공개 목록에 국내 종목 리포트가 없어 제외

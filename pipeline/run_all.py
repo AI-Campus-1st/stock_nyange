@@ -1,13 +1,15 @@
 '''전체 파이프라인 순차 실행 진입점
 
 - 실행 주기(schedule)별 단계 목록(`STEPS`)을 위에서부터 순서대로 실행
-  - daily: 매일 cron 실행 (KRX 시세, pykrx 지수·투자지표, 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
+  - daily: 매일 cron 실행 (한국거래소 시세·KOSPI·KOSDAQ 지수(공공데이터포털 금융위원회 API), 금감원 보도자료 API, 금융위·정책브리핑·소비자경보 보도자료 크롤링, 국고채 금리,
     공시 목록·원문, 각 적재, 공시 본문 추출, 업종 대장주·트렌드 계산과 적재, 미래에셋증권 애널리스트 의견 목록과 적재, 업계 분석 LLM 요약본,
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - community: 30분 간격 cron 실행 (커뮤니티 글·댓글 DB 스캔 재판별). 잠금이 schedule별이라 daily와 겹쳐도 함께 실행
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
+  - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
+    현재 출처(금융위원회 데이터셋)에 없고 사용하는 곳이 없어 daily에서 제외. 필요하면 수동 실행
   - 미등록: docs/tech_spec.md 6-1의 5 build_corp_master, 6 classify_disclosures, 9 price_jumps, 10 build_questions는
     단계별 모듈이 준비되면 등록 (5·6은 모듈 없음 또는 파일 결과만 만드는 시제품, 9·10은 수동 실행 적재이며 10은 jump_cause만 구현)
 - 한 단계가 실패해도 기록 후 다음 단계를 계속 실행하고, 실패한 단계가 있으면 종료 코드 1로 끝냄
@@ -45,6 +47,7 @@ import disclosure_body  # noqa: E402
 import ecos_rates  # noqa: E402
 import extract_term_examples  # noqa: E402
 import fsc_corp_info  # noqa: E402
+import fsc_index  # noqa: E402
 import fss_press  # noqa: E402
 import kind_managed_disclosures  # noqa: E402
 import kind_market_actions  # noqa: E402
@@ -61,10 +64,10 @@ import sector_trend  # noqa: E402
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
 STEPS = {
     'daily': [
-        ('collect_prices', krx_daily_prices.run),
+        ('collect_prices', krx_daily_prices.run),  # 한국거래소 일별 시세 (금융위원회_주식시세정보)
         ('load_prices', partial(load_raw.run, ['prices'])),
-        ('collect_pykrx_index', partial(pykrx_collect.run, ['index', 'fundamental'])),
-        ('load_pykrx_indicators', partial(load_raw.run, ['pykrx_indicators'])),
+        ('collect_index', fsc_index.run),  # KOSPI·KOSDAQ 지수 (금융위원회_지수시세정보)
+        ('load_index', partial(load_raw.run, ['market_index'])),
         ('sector_trend', sector_trend.run),  # KRICS 업종 파일(data/raw/krx/krics) 필요
         ('reward_options', reward_options.run),  # 수료 보상 지급 종목 = 업종별 시가총액 1위
         ('collect_press_fss', fss_press.run),
