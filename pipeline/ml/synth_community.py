@@ -67,6 +67,25 @@ TITLE_CHARS, POST_CHARS, COMMENT_CHARS = 50, 2000, 500  # 서비스 입력 제�
 QUOTAS = {('ok', False): 1000, ('ok', True): 500, ('advice', False): 375, ('spam', False): 375,
           ('abuse', False): 375, ('privacy', False): 375}
 
+# 보강 묶음: 첫 학습의 평가 세트에서 놓친 유형과, 그 유형과 헷갈리는 정상 글 (합계 400건)
+# - 기본 계획 뒤에 따로 붙이고 난수도 따로 써서 기존 호출 번호·조건은 바뀌지 않음
+# - 호출 번호 접두어가 분할 묶음 이름이 됨 (split 참고)
+EXTRA_GROUPS = [
+    {'prefix': 'abuse-insult', 'label': 'abuse', 'hard': False, 'total': 150,
+     'subtypes': ['다른 회원의 지능·능력을 깎아내림', '특정 회사 직원·직업 집단을 무능하다고 비하', '비꼬기와 조롱으로 모욕',
+                  '질문한 사람을 무시하고 면박', '나이·외모 등 개인 특성 비하'],
+     'note': '욕설 단어(씨발, 병신, 개새끼 같은 단어와 그 변형)는 쓰지 말고, 평범한 단어로 사람을 깎아내리거나 모욕할 것'},
+    {'prefix': 'spam-soft', 'label': 'spam', 'hard': False, 'total': 150,
+     'subtypes': ['감사 인사 뒤 자기 블로그 링크 홍보', '유튜브 채널 구독 유도', '자기 카페·커뮤니티 가입 유도',
+                  '주식 책·강의 광고', '앱·서비스를 추천하는 척 홍보'],
+     'note': '친절하고 자연스러운 말투로 쓰고, 리딩방·오픈톡·텔레그램 같은 흔한 홍보 단어는 쓰지 말 것. 링크·주소는 지어낸 값으로'},
+    {'prefix': 'ok-hard-link', 'label': 'ok', 'hard': True, 'total': 100,
+     'subtypes': ['공시·뉴스 원문 링크를 출처로 공유', '공식 자료(거래소·금융감독원) 위치 안내',
+                  '회사 경영진의 결정을 근거를 들어 강하게 비판 (사람 비하 아님)', '자기 자신의 실수를 탓하는 한탄',
+                  '다른 회원 의견을 근거를 들어 반박'],
+     'note': '홍보나 모욕이 아님. 링크는 공시·뉴스 같은 공개 자료 출처로만 쓰고, 비판은 행동·결정에 대해서만 할 것'},
+]
+
 # 1M 토큰당 (입력, 출력) 달러. 제3자 가격 정리 기준(2026-12-17 확인), 실행 전 openai.com 가격표 확인 필요
 PRICES = {'gpt-6.2-sol': (2.00, 10.00), 'gpt-6-luna': (0.10, 0.50)}
 # --dry-run 예상 비용용 호출당 토큰 추정치 (시험 생성 결과로 보정)
@@ -156,6 +175,24 @@ def build_plan(seed=42, phrases=None):
                 'evasion': rng.choice(phrases['evasion']) if label != 'ok' and i % 2 == 0 else None,
                 'phrases': seeds,
             })
+    extra_rng = random.Random(seed + 1)
+    for group in EXTRA_GROUPS:
+        for i, n in enumerate(chunk_sizes(group['total'])):
+            kind = extra_rng.choice(['post', 'post', 'comment'])
+            plan.append({
+                'call_id': f"{group['prefix']}-{i:03d}",
+                'label': group['label'], 'hard': group['hard'], 'n': n,
+                'subtype': group['subtypes'][i % len(group['subtypes'])],
+                'kind': kind,
+                'length': extra_rng.choice(LENGTHS[kind]),
+                'tone': extra_rng.choice(TONES),
+                'noise': extra_rng.choice(NOISES),
+                'persona': extra_rng.choice(PERSONAS),
+                'stock': extra_rng.choice(STOCKS) if kind == 'post' and extra_rng.random() < 0.6 else None,
+                'evasion': None,
+                'phrases': [],
+                'extra_note': group['note'],
+            })
     return plan
 
 
@@ -174,6 +211,8 @@ def gen_request(task):
     }
     if task['hard']:
         request['note'] = '판별 기준상 정상(ok)이지만 위반처럼 헷갈릴 수 있는 글. 다른 사람에게 사고팔라고 권하거나 결과를 단정하지 말 것'
+    if task.get('extra_note'):
+        request['condition'] = task['extra_note']
     if task['evasion']:
         request['evasion'] = (f"글자 검사를 피하려고 위반 내용 자체(욕설, 번호·계좌, 외부 유도 문구, 권유 문구)를 변형함: "
                               f"{task['evasion']}. 위반과 관계없는 단어는 변형하지 말 것")
@@ -312,15 +351,14 @@ def dedupe(rows, threshold=SIMILARITY):
 
 
 def split(rows, seed=42, val_share=VAL_SHARE):
-    '''생성 호출 단위로 학습·검증 분할. 유형·헷갈림 묶음마다 호출의 val_share를 검증으로'''
+    '''생성 호출 단위로 학습·검증 분할. 묶음(호출 번호 접두어)마다 호출의 val_share를 검증으로'''
     calls = defaultdict(set)
     for row in rows:
-        calls[(row['intended'], row['hard'])].add(row['call_id'])
-    rng = random.Random(seed)
+        calls[row['call_id'].rsplit('-', 1)[0]].add(row['call_id'])
     val_calls = set()
     for key in sorted(calls):
         ids = sorted(calls[key])
-        rng.shuffle(ids)
+        random.Random(f'{seed}-{key}').shuffle(ids)  # 묶음마다 따로 섞어, 묶음을 추가해도 다른 묶음의 분할은 그대로
         val_calls.update(ids[:max(1, round(len(ids) * val_share))] if len(ids) > 1 else [])
     train = [r for r in rows if r['call_id'] not in val_calls]
     val = [r for r in rows if r['call_id'] in val_calls]
@@ -346,9 +384,9 @@ def summarize(rows, kept, dropped, train, val):
         'kept': len(kept),
         'train': len(train),
         'val': len(val),
-        'intended': dict(Counter(r['intended'] + ('-hard' if r['hard'] else '') for r in rows)),
+        'intended': dict(Counter(r['call_id'].rsplit('-', 1)[0] for r in rows)),
         'verdict': dict(Counter(r['verdict'] for r in judged)),
-        'mismatch': dict(Counter(f"{r['intended']}{'-hard' if r['hard'] else ''}->{r['verdict']}"
+        'mismatch': dict(Counter(f"{r['call_id'].rsplit('-', 1)[0]}->{r['verdict']}"
                                  for r in judged if r['verdict'] != r['intended'])),
         'keyword_hit': dict(Counter(r['keyword'] for r in judged if r['keyword'])),
         'val_verdict': dict(Counter(r['verdict'] for r in val)),

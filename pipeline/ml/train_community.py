@@ -20,6 +20,7 @@
   - ml/models/community_filter.joblib (모델·기준선·버전), community_filter.json (지표). git 미포함
   - data/ml/community_synth/train_report.json, curve.png (모델별 재현율·오탐률 곡선)
 - 실행 (저장소 루트): `.venv/Scripts/python pipeline/ml/train_community.py`
+  - 규칙 대신 모델 지정: `--model svc` (2026-12-17 보강 후 재학습: 규칙은 lr, 검증·평가 오탐률이 더 낮은 svc로 확정)
 '''
 import csv
 import json
@@ -179,7 +180,7 @@ def curve_points(y, scores):
     return fpr, rec
 
 
-def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None):
+def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None, model=None):
     train_rows, val_rows = load_rows(data_dir / 'train.jsonl'), load_rows(data_dir / 'val.jsonl')
     x_train, y_train = xy(train_rows)
     x_val, y_val = xy(val_rows)
@@ -190,29 +191,35 @@ def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None):
               f'평가 {len(test_all)}건 중 금칙어 통과 {len(test_ml)}건')
 
     results, fitted, curves = {}, {}, {}
-    for name, model in (models or build_models()).items():
-        model.fit(x_train, y_train)
-        val_scores = model.predict_proba(x_val)[:, 1]
+    for name, estimator in (models or build_models()).items():
+        estimator.fit(x_train, y_train)
+        val_scores = estimator.predict_proba(x_val)[:, 1]
         threshold = threshold_at_recall(y_val, val_scores)
         result = {'threshold': round(threshold, 6), 'val': rates(y_val, val_scores, threshold),
                   'val_by_class': class_recall([r['verdict'] for r in val_rows], val_scores, threshold)}
         for key, cases in (('test_all', test_all), ('test_ml', test_ml)):
-            scores = model.predict_proba([c['text'] for c in cases])[:, 1]
+            scores = estimator.predict_proba([c['text'] for c in cases])[:, 1]
             y = np.array([c['label'] != 'ok' for c in cases], dtype=int)
             result[key] = rates(y, scores, threshold)
             result[f'{key}_by_class'] = class_recall([c['label'] for c in cases], scores, threshold)
-        results[name], fitted[name] = result, model
+        results[name], fitted[name] = result, estimator
         curves[name] = curve_points(y_val, val_scores)
         v = result['val']
         synth.log(f"{name}: 기준선 {threshold:.4f}, 검증 재현율 {v['recall']:.3f}, 오탐률 {v['fpr']:.3f}, "
                   f"평가(금칙어 통과) 재현율 {result['test_ml']['recall']:.3f}, 오탐률 {result['test_ml']['fpr']:.3f}")
 
-    chosen = choose(results)
+    by_rule = choose(results)
+    if model and model not in results:
+        raise ValueError(f'비교한 모델이 아님: {model}')
+    chosen = model or by_rule
+    if chosen != by_rule:
+        synth.log(f'규칙 선택은 {by_rule}이지만 지정한 {chosen}으로 저장')
     version = f'cf-{date.today():%Y%m%d}-{chosen}'
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({'model': fitted[chosen], 'threshold': results[chosen]['threshold'], 'version': version},
                 model_dir / 'community_filter.joblib')
-    report = {'chosen': chosen, 'version': version, 'target_recall': TARGET_RECALL, 'prevalence': PREVALENCE,
+    report = {'chosen': chosen, 'by_rule': by_rule, 'version': version,
+              'target_recall': TARGET_RECALL, 'prevalence': PREVALENCE,
               'train': len(x_train), 'val': len(x_val), 'results': results}
     (model_dir / 'community_filter.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     (data_dir / 'train_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -221,5 +228,12 @@ def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None):
     return report
 
 
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description='커뮤니티 머신러닝 1차 필터 학습과 모델 비교')
+    parser.add_argument('--model', help='규칙 대신 저장할 모델 이름 (예: svc). 비교와 보고서는 그대로 모두 작성')
+    run(model=parser.parse_args().model)
+
+
 if __name__ == '__main__':
-    run()
+    main()

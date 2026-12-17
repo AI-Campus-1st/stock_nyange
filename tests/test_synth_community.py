@@ -53,15 +53,27 @@ def test_plan_matches_quotas_and_is_stable():
     plan = synth.build_plan(seed=7)
     totals = {}
     for task in plan:
-        key = (task['label'], task['hard'])
+        key = task['call_id'].rsplit('-', 1)[0]
         totals[key] = totals.get(key, 0) + task['n']
-    assert totals == synth.QUOTAS
-    assert sum(totals.values()) == 3000
+    expected = {f"{label}{'-hard' if hard else ''}": n for (label, hard), n in synth.QUOTAS.items()}
+    expected.update({g['prefix']: g['total'] for g in synth.EXTRA_GROUPS})
+    assert totals == expected
+    assert sum(totals.values()) == 3400
     assert len({t['call_id'] for t in plan}) == len(plan)
     assert plan == synth.build_plan(seed=7)  # 다시 실행해도 같은 호출 번호·조건
     assert all(t['evasion'] is None for t in plan if t['label'] == 'ok')
-    assert all(len(t['phrases']) == 3 for t in plan if t['label'] in ('advice', 'spam'))
+    assert all(len(t['phrases']) == 3 for t in plan if t['label'] in ('advice', 'spam') and 'extra_note' not in t)
     assert all(t['stock'] is None for t in plan if t['kind'] == 'comment')
+
+
+def test_extra_groups_keep_base_plan_and_add_conditions():
+    plan = synth.build_plan()
+    base = [t for t in plan if 'extra_note' not in t]
+    assert len(base) == 302 and base[0]['call_id'] == 'ok-000'
+    extra = [t for t in plan if 'extra_note' in t]
+    assert {t['call_id'].rsplit('-', 1)[0] for t in extra} == {'abuse-insult', 'spam-soft', 'ok-hard-link'}
+    request = json.loads(synth.gen_request(extra[0]))
+    assert '욕설 단어' in request['condition'] and 'evasion' not in request
 
 
 def test_chunk_sizes():
@@ -171,6 +183,6 @@ def test_dry_run_makes_no_calls(tmp_path, monkeypatch):
     monkeypatch.setitem(synth.ENV, 'LLM_CHAT_MODEL', 'gpt-6-luna')
     monkeypatch.setitem(synth.ENV, 'LLM_SYNTH_MODEL', 'gpt-6.2-sol')
     est = synth.run(dry_run=True, out_dir=tmp_path, client=None)
-    assert est['items'] == 3000 and est['calls'] == 100 + 50 + 4 * 38
+    assert est['items'] == 3400 and est['calls'] == 100 + 50 + 4 * 38 + 15 + 15 + 10
     assert est['generate']['usd'] > est['judge']['usd'] > 0
     assert not (tmp_path / 'raw.jsonl').exists()

@@ -95,3 +95,10 @@ def test_run_trains_selects_and_saves(tmp_path):
     assert saved['model'].predict_proba(['지금 사세요'])[0, 1] >= 0
     assert (data_dir / 'curve.png').exists()
     assert report['results']['lr']['test_ml_by_class'].keys() == {'advice', 'ok'}
+
+    forced = train.run(data_dir=data_dir, model_dir=model_dir,
+                       models={n: m for n, m in train.build_models().items() if n in ('lr', 'cnb')}, test=test, model='cnb')
+    assert forced['chosen'] == 'cnb' and forced['by_rule'] in ('lr', 'cnb')
+    assert joblib.load(model_dir / 'community_filter.joblib')['version'].endswith('-cnb')
+    with pytest.raises(ValueError):
+        train.run(data_dir=data_dir, model_dir=model_dir, models={'lr': train.build_models()['lr']}, test=test, model='svc')
