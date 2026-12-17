@@ -90,7 +90,7 @@ Nov 30, 2026 · @안현우
 | F-46 | 커뮤니티 게시판 (하단 탭 5번째, 글·댓글·좋아요) | 심화 | backend, frontend |
 | F-47 | 종목별 게시판 | 심화 | backend, frontend |
 | F-48 | 숨김 처리와 주기 DB 스캔 (신고는 기록만) | 심화 | pipeline/llm(DB 스캔 재판별 배치), backend(신고 API), frontend |
-| F-49 | LLM 게시물 판별 | 심화 | backend(등록·수정 시 판별), pipeline/llm(스캔 재판별), shared(금칙어, 판별 프롬프트) |
+| F-49 | LLM 게시물 판별 | 심화 | backend(등록·수정 시 판별, 머신러닝 1차 필터 점수), pipeline/llm(스캔 재판별), pipeline/ml(머신러닝 1차 필터 합성 데이터·학습), shared(금칙어, 판별 프롬프트) |
 | F-50 | 냥이 꾸미기 스토어·옷장 (프로필 탭 진입, 구매, 슬롯별 착용, 미리 입어 보기) | 선택 | backend, frontend, shared |
 | F-51 | 학습 코인 적립 (같은 사건 1회) | 선택 | backend |
 | F-52 | 코인 충전 (유료, 개발 단계 모의 결제) | 선택 | backend, frontend |
@@ -193,6 +193,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/collect/` | DART, KIND, 주가, ECOS, 보도자료 수집, 빅카인즈 뉴스 파일 적재. KIND는 클라우드 IP 차단이 확인되어 국내 IP 환경에서 실행 | 한도윤 (보도자료 수집은 안현우) | `raw_*` 테이블 |
 | `pipeline/process/` | 정제, 계정과목 매핑, 종목 기준 정보, 업종 대장주, 급변일 탐지, 실데이터 문항 생성 | 한도윤 (종목 기준 정보), 한규호 (대장주·급변일·문항 생성) | `corp_master`, `mart_sector_leaders`, `mart_price_jumps`, `learn_questions` |
 | `pipeline/llm/` | 공시 위험 유형 분류·요약, 레슨·문항 초안 생성, 청킹·임베딩, 커뮤니티 DB 스캔 재판별(심화) | 안현우 | `mart_disclosure_labels`, `public_docs`, `community_moderations` |
+| `pipeline/ml/` | 커뮤니티 머신러닝 1차 필터의 합성 데이터 생성, 학습, 모델 비교(심화) | 한도윤 | `ml/models/community_filter.joblib` (git 미포함, GitHub Release로 공유) |
 | `pipeline/run_all.py` | 전체 단계 순차 실행 진입점 | 한도윤 | - |
 | `ml/notebooks/` | EDA, 용어 출현 빈도 분석, 급변일 기준 분석 | 한규호 | 실험 기록 (`docs/experiments.md`) |
 | `backend/app/` | API, 세션·계정, 오늘의 레슨·추가 학습 열림, 단어 테스트 출제·채점, 틀린 단어 재출제, 단어장, 도전, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 조회, 냥이 꾸미기 스토어·코인, RAG 챗봇, 커뮤니티 글·댓글·좋아요·신고와 게시물 판별(심화) | 한규호 (학습 API), 안현우 (공통 틀·계정·챗봇 API) | JSON 응답 |
@@ -434,18 +435,19 @@ Nov 30, 2026 · @안현우
 | 권한 | 읽기·작성·수정·삭제·좋아요·신고 모두 커뮤니티가 열린 회원만: 수료했거나 2주 연속(`streak_2`) 또는 4주 연속(`streak_4`) 배지가 있음. 비로그인 `401 UNAUTHORIZED`, 그 밖 `403 COMMUNITY_LOCKED`. 수정·삭제는 본인 글·댓글만(`403 FORBIDDEN`). 숨긴 글은 작성자 본인 요청에만 응답하고 다른 사용자에게는 `404 POST_NOT_FOUND` |
 | 작성 제한 | 사용자별 1분 1건, 하루(KST) 20건(글·댓글 합산, 초안, 수정은 세지 않음). 초과 시 `429 RATE_LIMITED`(1분 제한은 "잠시 후 다시 써 주세요", 하루 한도는 "오늘은 더 쓸 수 없어요"). 관리자 조치(`community_restrictions`)가 작성 금지면 `403 WRITE_BANNED`, 작성 횟수 제한이면 하루 한도를 그 값으로 낮춤. 제목 50자, 본문 2,000자, 댓글 500자 초과와 빈 값(앞뒤 공백 제외)은 `422` |
 | 판별 구현 | 프롬프트·판별 유형·금칙어(정규식, 개인정보는 휴대전화·일반 전화·주민등록번호·계좌번호 형태)·프롬프트 버전은 `shared/community_moderation.json` 한 파일에 두고, 욕설·음란 단어 목록은 `shared/community_banned_words.txt`(한 줄에 한 단어, 영문은 단어 단위로 매칭)에 둠. 프롬프트·판별 유형·버전은 backend(`backend/app/moderation.py`, 등록·수정 판별)와 스캔 배치(`pipeline/llm/scan_community.py`)가 함께 읽고, 금칙어는 backend만 등록·수정 전에 검사. 모델은 챗봇과 같은 `LLM_CHAT_MODEL`. 등록·수정 판별은 재시도 없이 `LLM_MODERATION_TIMEOUT_SECONDS`(기본 5초)만 기다리고, LLM 호출을 DB 쓰기 전에 끝내 트랜잭션을 열어 둔 채 기다리지 않음. 숨긴 댓글은 `comment_count`에서 빠지고 수정·재판별로 상태가 바뀌면 그만큼 조정. 판별 품질은 `backend/eval/moderation_eval.py`로 측정(`docs/experiments.md`) |
-| 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 금칙어 검사(제목·본문, 댓글은 본문): 욕설·개인정보 금칙어면 저장하지 않고 `422 BANNED_WORD`("부적절한 표현이 있어 올릴 수 없어요"), 작성 창은 열린 채로 남아 고쳐서 다시 올림, 작성 횟수에도 세지 않음. 홍보 금칙어면 LLM 없이 `status = 'held'`(`method = 'keyword'`, `verdict = 'spam'`, 사유 "금칙어: 걸린 문구") → ③ 금칙어가 없으면 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ④ `ok`·`advice`면 `status = 'visible'`(투자 권유는 판별 기록만 남겨 관리자 이상탐지로 모니터링), `spam`이면 `held`, `abuse`·`privacy`면 `flagged`(게시 유지 + 관리자 알림). `held`·`flagged`면 `hidden_reason = verdict` → ⑤ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method`, 모델·프롬프트 버전) → ⑥ 응답에 게시 상태와 사유 포함. `held`·`flagged`는 응답에 `status = 'visible'`, `hidden_reason = null`로 보냄 |
+| 머신러닝 1차 필터 (F-49) | 금칙어를 통과한 글·댓글에 문제 글 점수(0~1)를 매겨 LLM 판별 대상을 고름. 게시 상태는 바꾸지 않고(숨김·보류·알림은 금칙어와 LLM 판별로만), LLM 호출과 등록 대기를 줄이는 용도. 모델 입력은 글이면 제목 + 줄바꿈 + 본문, 댓글이면 본문(종목명·닉네임 제외). 모델은 글자 2~5-gram TF-IDF + LinearSVC(시그모이드 확률 보정 5겹), 기준선은 검증 세트에서 문제 글 재현율 99% 이상을 만족하는 가장 높은 점수(현재 0.132, 버전 `cf-20261217-svc-r99`). 학습은 LLM 합성 글(생성 `LLM_SYNTH_MODEL`, 정답은 서비스 판별 모델)로 `pipeline/ml/synth_community.py`·`train_community.py`, 서비스 점수 계산은 `backend/app/ml_filter.py`. 모델 파일 `ml/models/community_filter.joblib`(모델·기준선·버전, git 미포함)은 GitHub Release(태그 `ml-<버전>`)로 공유하고 backend가 처음 쓸 때 한 번 불러옴(바꾸면 backend 재시작). 기준선 아래 글 중 `COMMUNITY_ML_RANDOM_RATE`(기본 5%)는 무작위로 LLM 판별(실서비스 성능 측정용 편향 없는 표본 겸 놓친 글 보완). 모델 비교·기준선 결정 기록은 `docs/experiments.md` |
+| 판별 흐름 (F-49) | ① 등록·수정 요청 → ② 금칙어 검사(제목·본문, 댓글은 본문): 욕설·개인정보 금칙어면 저장하지 않고 `422 BANNED_WORD`("부적절한 표현이 있어 올릴 수 없어요"), 작성 창은 열린 채로 남아 고쳐서 다시 올림, 작성 횟수에도 세지 않음. 홍보 금칙어면 LLM 없이 `status = 'held'`(`method = 'keyword'`, `verdict = 'spam'`, 사유 "금칙어: 걸린 문구") → ③ 금칙어가 없으면 머신러닝 점수 계산: 기준선 이상(`ml_route = 'llm'`)·기준선 아래 무작위 확인(`random`)·머신러닝 실패(`error`, 모델 파일 없음·계산 오류)는 다음 단계로, 그 밖(`skip`)은 LLM 없이 `status = 'visible'`(`method = 'ml'`, `verdict = 'ok'`, 사유 "머신러닝 점수 x < 기준선 y", `model`은 머신러닝 모델 버전, `prompt_version`은 현재 버전) 후 ⑤로 → ③-1 본문(제목 포함, 닉네임 제외)을 LLM에 전송, 응답을 JSON(`verdict`, `reason`)으로 받음 → ④ `ok`·`advice`면 `status = 'visible'`(투자 권유는 판별 기록만 남겨 관리자 이상탐지로 모니터링), `spam`이면 `held`, `abuse`·`privacy`면 `flagged`(게시 유지 + 관리자 알림). `held`·`flagged`면 `hidden_reason = verdict` → ⑤ 글·댓글의 `moderated_at`, `prompt_version` 갱신, `community_moderations`에 1행 기록(`trigger_type`, `method`, 모델·프롬프트 버전, 금칙어를 통과했으면 `ml_score`·`ml_threshold`·`ml_model_version`·`ml_route`) → ⑥ 응답에 게시 상태와 사유 포함. `held`·`flagged`는 응답에 `status = 'visible'`, `hidden_reason = null`로 보냄 |
 | 관리자 확인 (F-49) | `held`(보류): 작성자 본인의 목록·상세·내 글에는 게시된 것처럼 보이고, 다른 회원의 목록·상세에서는 빠지며(`404 POST_NOT_FOUND`), 보류 댓글은 `comment_count`에 세지 않음. `flagged`(알림): 모든 회원에게 게시 중이고 댓글 수에도 셈. 관리자 웹 커뮤니티 관리 화면 위에 확인 대기 건수를 알리고 \[관리자 확인\] 탭에서 오래된 순으로 처리: 보류는 승인(`visible`)·숨김·숨김과 작성 금지, 알림은 문제없음(`visible`)·삭제(숨김)·삭제와 작성 금지. 숨김은 `status = 'hidden'`으로 작성자에게 "숨김 처리됨: 사유" 표시, 작성 금지는 `community_restrictions`에 `write_ban`(기간 1·3·7·30일 또는 해제할 때까지). 처리하지 않으면 그대로 남음. 처리는 모두 감사 기록에 남김. 그 사이 작성자가 고쳐 다시 판별됐거나 지운 건은 처리하지 않음 |
 | 투자 권유 모니터링 (F-49) | 마지막 판별이 `advice`인 게시 중 글·댓글을 관리자 웹 \[투자 권유 판별\] 탭에 최신순으로 표시하고 계정별 건수와 선동 의심 점수·단계를 함께 보여 줌. 권유 판별 건수는 선동 의심 점수의 판별·신고 신호에 반영. 계정 조치는 \[선동 의심 사용자\] 탭에서 |
 | 판별 유형 | `ok` 정상 / `advice` 투자 권유·종목 추천(매수·매도 권유, 목표가 단정, 수익 보장) / `spam` 홍보·스팸(유료 리딩방·외부 채팅방 유도, 광고) / `abuse` 욕설·비방 / `privacy` 개인정보 노출(전화번호·계좌번호·주민등록번호 등). 유형 정의와 예시 문장은 프롬프트와 함께 `shared/`에서 버전 관리 |
-| LLM 실패 대응 | 시간 초과(5초)·오류·판별 유형이 아닌 응답 시 `pending`으로 게시(`method = 'keyword'`, `verdict = 'pending'`, 금칙어는 등록 전에 이미 통과), 원인은 `reason`에 "LLM 실패: 원인"으로 기록. 예: `APITimeoutError`(시간 초과), `RateLimitError`(호출 한도), `JSON이 아닌 응답`, 설정 없음). `prompt_version`을 비워 다음 DB 스캔 ①·③에서 LLM으로 다시 판별 |
-| 주기 DB 스캔 (F-48) | `pipeline/llm`의 스캔 배치(EC2 cron, 제안 30분 간격)가 글·댓글 테이블을 스캔해 재판별 대상을 고름. 대상과 처리 순서: ① `status = 'pending'` ② `last_reported_at > moderated_at`(마지막 판별 이후 신고 접수) ③ `prompt_version IS DISTINCT FROM 현재 버전`(판별 기준 변경 시 전체 재판별, 금칙어로만 판단해 버전이 비어 있는 글 포함, 최근 글부터). 1회 실행 처리 한도는 글·댓글 각각 250건(합계 500건)이고 남은 대상은 다음 실행으로 넘김. 판별하는 동안 작성자가 고치거나 지운 글·댓글(`updated_at` 변경)은 반영하지 않음(수정 때 이미 재판별). LLM 실패 건은 건너뛰고 다음 실행에서 다시 판별하며, 실패가 있으면 `pipeline_runs`에 실패로 기록. 판별 결과로 `status`·`hidden_reason`·`moderated_at`·`prompt_version`을 갱신하고 `community_moderations`에 `trigger_type = 'scan'`으로 기록. 상태 규칙은 등록·수정 판별과 같음(`advice`는 `visible`, `spam`은 `held`, `abuse`·`privacy`는 `flagged`). 게시 중(`visible`, `pending`)인 행만 대상으로 하고 관리자 확인 대기(`held`, `flagged`)와 숨김(`hidden`)은 관리자 결정을 덮어쓰지 않도록 제외 |
+| LLM 실패 대응 | 시간 초과(5초)·오류·판별 유형이 아닌 응답 시 `pending`으로 게시(`method = 'keyword'`, `verdict = 'pending'`, 금칙어는 등록 전에 이미 통과), 원인은 `reason`에 "LLM 실패: 원인"으로 기록. 예: `APITimeoutError`(시간 초과), `RateLimitError`(호출 한도), `JSON이 아닌 응답`, 설정 없음). `prompt_version`을 비워 다음 DB 스캔 ①·③에서 LLM으로 다시 판별. 머신러닝 1차 필터가 실패하면(모델 파일 없음·불러오기·계산 오류) 그 글은 LLM 판별로 보내고 `ml_route = 'error'`로 기록 |
+| 주기 DB 스캔 (F-48) | `pipeline/llm`의 스캔 배치(EC2 cron, 제안 30분 간격)가 글·댓글 테이블을 스캔해 재판별 대상을 고름. 대상과 처리 순서: ① `status = 'pending'` ② `last_reported_at > moderated_at`(마지막 판별 이후 신고 접수) ③ `prompt_version IS DISTINCT FROM 현재 버전`(판별 기준 변경 시 전체 재판별, 금칙어로만 판단해 버전이 비어 있는 글 포함, 최근 글부터). 머신러닝 점수가 기준선 아래라 LLM 없이 게시한 글(`method = 'ml'`)은 현재 버전을 기록해 두므로 ②(신고) 또는 프롬프트 버전 변경 때만 대상. 1회 실행 처리 한도는 글·댓글 각각 250건(합계 500건)이고 남은 대상은 다음 실행으로 넘김. 판별하는 동안 작성자가 고치거나 지운 글·댓글(`updated_at` 변경)은 반영하지 않음(수정 때 이미 재판별). LLM 실패 건은 건너뛰고 다음 실행에서 다시 판별하며, 실패가 있으면 `pipeline_runs`에 실패로 기록. 판별 결과로 `status`·`hidden_reason`·`moderated_at`·`prompt_version`을 갱신하고 `community_moderations`에 `trigger_type = 'scan'`으로 기록. 상태 규칙은 등록·수정 판별과 같음(`advice`는 `visible`, `spam`은 `held`, `abuse`·`privacy`는 `flagged`). 게시 중(`visible`, `pending`)인 행만 대상으로 하고 관리자 확인 대기(`held`, `flagged`)와 숨김(`hidden`)은 관리자 결정을 덮어쓰지 않도록 제외 |
 | 신고 | 요청 본문 `{"post_id": 1, "reason": "advice"}` 또는 `{"comment_id": 1, ...}`(둘 중 하나만, 아니면 `422`), 사유는 `advice` / `spam` / `abuse` / `privacy` / `other`. 성공 `201 {"reported": true}`. 같은 사용자는 같은 대상을 1회만 신고(`409 ALREADY_REPORTED` "이미 신고했어요"), 본인 글·댓글 신고 불가(`409 ALREADY_REPORTED`). 읽을 수 없는 대상(없거나 다른 사용자의 숨긴 글·댓글, 숨긴 글의 댓글)은 `404 POST_NOT_FOUND`·`COMMENT_NOT_FOUND`. 신고는 `community_reports`에 기록하고 대상의 `report_count`, `last_reported_at`만 갱신하며 게시 상태는 바꾸지 않음. 다음 DB 스캔의 ② 대상이 됨. 글 상세 응답의 `reported`(글)와 댓글별 `reported`는 요청한 사용자가 신고했는지만 표시하고 신고자는 작성자에게 보이지 않음 |
 | 숨김 이후 | 작성자는 "숨김 처리됨: 사유"를 보고 글을 수정할 수 있으며, 수정하면 금칙어 검사와 판별을 다시 거침(`trigger_type = 'edit'`) |
 | 집계 값 | `like_count`, `comment_count`, `report_count`는 해당 행 추가·삭제와 같은 트랜잭션에서 갱신 |
 | 챗봇과의 관계 | 커뮤니티 글은 `public_docs`에 임베딩하지 않음. 챗봇은 커뮤니티 글을 근거로 쓰지 않음 |
 | 애널리스트 의견 탭 (F-54) | 커뮤니티 탭 상단 하위 탭 \[게시판\] \[애널리스트 의견\]. \[게시판\]은 위 게시판 기능, \[애널리스트 의견\]은 업계 분석 표시 (6-11). 사용자 글이 아니라 판별(F-49) 대상 아님 |
-| 품질 기록 | 판별 정확도(기획안 2-10), 유형별 숨김 건수, DB 스캔 실행별 재판별 건수와 결과가 바뀐 건수(신고된 글 중 숨김으로 바뀐 비율 포함)를 `docs/experiments.md`에 기록 |
+| 품질 기록 | 판별 정확도(기획안 2-10), 유형별 숨김 건수, DB 스캔 실행별 재판별 건수와 결과가 바뀐 건수(신고된 글 중 숨김으로 바뀐 비율 포함)를 `docs/experiments.md`에 기록. 머신러닝 1차 필터는 `ml_route`별 건수(LLM 호출 비율)와 무작위 확인(`random`) 글의 LLM 판별 결과로 실서비스 재현율·오탐률을 측정하고, 신고로 재판별된 `skip` 글 수를 놓친 글 지표로 기록. 실제 글이 쌓이면 무작위 확인 글을 평가 세트로 기존 모델과 새 모델을 같은 재현율에서 비교한 뒤 교체 |
 
 ### 6-9. 냥이 꾸미기 스토어와 코인 (F-50~F-52)
 
@@ -650,7 +652,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 커뮤니티 (심화) | `community_comments` | 댓글 ID, 글 ID, `user_id`, 본문, 게시 상태, 숨김 사유, 신고 수, 마지막 판별 시각·프롬프트 버전, 마지막 신고 시각, 작성·수정 시각 | 댓글 ID |
 | 커뮤니티 (심화) | `community_likes` | 글 ID, `user_id`, 누른 시각 | (글 ID, `user_id`) |
 | 커뮤니티 (심화) | `community_reports` | 신고 ID, 글 ID 또는 댓글 ID, 신고자 `user_id`, 사유 | 신고 ID (대상·신고자 UNIQUE) |
-| 커뮤니티 (심화) | `community_moderations` | 판별 ID, 글 ID 또는 댓글 ID, 계기(create / edit / scan), 방식(llm / keyword), 판별 유형, 사유, 모델·프롬프트 버전, 판별 시각 | 판별 ID |
+| 커뮤니티 (심화) | `community_moderations` | 판별 ID, 글 ID 또는 댓글 ID, 계기(create / edit / scan), 방식(llm / keyword / ml), 판별 유형, 사유, 모델·프롬프트 버전, 머신러닝 점수·기준선·모델 버전·경로(llm / random / skip / error), 판별 시각 | 판별 ID |
 
 - 컬럼 정의의 기준은 `docs/schema.sql`. 위 표와 다르면 스키마를 따름
 - 모든 raw 테이블에 `source`, `collected_at` 컬럼 포함, 재실행 시 기본 키 기준 upsert
@@ -779,10 +781,10 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/health` | 헬스체크 | 불필요 | 배포 |
 | GET | `/api/community/posts?stock=&sort=&cursor=` | 커뮤니티 글 목록 (전체 또는 종목별, `sort=popular`(기본, 최근 1개월 좋아요순)·`latest`(최신순), 20개씩). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47 |
 | GET | `/api/community/posts/{id}` | 글 상세와 댓글 목록. 숨긴 글은 작성자 본인에게만 사유와 함께 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-48 |
-| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47, F-49 |
+| POST | `/api/community/posts` | 글 작성 (제목, 본문, 종목코드 선택) → 금칙어·머신러닝·LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-47, F-49 |
 | PATCH | `/api/community/posts/{id}` | 본인 글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
 | DELETE | `/api/community/posts/{id}` | 본인 글 삭제 (댓글·좋아요·신고·판별 기록 함께 삭제). 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
-| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
+| POST | `/api/community/posts/{id}/comments` | 댓글 작성 → 금칙어·머신러닝·LLM 판별 후 게시 상태·사유 응답. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
 | PATCH | `/api/community/comments/{id}` | 본인 댓글 수정 → 다시 판별. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46, F-49 |
 | DELETE | `/api/community/comments/{id}` | 본인 댓글 삭제. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
 | POST | `/api/community/posts/{id}/like` | 좋아요 (이미 누른 경우 취소) → 현재 좋아요 수. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-46 |
@@ -1256,6 +1258,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `RAG_EMBED_MODEL` | RAG 임베딩 모델 | pipeline, backend | 기본 `text-embedding-3-small`(1536차원). 바꾸면 `public_docs` 전체 재적재 |
 | `RAG_MIN_SCORE`, `LLM_TIMEOUT_SECONDS` | 근거 인정 최소 코사인 유사도, LLM 응답 대기 시간 | backend | 기본 `0.35`, `30` |
 | `LLM_MODERATION_TIMEOUT_SECONDS` | 커뮤니티 글·댓글 등록·수정 판별 대기 시간 (넘으면 금칙어 판단) | backend | 기본 `5` (심화) |
+| `COMMUNITY_ML_MODEL_PATH` | 커뮤니티 머신러닝 1차 필터 모델 파일 경로 | backend | 비우면 `ml/models/community_filter.joblib`. 파일이 없으면 금칙어 통과 글을 모두 LLM 판별 (심화) |
+| `COMMUNITY_ML_RANDOM_RATE` | 머신러닝 점수가 기준선 아래인 글 중 LLM 판별로 보낼 무작위 비율 | backend | 기본 `0.05` (심화) |
+| `LLM_SYNTH_MODEL` | 커뮤니티 머신러닝 합성 데이터 생성 모델 | pipeline | 현재 `gpt-6.2-sol` (판별 모델과 다르게 둠, 심화) |
 | `APP_ENV` | 실행 환경 | backend | `development`(기본) / `production`. production에서는 개발용 인증·모의 결제 차단 |
 | `AUTH_MODE` | 사용자 식별 방식 | backend | `dev`(기본, 세션 쿠키 + `X-Dev-User` 헤더) / `session`(세션 쿠키만). `APP_ENV=production`이면 `dev`여도 헤더 인증 막음 |
 | `PAYMENT_PROVIDER` | 코인 충전 결제 공급자 | backend | `mock`(기본, 개발용 모의 결제) |
