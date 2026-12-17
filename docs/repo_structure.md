@@ -21,6 +21,7 @@
 │   ├── collect/            #   DART, KIND, 주가·지수(금융위원회 API, pykrx), 기업기본정보, 보도자료, 애널리스트 리포트, 용어 난이도 검색량 수집, 원천 적재(load_raw.py)
 │   ├── process/            #   업종 대장주, 급변일·주가 조정 사건, 공시 규칙 라벨, 레슨 묶음, 단어 문항 검사·적재(word_questions.py), 도전 자료 세트, 실데이터 문항 생성(build_questions.py)
 │   ├── llm/                #   RAG 자료 청킹·임베딩 적재(rag_index.py), 애널리스트 요약, 커뮤니티 재판별. 공시 위험 유형 분류·요약은 예정
+│   ├── ml/                 #   커뮤니티 머신러닝 1차 필터용 합성 데이터 생성(synth_community.py)
 │   └── run_all.py          #   주기별(daily / weekly / community) 단계 순차 실행
 ├── ml/                     # 분석
 │   └── notebooks/          #   급변일 기준 분석 등
