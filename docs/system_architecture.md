@@ -20,13 +20,13 @@
 flowchart LR
     subgraph SRC[외부 데이터]
         S1[DART OpenAPI<br/>재무제표·공시]
-        S2[공공데이터포털<br/>주가·기업정보]
+        S2[공공데이터포털<br/>주가·지수·기업정보]
         S3[KRX KIND<br/>관리종목·시장조치]
         S4[금융위·금감원·거래소<br/>정부·정책 보도자료]
         S5[한국은행 ECOS<br/>국고채 금리 예시]
         S6[FinanceDataReader<br/>상장폐지]
         S7[빅카인즈<br/>과거 뉴스 파일 1회]
-        S8[pykrx<br/>과거 수정주가·KOSPI 지수]
+        S8[pykrx<br/>과거 수정주가·2015~2019 지수]
     end
 
     subgraph PIPE[배치 파이프라인 pipeline/]
