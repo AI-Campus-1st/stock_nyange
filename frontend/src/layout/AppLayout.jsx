@@ -2,7 +2,8 @@
 // - 헤더(서비스명, 보유 코인, 계정 설정 톱니바퀴 버튼), 체험 모드 안내 바, 본문, 푸터(데이터 기준 시점, 면책 문구), 플로팅 챗봇 버튼
 // - variant="tabs": 하단 탭 바·챗봇 버튼 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바·챗봇 버튼 없이 [닫기]
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+// - 새 비밀번호 설정(POP-08)이 필요하면 계정 화면으로 이동 (다른 API가 403 PASSWORD_CHANGE_REQUIRED라 다른 화면은 쓸 수 없음)
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { IconClose, IconSettings } from '../components/icons.jsx'
 import { Offline } from '../components/StatusView.jsx'
@@ -15,7 +16,7 @@ import TabBar from './TabBar.jsx'
 export const DISCLAIMER = '주식 공부를 돕는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
 
 export default function AppLayout({ variant = 'tabs' }) {
-  const { isLoggedIn } = useAuth()
+  const { isLoggedIn, mustChangePassword } = useAuth()
   const online = useOnline()
   const dataStatus = useDataStatus()
   const navigate = useNavigate()
@@ -27,6 +28,8 @@ export default function AppLayout({ variant = 'tabs' }) {
     if (window.history.state?.idx > 0) navigate(-1)
     else navigate('/learn', { replace: true })
   }
+
+  if (mustChangePassword && location.pathname !== '/account') return <Navigate to="/account" replace />
 
   return (
     <div className={`shell shell-${variant}`}>

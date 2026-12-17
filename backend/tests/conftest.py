@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app import models  # noqa: F401
 from app.db import Base, get_db
 from app.main import app
+from app.moderation import get_moderation_llm
 from app.payments import MockPaymentProvider, get_payment_provider
 from app.store import catalog
 
@@ -36,6 +37,7 @@ def client(db_session):
 
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[get_payment_provider] = MockPaymentProvider
+    app.dependency_overrides[get_moderation_llm] = lambda: None  # 실제 LLM 호출 금지. 판별 테스트는 가짜 LLM으로 교체
     with_header = TestClient(app, headers={'X-Dev-User': 'tester'})
     yield with_header
     app.dependency_overrides.clear()

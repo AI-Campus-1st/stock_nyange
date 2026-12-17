@@ -5,6 +5,7 @@
   | 용어 사전 | lesson | glossary:<용어>:<분류> | 1개 |
   | 학습 문항 | lesson | question:<문항 ID> | 1개 (지문·보기·정답·해설) |
   | 공시 본문 | disclosure | 접수번호 14자리 | 본문 길이에 따라 여러 개 |
+  | 공시 항목 표 | disclosure | <접수번호>:table | 1~2개 (번호 항목 표만 모음) |
   | 보도자료 | press | <출처>:<게시물 키> | 본문 길이에 따라 여러 개 |
 - 긴 본문 청킹: 줄 단위로 모아 CHUNK_CHARS 이하로 자르고, 앞 청크의 끝 OVERLAP_CHARS를 다음 청크 앞에 겹쳐 붙임.
   모든 청크 맨 앞에 제목 줄을 붙여, 청크만 따로 검색돼도 어느 문서인지 알 수 있게 함
@@ -13,12 +14,15 @@
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 CHUNK_CHARS = 900
 OVERLAP_CHARS = 150
 MAX_CHUNKS_PER_DOC = 40   # 아주 긴 공시(정기보고서 등)의 임베딩 비용 상한
+TABLE_LINE_CHARS = 120   # 항목 표에 넣는 줄 최대 길이 (긴 정관·약정 문구는 제외)
+MIN_TABLE_LINES = 3      # 번호 항목 줄이 이보다 적으면 항목 표 문서를 만들지 않음
 ATTACHMENT_SOURCES = {'krx'}  # 첨부 추출 텍스트를 RAG 문서에 넣는 보도자료 출처
 
 CHAPTER_BY_CATEGORY = {'주식·시장': 1, '금융·경제': 2, '기업·공시': 3}
@@ -94,12 +98,21 @@ def _choice_text(choice) -> str:
 
 
 def question_doc(row: dict, today: date) -> RagDoc:
-    '''검수 완료 문항 (지문·보기·정답·해설). 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재'''
-    label = row.get('term') or row['qtype']
+    '''검수 완료 문항 (문제·보기·정답·해설·지문). 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재
+    - 정답이 보기 번호면 보기 글을 함께 씀 ("정답: 1번 (…)")
+    - 심화 문제는 세트 지문(passage, set_title)을 맨 뒤에 붙임. 청크가 나뉘어도 첫 청크에 문제·정답·해설이 남게 함'''
+    # 한 세트에 문항이 여러 개라 세트 안 순번을 붙여 출처 카드 제목을 구분
+    set_label = f'{row["set_title"]} {row["set_seq"]}번' if row.get('set_title') and row.get('set_seq') else row.get('set_title')
+    label = row.get('term') or set_label or row['qtype']
+    choices = [_choice_text(c) for c in row.get('choices') or []]
     lines = [f'[학습 문항] {row["chapter_no"]}장 · {label}', f'문제: {row["prompt"]}']
-    for i, choice in enumerate(row.get('choices') or [], start=1):
-        lines.append(f'보기 {i}: {_choice_text(choice)}')
-    lines += [f'정답: {row["answer"]}', f'해설: {row["explanation"]}']
+    lines += [f'보기 {i}: {c}' for i, c in enumerate(choices, start=1)]
+    answer = str(row['answer']).strip()
+    if answer.isdigit() and 1 <= int(answer) <= len(choices):
+        answer = f'{answer}번 ({choices[int(answer) - 1]})'
+    lines += [f'정답: {answer}', f'해설: {row["explanation"]}']
+    if row.get('passage'):
+        lines.append(f'지문: {row["passage"]}')
     reviewed = row.get('reviewed_at')
     return RagDoc(kind='question', source_type='lesson', source_key=f'question:{row["question_id"]}',
                   title=f'학습 문항: {label}', url=f'/questions/{row["question_id"]}',
@@ -120,6 +133,39 @@ def disclosure_doc(row: dict) -> RagDoc | None:
                   title=f'{row["corp_name"]} {row["report_nm"]}', url=DART_URL.format(row['rcept_no']),
                   published_at=row['rcept_dt'], chunks=chunk_text(body, header), corp_code=row['corp_code'],
                   publisher=f'{row["corp_name"]} (DART 전자공시)', metadata=meta)
+
+
+ITEM_LINE = re.compile(r'^(\d+(?:-\d+)?)\.\s*([^|]+?)\s*\|')
+
+
+def table_lines(body: str) -> list[str]:
+    '''공시 본문의 번호 항목 표 줄(6. 신주 발행가액 | 보통주식 (원) | 16,000)만 모음
+
+    - 번호 없이 이어지는 줄(기타주식 (원) | 5,009)은 앞 번호 항목 이름을 붙임 (항목 이름과 값이 따로 읽히지 않게)
+    - ※로 시작하는 부속 설명 뒤의 줄은 다음 번호 항목이 나올 때까지 항목 이름을 붙이지 않고 버림
+    '''
+    out, item = [], None
+    for line in (ln.strip() for ln in body.splitlines()):
+        m = ITEM_LINE.match(line)
+        if m:
+            item = f'{m.group(1)}. {m.group(2)}'
+        elif line.startswith('※'):
+            item = None
+        if item is None or '|' not in line or len(line) > TABLE_LINE_CHARS:
+            continue
+        out.append(line if m else f'{item} > {line}')
+    return out
+
+
+def disclosure_table_doc(row: dict) -> RagDoc | None:
+    '''공시의 번호 항목 표만 모은 검색 문서. 긴 조문 뒤로 밀린 발행가액 같은 값이 요약 표 청크에서 빠지는 문제 보완'''
+    lines = table_lines(row.get('body') or '')
+    if len(lines) < MIN_TABLE_LINES:
+        return None
+    doc = disclosure_doc(row)
+    header = f'[공시 항목 표] {row["corp_name"]} {row["report_nm"]} ({row["rcept_dt"].isoformat()})'
+    return replace(doc, kind='disclosure_table', source_key=f'{row["rcept_no"]}:table',
+                   chunks=chunk_text('\n'.join(lines), header, overlap=0, max_chunks=2))
 
 
 def press_doc(row: dict) -> RagDoc | None:

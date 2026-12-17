@@ -20,7 +20,7 @@ import pandas as pd
 import requests
 from dotenv import load_dotenv
 
-URL = 'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo'
+URL = 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2'
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'daily'
 COLUMNS = ['basDt', 'srtnCd', 'itmsNm', 'mrktCtg', 'clpr', 'mkp', 'hipr', 'lopr', 'trqu', 'trPrc',

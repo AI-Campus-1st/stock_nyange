@@ -1,11 +1,11 @@
-'''ORM 모델 (docs/schema.sql의 사용자·세션·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표, 챕터·레슨·진행 기록·수료, 수료 보상·모의 계좌 테이블과 같은 구조)'''
+'''ORM 모델 (docs/schema.sql의 사용자·세션·로그인 시도·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, SmallInteger,
-                        String, Text, UniqueConstraint)
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric,
+                        SmallInteger, String, Text, UniqueConstraint, func)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,10 +28,30 @@ class User(Base):
     nickname: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='active', nullable=False)  # active / suspended (관리자 정지)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 임시 비밀번호 발급 후 TRUE
+    temp_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (마이그레이션 0013)
+Index('uq_users_nickname_lower', func.lower(User.nickname), unique=True)
+
+
+class LoginAttempt(Base):
+    '''로그인 실패 기록: 최근 실패 수로 닉네임·IP별 로그인 차단 (app/accounts.py)'''
+
+    __tablename__ = 'login_attempts'
+    __table_args__ = (Index('idx_login_attempts_nickname', 'nickname_key', 'attempted_at'),
+                      Index('idx_login_attempts_ip', 'ip', 'attempted_at'))
+
+    attempt_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    nickname_key: Mapped[str] = mapped_column(String(30), nullable=False)  # 입력한 닉네임의 소문자
+    ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 
 class ServerSession(Base):
-    '''서버 세션: 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
+    '''서버 세션: 로그인 상태(user_id, app/auth.py), 챗봇 대화 맥락(data.chat)과 문제 풀이 중 챗봇 잠금(data.quiz_lock_until) 보관'''
 
     __tablename__ = 'sessions'
 
@@ -165,7 +185,7 @@ class PipelineRun(Base):
 
     __tablename__ = 'pipeline_runs'
     __table_args__ = (
-        CheckConstraint("schedule IN ('daily', 'weekly', 'local')", name='ck_pipeline_runs_schedule'),
+        CheckConstraint("schedule IN ('daily', 'weekly', 'community', 'local')", name='ck_pipeline_runs_schedule'),
         CheckConstraint("status IN ('running', 'success', 'failed')", name='ck_pipeline_runs_status'),
     )
 
@@ -202,6 +222,7 @@ class MartAnalystSummary(Base):
 
     summary_date: Mapped[date] = mapped_column(Date, primary_key=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
+    headline: Mapped[str | None] = mapped_column(String(60))  # 한 줄 요약. 검사 실패면 NULL
     sectors: Mapped[list] = mapped_column(JsonData, nullable=False)
     source_start: Mapped[date] = mapped_column(Date, nullable=False)
     llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -232,6 +253,77 @@ class StockSector(Base):
     market_cap: Mapped[int | None] = mapped_column(Numeric(20, 0))
 
 
+class MartSectorTrend(Base):
+    '''업종 트렌드 지표 (파이프라인 sector_trend 적재, 백엔드는 조회만). 수익률은 비율(0.128 = 12.8%)'''
+
+    __tablename__ = 'mart_sector_trend'
+
+    base_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    market: Mapped[str] = mapped_column(String(10), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, primary_key=True)
+    sector_size: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    leader_return_1m: Mapped[float | None] = mapped_column(Float)
+    market_return_1m: Mapped[float | None] = mapped_column(Float)
+    excess_return_1m: Mapped[float | None] = mapped_column(Float)
+    leader_return_3m: Mapped[float | None] = mapped_column(Float)
+    market_return_3m: Mapped[float | None] = mapped_column(Float)
+    excess_return_3m: Mapped[float | None] = mapped_column(Float)
+    leader_return_6m: Mapped[float | None] = mapped_column(Float)
+    market_return_6m: Mapped[float | None] = mapped_column(Float)
+    excess_return_6m: Mapped[float | None] = mapped_column(Float)
+    trend_1m: Mapped[str | None] = mapped_column(String(10))
+    trend_3m: Mapped[str | None] = mapped_column(String(10))
+    trend_6m: Mapped[str | None] = mapped_column(String(10))
+
+
+class RawCorpCode(Base):
+    '''DART 고유번호 ↔ 종목코드 (파이프라인 적재, 백엔드는 재무비율 조회용으로 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_corp_codes'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    corp_name: Mapped[str] = mapped_column(Text, nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+
+
+class RawFinancial(Base):
+    '''DART 재무제표 계정 1행 (파이프라인 적재, 백엔드는 대장주 비교 재무비율 계산에 필요한 열만 매핑)'''
+
+    __tablename__ = 'raw_financials'
+
+    corp_code: Mapped[str] = mapped_column(String(8), primary_key=True)
+    bsns_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    reprt_code: Mapped[str] = mapped_column(String(5), primary_key=True)
+    fs_div: Mapped[str] = mapped_column(String(3), primary_key=True)
+    sj_div: Mapped[str] = mapped_column(String(5), primary_key=True)
+    row_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(Text)
+    account_nm: Mapped[str] = mapped_column(Text, nullable=False)
+    thstrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    frmtrm_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    rcept_no: Mapped[str] = mapped_column(String(14), nullable=False)
+
+
+class Glossary(Base):
+    '''용어 사전 (load_raw.py glossary·관리자 웹이 작성, 백엔드는 조회만). 같은 용어가 분류마다 따로 있을 수 있어 (용어, 분류)가 기본 키'''
+
+    __tablename__ = 'glossary'
+    __table_args__ = (CheckConstraint("max_level IN ('하수', '중수', '고수')", name='ck_glossary_max_level'),)
+
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    subcategory: Mapped[str | None] = mapped_column(String(30))
+    english: Mapped[str | None] = mapped_column(String(120))
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    source_hint: Mapped[str | None] = mapped_column(Text)
+    card: Mapped[dict | None] = mapped_column(JsonData)
+    frequency: Mapped[int | None] = mapped_column(Integer)
+    max_level: Mapped[str | None] = mapped_column(String(4))
+    source: Mapped[str | None] = mapped_column(Text)  # 쉬운 풀이의 출처 ('; '로 병기)
+    quiz_target: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # 레슨·단어 문항 출제 대상 여부
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class LearnChapter(Base):
     __tablename__ = 'learn_chapters'
 
@@ -255,6 +347,53 @@ class LearnLesson(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(30))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+
+class LearnLessonWord(Base):
+    '''레슨의 단어 (1레슨 최대 5개, word_no = 카드 순서). 같은 분류 안에서 한 단어는 한 레슨에서만 배움'''
+
+    __tablename__ = 'learn_lesson_words'
+    __table_args__ = (UniqueConstraint('term', 'category'),)
+
+    lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'), primary_key=True)
+    word_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    term: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
+class UserWord(Base):
+    '''회원별 단어 학습 상태: untested(테스트 전) / retry(다시 나올 예정) / correct(맞힘)'''
+
+    __tablename__ = 'user_words'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    learned_on: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='untested', nullable=False)
+    correct_count: Mapped[int] = mapped_column(SmallInteger, default=0, nullable=False)
+    wrong_count: Mapped[int] = mapped_column(SmallInteger, default=0, nullable=False)
+    last_answered_on: Mapped[date | None] = mapped_column(Date)
+    last_wrong_on: Mapped[date | None] = mapped_column(Date)
+    retry_question_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_questions.question_id'))
+
+
+
+class UserWordAnswer(Base):
+    '''단어 테스트 답안 기록 (단어장 테스트 기록). 기록에 반영된 답안만, 단어마다 하루 1행'''
+
+    __tablename__ = 'user_word_answers'
+    __table_args__ = (
+        ForeignKeyConstraint(['user_id', 'term', 'category'],
+                             ['user_words.user_id', 'user_words.term', 'user_words.category'], ondelete='CASCADE'),
+        CheckConstraint("result IN ('correct', 'wrong', 'skipped')", name='ck_user_word_answers_result'),
+    )
+
+    user_id: Mapped[int] = mapped_column(BigId, primary_key=True)
+    term: Mapped[str] = mapped_column(Text, primary_key=True)
+    category: Mapped[str] = mapped_column(String(20), primary_key=True)
+    solved_on: Mapped[date] = mapped_column(Date, primary_key=True)
+    question_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='SET NULL'))
+    result: Mapped[str] = mapped_column(String(10), nullable=False)
 
 class UserLearning(Base):
     '''경험치·레벨·배지·수료일 (수료일만 레슨 완료 API가 기록)'''
@@ -306,3 +445,252 @@ class UserMockHolding(Base):
     grant_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False)
     grant_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     shares: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+
+
+class WithdrawalSurvey(Base):
+    '''탈퇴 사유 설문 (회원탈퇴 API가 저장, 관리자 웹이 집계). 회원 ID 없이 익명 저장'''
+
+    __tablename__ = 'withdrawal_surveys'
+
+    survey_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    reasons: Mapped[list] = mapped_column(JSON().with_variant(ARRAY(Text), 'postgresql'), default=list, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    member_days: Mapped[int] = mapped_column(Integer, nullable=False)  # 가입 후 경과 일수
+    lessons_completed: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    course_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_chapter: Mapped[int | None] = mapped_column(SmallInteger)  # 마지막으로 완료한 레슨의 챕터
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class BugReport(Base):
+    '''버그 제보 (회원 앱이 등록, 관리자 웹이 상태·메모 관리). 회원 행이 지워져도 제보는 남고 user_id만 NULL
+    - assignee_id는 관리자 계정(admin_users, 관리자 웹 전용) 참조. 백엔드는 쓰지 않아 외래 키 없이 매핑
+    '''
+
+    __tablename__ = 'bug_reports'
+    __table_args__ = (
+        CheckConstraint("category IN ('error', 'display', 'content', 'other')", name='ck_bug_reports_category'),
+        CheckConstraint("status IN ('new', 'in_progress', 'resolved', 'wontfix')", name='ck_bug_reports_status'),
+    )
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='SET NULL'))
+    screen: Mapped[str | None] = mapped_column(String(30))
+    category: Mapped[str] = mapped_column(String(10), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    app_version: Mapped[str | None] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(12), default='new', nullable=False)
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    admin_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LearnQuestion(Base):
+    '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 레슨 출제·채점과 문항 신고에 쓰는 열만 매핑
+    - 단어 문항(purpose = 'word')은 term·term_category로 용어 사전(glossary)과 연결
+    - reviewed = FALSE면 출제하지 않음
+    - paused = TRUE면 검수 여부와 관계없이 출제하지 않음 (관리자 웹 출제 중지)
+    '''
+
+    __tablename__ = 'learn_questions'
+
+    question_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False)  # word / challenge
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    term: Mapped[str | None] = mapped_column(Text)
+    term_category: Mapped[str | None] = mapped_column(String(20))
+    set_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('learn_challenge_sets.set_id', ondelete='CASCADE'))
+    set_seq: Mapped[int | None] = mapped_column(SmallInteger)  # 자료 세트 안 문항 순서
+    level: Mapped[str | None] = mapped_column(String(4))
+    stage: Mapped[str | None] = mapped_column(String(10))  # 인식 / 이해 / 적용 / 해석
+    prereq_terms: Mapped[list | None] = mapped_column(JSON().with_variant(ARRAY(Text), 'postgresql'))  # 선수 용어
+    qtype: Mapped[str] = mapped_column(String(30), nullable=False)
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    materials: Mapped[dict | None] = mapped_column(JsonData)
+    choices: Mapped[list | None] = mapped_column(JsonData)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)  # 정답 보기 번호('1'부터)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict | None] = mapped_column(JsonData)  # 정답 근거 (passage_quote 등)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    case_key: Mapped[str | None] = mapped_column(String(80))  # 같은 사례 재출제 간격 관리용
+    auto_check: Mapped[dict | None] = mapped_column(JsonData)  # 자동 검사 결과 {'errors', 'warnings'}
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 관리자 출제 중지
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class LearnChallengeSet(Base):
+    '''도전 자료 세트 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 세트 문항은 learn_questions.set_id로 연결'''
+
+    __tablename__ = 'learn_challenge_sets'
+
+    set_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    chapter_no: Mapped[int] = mapped_column(SmallInteger, ForeignKey('learn_chapters.chapter_no'), nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    passage: Mapped[str] = mapped_column(Text, nullable=False)
+    passage_format: Mapped[str] = mapped_column(String(10), default='text', nullable=False)  # text / list
+    source_type: Mapped[str] = mapped_column(String(20), nullable=False)  # disclosure / press
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    source_title: Mapped[str | None] = mapped_column(Text)
+    publisher: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[date | None] = mapped_column(Date)
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class UserChallengeAttempt(Base):
+    '''도전 문항 풀이 기록. 횟수 제한이 없어 제출할 때마다 1행'''
+
+    __tablename__ = 'user_challenge_attempts'
+    __table_args__ = (Index('idx_user_challenge_attempts_user', 'user_id', 'answered_at'),)
+
+    attempt_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class QuestionReport(Base):
+    '''문항 이의 신고 (문항 카드 "문제가 이상해요", 관리자 웹이 상태·메모 관리). 같은 회원은 같은 문항을 1번만 신고
+    - assignee_id는 관리자 계정(admin_users, 관리자 웹 전용) 참조. 백엔드는 쓰지 않아 외래 키 없이 매핑
+    '''
+
+    __tablename__ = 'question_reports'
+    __table_args__ = (
+        UniqueConstraint('question_id', 'user_id', name='uq_question_reports_question_user'),
+        CheckConstraint("reason IN ('wrong_answer', 'ambiguous_choices', 'data_mismatch', 'other')",
+                        name='ck_question_reports_reason'),
+        CheckConstraint("status IN ('new', 'in_progress', 'resolved', 'wontfix')", name='ck_question_reports_status'),
+    )
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             nullable=False)
+    user_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='SET NULL'))
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(12), default='new', nullable=False)
+    assignee_id: Mapped[int | None] = mapped_column(BigInteger)
+    admin_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserActivityDay(Base):
+    '''회원별 활동일 (한국 시간 날짜). 로그인 상태의 API 요청마다 기록, 관리자 웹 사용자 통계(DAU·이탈 등)의 기준'''
+
+    __tablename__ = 'user_activity_days'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    activity_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+# ---------- 커뮤니티 (F-46~F-49, 테이블은 마이그레이션 0001·0002) ----------
+# 글을 지우면 댓글·좋아요·신고·판별 기록은 DB의 ON DELETE CASCADE로 함께 삭제
+
+class CommunityPost(Base):
+    '''커뮤니티 글. 종목을 지정하면 종목별 게시판에도 표시'''
+
+    __tablename__ = 'community_posts'
+    __table_args__ = (Index('idx_community_posts_list', 'status', 'created_at'),
+                      Index('idx_community_posts_user', 'user_id', 'created_at'))
+
+    post_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    stock_code: Mapped[str | None] = mapped_column(String(12))
+    title: Mapped[str] = mapped_column(String(50), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)  # visible / pending / flagged / held / hidden
+    hidden_reason: Mapped[str | None] = mapped_column(String(10))  # advice / spam / abuse / privacy
+    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    last_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityComment(Base):
+    '''커뮤니티 댓글 (1단계 댓글만)'''
+
+    __tablename__ = 'community_comments'
+    __table_args__ = (Index('idx_community_comments_post', 'post_id', 'created_at'),)
+
+    comment_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'), nullable=False)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)
+    hidden_reason: Mapped[str | None] = mapped_column(String(10))
+    report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    last_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityLike(Base):
+    '''좋아요: 글 1개당 회원 1회, 다시 누르면 행 삭제(취소)'''
+
+    __tablename__ = 'community_likes'
+
+    post_id: Mapped[int] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'),
+                                         primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityReport(Base):
+    '''글·댓글 신고 1건. 같은 회원은 같은 대상을 1회만 (DB 부분 UNIQUE 인덱스, 마이그레이션 0001)'''
+
+    __tablename__ = 'community_reports'
+
+    report_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'))
+    comment_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_comments.comment_id', ondelete='CASCADE'))
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)  # 신고자
+    reason: Mapped[str] = mapped_column(String(10), nullable=False)  # advice / spam / abuse / privacy / other
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityModeration(Base):
+    '''글·댓글 판별 기록 1건 (등록·수정·주기 DB 스캔마다 1행)'''
+
+    __tablename__ = 'community_moderations'
+
+    moderation_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'))
+    comment_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_comments.comment_id', ondelete='CASCADE'))
+    trigger_type: Mapped[str] = mapped_column(String(10), nullable=False)  # create / edit / scan
+    method: Mapped[str] = mapped_column(String(10), nullable=False)  # llm / keyword
+    verdict: Mapped[str] = mapped_column(String(10), nullable=False)  # ok / advice / spam / abuse / privacy / pending
+    reason: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(String(50))
+    prompt_version: Mapped[str | None] = mapped_column(String(20))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class CommunityRestriction(Base):
+    '''관리자가 내린 커뮤니티 조치 (경고 / 작성 횟수 제한 / 작성 금지). 백엔드는 작성 제한 확인에만 조회'''
+
+    __tablename__ = 'community_restrictions'
+
+    restriction_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    kind: Mapped[str] = mapped_column(String(15), nullable=False)  # warning / write_limit / write_ban
+    daily_limit: Mapped[int | None] = mapped_column(SmallInteger)  # write_limit일 때 하루 작성 수
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

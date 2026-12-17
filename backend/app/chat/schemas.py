@@ -1,21 +1,21 @@
 '''챗봇 API 요청·응답 형식'''
 
-from pydantic import BaseModel, Field
-
-from app.chat.guard import MAX_QUESTION_CHARS
+from pydantic import BaseModel
 
 
 class ChatIn(BaseModel):
-    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+    # 길이는 서비스(service.ask)가 앞뒤 공백을 지운 뒤 확인: 빈 질문 EMPTY_QUESTION, 500자 초과 QUESTION_TOO_LONG
+    question: str
+    web_search: bool = False  # 근거 없음 답변의 [일반 정보 찾아보기] 버튼 요청 (#257)
 
 
 class SourceCard(BaseModel):
     n: int                    # LLM에 넘긴 근거 번호
-    source_type: str          # lesson / disclosure / press
-    label: str                # 학습 자료 / 공시 / 보도자료
+    source_type: str          # lesson / disclosure / press / web
+    label: str                # 학습 자료 / 공시 / 보도자료 / 웹 검색
     title: str
     publisher: str | None
-    published_at: str
+    published_at: str         # 웹 검색 출처는 날짜가 없어 빈 문자열
     url: str
 
 
@@ -29,7 +29,7 @@ class TermNote(BaseModel):
 
 class ChatOut(BaseModel):
     answer: str
-    answer_type: str          # answer / general / no_evidence / advice / off_topic / app_help
+    answer_type: str          # answer / general / no_evidence / web / advice / off_topic / app_help
     sources: list[SourceCard]
     term_notes: list[TermNote] = []  # 사전으로 바로 답한 경우에만 값이 있음
     remaining_today: int

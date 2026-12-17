@@ -21,7 +21,8 @@ INPUTS.append({'sector': '은행', 'opinions': [{'broker': '미래에셋증권',
                                          'title': '은행 (중립/유지)'}]})
 GOOD = {'overview': '이번 달에는 비중확대 의견이 많았어요.',
         'groups': [{'group': 2, 'text': '미래에셋증권은 은행을 중립으로 봤어요.'},
-                   {'group': 1, 'text': '미래에셋증권은 반도체, 통신장비를 비중확대로 봤어요.'}]}
+                   {'group': 1, 'text': '미래에셋증권은 반도체, 통신장비를 비중확대로 봤어요.'}],
+        'headline': '미래에셋증권은 반도체·통신장비 등을 비중확대로 봤어요'}
 
 
 def test_group_inputs_merges_same_opinion_overweight_first():
@@ -52,6 +53,22 @@ def test_check_builds_one_sentence_per_group_in_order():
 def test_check_rejects_rule_violations(result):
     with pytest.raises(ValueError):
         summary.check(result, summary.group_inputs(INPUTS))
+
+
+def test_check_headline_keeps_valid_sentence():
+    assert summary.check_headline(GOOD) == GOOD['headline']
+    assert summary.check_headline({**GOOD, 'headline': '  ' + GOOD['headline'] + ' '}) == GOOD['headline']
+
+
+@pytest.mark.parametrize('headline', [
+    None,  # 빠짐
+    '',  # 빈 문장
+    '가' * 61,  # 60자 초과
+    '반도체를 매수하세요',  # 권유
+    '첫 문장이에요\n둘째 문장이에요',  # 여러 줄
+])
+def test_check_headline_returns_none_on_violation(headline):
+    assert summary.check_headline({**GOOD, 'headline': headline}) is None
 
 
 def test_months_before_matches_backend_rule():
@@ -106,9 +123,18 @@ def test_run_sends_only_public_fields_and_saves(monkeypatch):
     summary.run(today=date(2026, 12, 7), client=client)
     sent = json.loads(client.requests[0]['messages'][1]['content'])
     assert sent == summary.group_inputs(INPUTS)  # 업종명·증권사명·의견·발표일·제목만
-    day, text, sectors, start, model, version = conn.saved[0]
-    assert (day, start, model, version) == (date(2026, 12, 7), date(2026, 11, 7), 'test-model', 'analyst-v2')
+    day, text, headline, sectors, start, model, version = conn.saved[0]
+    assert (day, start, model, version) == (date(2026, 12, 7), date(2026, 11, 7), 'test-model', 'analyst-v3')
     assert sectors.obj == ['반도체', '통신장비', '은행'] and len(text.splitlines()) == 3
+    assert headline == GOOD['headline']
+
+
+def test_run_saves_summary_without_bad_headline(monkeypatch):
+    conn, client = FakeConn(ROWS), FakeClient({**GOOD, 'headline': '가' * 61})
+    monkeypatch.setattr(summary, 'connect', lambda: conn)
+    monkeypatch.setitem(summary.ENV, 'LLM_CHAT_MODEL', 'test-model')
+    summary.run(today=date(2026, 12, 7), client=client)
+    assert conn.saved[0][1].startswith('이번 달에는') and conn.saved[0][2] is None  # 요약본은 저장, 한 줄 요약만 NULL
 
 
 def test_run_skips_llm_when_no_sector(monkeypatch):

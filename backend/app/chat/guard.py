@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 
 MAX_QUESTION_CHARS = 500
+MAX_KEYWORDS = 3  # 키워드 검색에 쓰는 핵심 단어 최대 수
 
 # 매매 판단·추천·가격 전망을 묻는 표현 (예: 사도 돼?, 팔까, 매수 타이밍, 추천 종목, 오를까)
 ADVICE_PATTERN = re.compile(
@@ -27,6 +28,7 @@ class Route:
     kind: str            # concept(개념 설명) / fact(회사·제도 사실)
     stock: str | None    # 회사명 또는 6자리 종목코드
     search_query: str    # 대화 맥락을 반영한 검색 질문
+    keywords: tuple[str, ...] = ()  # 근거 본문에 그대로 나올 핵심 단어 (키워드 검색용)
 
 
 def is_advice_text(question: str) -> bool:
@@ -46,9 +48,11 @@ def parse_route(raw: dict, question: str) -> Route:
     stock = stock.strip()[:40] if isinstance(stock, str) and stock.strip() else None
     query = raw.get('search_query')
     query = query.strip()[:MAX_QUESTION_CHARS] if isinstance(query, str) and query.strip() else question
+    words = raw.get('keywords') if isinstance(raw.get('keywords'), list) else []
+    keywords = tuple(dict.fromkeys(w.strip() for w in words if isinstance(w, str) and 2 <= len(w.strip()) <= 20))[:MAX_KEYWORDS]
     if advice and topic == 'off_topic':
         topic = 'finance'  # 종목 매매 질문은 금융 질문이므로 차단 대신 거절 안내
-    return Route(topic=topic, advice=advice, kind=kind, stock=stock, search_query=query)
+    return Route(topic=topic, advice=advice, kind=kind, stock=stock, search_query=query, keywords=keywords)
 
 
 def is_stock_code(value: str) -> bool:

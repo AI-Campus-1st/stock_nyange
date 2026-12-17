@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { useToast } from '../toast.jsx'
 import { useWallet } from '../wallet.jsx'
 import CoinChargeModal from './CoinChargeModal.jsx'
 import StorePage from './StorePage.jsx'
@@ -12,6 +13,7 @@ import StorePage from './StorePage.jsx'
 function StoreBody() {
   const { user } = useAuth()
   const { wallet, setWallet, reload } = useWallet()
+  const { showToast } = useToast()
   const [charging, setCharging] = useState(false)
   const [error, setError] = useState(null)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -55,7 +57,7 @@ function StoreBody() {
             setCharging(false)
             setError(null)
             setRefreshKey((k) => k + 1)
-            window.setTimeout(() => alert(`${coins.toLocaleString()} 코인을 충전했어요 (모의 결제)`), 0)
+            showToast(`${coins.toLocaleString()} 코인을 충전했어요 (모의 결제)`)
           }}
         />
       )}

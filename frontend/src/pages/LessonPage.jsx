@@ -1,18 +1,23 @@
 // SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기]). screen_spec 6절
 // - 주소: /lesson/today(오늘의 레슨), /lesson/extra(추가 학습), /lesson/{번호}?mode=review(다시 보기)
-// - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04)
+// - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04, 맞힌 수·얻은 경험치·새로 받은 배지·코인)
+//   - 코인 내역은 레슨 완료 응답의 coins(사유·금액·횟수)를 줄 이름으로 바꿔 표시. 합계가 나타날 때 헤더 보유 코인 다시 조회
 // - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
-// - 레슨 API(시작·답안·다시 보기) 구현 전에는 개발 모드 예시 레슨(lesson/sampleLesson.js)으로 대체
+// - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
 //   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
-import { useEffect, useState } from 'react'
+// - 체험 모드도 같은 레슨 API(시작·답안·완료) 사용. 서버가 비로그인이면 1장 첫 레슨을 체험 세션에 기록 (app/trial.py)
+// - 테스트 문제가 없는 레슨(단어 문항이 아직 없는 단어만 있음)은 카드 다음에 바로 레슨 완료
+// - 시작·다시 보기 오류는 코드별 안내와 갈 곳 버튼(START_ERRORS). 그 밖의 오류만 [다시 시도]
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
 import { useAuth } from '../auth.jsx'
 import { ProgressBar } from '../components/Progress.jsx'
-import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
+import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import WordCard from '../lesson/WordCard.jsx'
+import { useGraduated } from '../learn/graduated.jsx'
 import { SAMPLE_ANSWERS, SAMPLE_QUESTIONS, SAMPLE_WORDS } from '../lesson/sampleLesson.js'
 import { useWallet } from '../wallet.jsx'
 
@@ -53,11 +58,23 @@ function devComplete(lesson, correct) {
     course_completed: false,
     completed_on: null,
     coins: [
-      { label: '레슨 완료', amount: DEV_COIN_LESSON },
-      { label: `단어 정답 ${correct}개 × ${DEV_COIN_PER_CORRECT}`, amount: correct * DEV_COIN_PER_CORRECT },
+      { reason: 'lesson_complete', amount: DEV_COIN_LESSON, count: 1 },
+      { reason: 'word_correct', amount: correct * DEV_COIN_PER_CORRECT, count: correct },
     ],
   }
 }
+
+// 레슨 완료 응답의 코인 내역 { reason, amount, count } → 결과 화면 한 줄 { label, amount }
+// - 단어 정답은 "단어 정답 N개 × 단가", 7일 연속·배지를 한 번에 여러 번 받으면 "× N"
+// - 배지 코인은 배지마다 금액이 달라 받은 배지 수만 표시 (금액은 합계)
+function coinLabel({ reason, amount, count }) {
+  if (reason === 'word_correct') return `단어 정답 ${count}개 × ${count ? amount / count : 0}`
+  const name = { lesson_complete: '레슨 완료', chapter_complete: '챕터 완료', streak_7: '7일 연속 학습',
+    course_complete: '수료', badge: '배지 획득' }[reason] ?? reason
+  return count > 1 ? `${name} × ${count}` : name
+}
+
+const toCoinRows = (coins) => coins.filter((c) => c.amount > 0).map((c) => ({ label: coinLabel(c), amount: c.amount }))
 
 // SCR-02-E00 레슨 구분 태그
 function kindLabel(mode, lesson) {
@@ -111,6 +128,8 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
   // 틀린 단어: 오답과 건너뛴 문항의 단어 (중복 제거)
   const wrongTerms = [...new Set(graded.filter((g) => g.result !== 'correct').map((g) => g.term))]
   const complete = done.data
+  // useMemo: 응답이 바뀔 때만 새 배열을 만듦. CoinRows의 useEffect가 다시 그릴 때마다 처음부터 다시 시작하지 않게 함
+  const coins = useMemo(() => (complete?.coins ? toCoinRows(complete.coins) : []), [complete])
 
   return (
     <>
@@ -118,7 +137,33 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
         <p className="result-score">
           {correct} / {graded.length} 맞혔어요
         </p>
-        {complete?.coins && <CoinRows coins={complete.coins} onShown={onCoinsShown} />}
+        {complete?.xp_gained != null && (
+          <p className="small">
+            경험치 +{complete.xp_gained} · Lv.{complete.level}
+          </p>
+        )}
+        {complete?.new_badges?.length > 0 && (
+          <p className="small">
+            새로 받은 배지{' '}
+            {complete.new_badges.map((b) => (
+              <span key={b.code} className="tag">
+                {b.name}
+              </span>
+            ))}
+          </p>
+        )}
+        {complete?.reward_items?.length > 0 && (
+          <p className="small">
+            냥이 꾸미기 아이템을 받았어요{' '}
+            {complete.reward_items.map((i) => (
+              <span key={i.item_id} className="tag">
+                {i.name}
+              </span>
+            ))}{' '}
+            <Link to="/store">입혀 보기</Link>
+          </p>
+        )}
+        {coins.length > 0 && <CoinRows coins={coins} onShown={onCoinsShown} />}
       </article>
 
       {/* 체험 모드: 체험한 단어 5개 / 로그인: 틀린 단어(건너뛴 문항 포함) */}
@@ -194,9 +239,44 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
 
 /* ---------- 레슨 진행 ---------- */
 
+// 레슨 시작·다시 보기 오류 코드 → 안내 화면 (screen_spec SCR-02 상태)
+// - 다시 요청해도 결과가 같은 오류라 [다시 시도] 대신 갈 곳 버튼 1개
+// - 표에 없는 오류(접속 실패, 서버 오류)는 ErrorState + [다시 시도]
+const TO_LEARN = { to: '/learn', label: '학습으로' }
+const START_ERRORS = {
+  TODAY_LESSON_REQUIRED: (e) => ({ title: e.message, to: '/lesson/today', label: '오늘의 레슨 시작' }),
+  EXTRA_LIMIT_REACHED: (e) => ({ title: '오늘 학습을 모두 마쳤어요. 내일 다시 만나요', hint: e.message, ...TO_LEARN }),
+  LESSON_LOCKED: (e) => ({ locked: true, title: '아직 열리지 않은 레슨이에요', hint: e.message, ...TO_LEARN }),
+  TODAY_LESSON_DONE: (e) => ({ title: e.message, to: '/lesson/extra', label: '추가 학습' }),
+  LESSON_ALREADY_COMPLETED: (e, key) => ({
+    title: e.message,
+    to: `/lesson/${encodeURIComponent(key)}?mode=review`,
+    label: '다시 보기',
+  }),
+  ALL_LESSONS_DONE: (e) => ({ title: e.message, ...TO_LEARN }),
+  LESSON_NOT_FOUND: (e) => ({ title: e.message, ...TO_LEARN }),
+}
+
+function LessonStartError({ error, lessonKey, onRetry }) {
+  const toView = START_ERRORS[error.code]
+  if (!toView) return <ErrorState message={error.message} onRetry={onRetry} />
+  const v = toView(error, lessonKey)
+  const action = (
+    <Link to={v.to} className="button primary">
+      {v.label}
+    </Link>
+  )
+  return v.locked ? (
+    <Locked title={v.title} condition={v.hint} action={action} />
+  ) : (
+    <Empty title={v.title} hint={v.hint} action={action} />
+  )
+}
+
 function LessonFlow({ mode, lessonKey }) {
-  const { setTrial } = useAuth()
+  const { reloadTrial } = useAuth()
   const { previewGain, reload } = useWallet()
+  const { reload: reloadGraduated } = useGraduated()
   const [load, setLoad] = useState({ loading: true, lesson: null, error: null })
   const [step, setStep] = useState(0) // 0~4: 단어 카드, 5~9: 문제, 10: 결과 (다시 보기는 카드까지만)
   const [graded, setGraded] = useState([]) // 채점 응답 + 단어
@@ -207,19 +287,21 @@ function LessonFlow({ mode, lessonKey }) {
   function fetchLesson() {
     setLoad({ loading: true, lesson: null, error: null })
     const call =
-      mode === 'review'
-        ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
-        : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
+      mode === 'trial'
+        ? withDevFallback(() => api.startLesson('today', 'today'), devLesson('today'))
+        : mode === 'review'
+          ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
+          : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
     call
       .then((lesson) => setLoad({ loading: false, lesson, error: null }))
-      .catch((e) => setLoad({ loading: false, lesson: null, error: e.message }))
+      .catch((e) => setLoad({ loading: false, lesson: null, error: e })) // 코드별 안내를 위해 Error 객체 그대로
   }
 
   // 주소가 바뀌면 LessonPage가 key로 이 구성요소를 새로 만들므로 처음 한 번만 불러옴
   useEffect(fetchLesson, [])
 
   if (load.loading) return <Loading lines={5} />
-  if (load.error) return <ErrorState message={load.error} onRetry={fetchLesson} />
+  if (load.error) return <LessonStartError error={load.error} lessonKey={lessonKey} onRetry={fetchLesson} />
 
   const lesson = load.lesson
   const cards = lesson.words.length
@@ -229,9 +311,12 @@ function LessonFlow({ mode, lessonKey }) {
   const finished = mode !== 'review' && qIndex >= questions.length
 
   async function submitAnswer(question, answer) {
+    // 예시 채점(devGrade)은 API가 없을 때만 계산 (실제 문항은 예시 정답표에 없어 미리 계산하면 오류)
     const graded1 = lesson.devFallback
       ? devGrade(question.question_id, answer)
-      : await withDevFallback(() => api.answerQuestion(lesson.lesson_id, question.question_id, answer), devGrade(question.question_id, answer))
+      : await withDevFallback(() => api.answerQuestion(lesson.lesson_id, question.question_id, answer), {}).then((r) =>
+          r.devFallback ? devGrade(question.question_id, answer) : r,
+        )
     setGraded((list) => [...list, { ...graded1, term: question.term }])
     return graded1
   }
@@ -239,7 +324,8 @@ function LessonFlow({ mode, lessonKey }) {
   async function finish() {
     setStep((s) => s + 1)
     if (mode === 'trial') {
-      setTrial(true) // 체험 기록 표시 (로그인 후 POP-02에서 저장 여부 확인)
+      // 체험 완료 기록 (로그인 후 POP-02에서 저장 여부 확인). 결과 화면은 화면의 채점 결과로 표시
+      if (!lesson.devFallback) await api.completeLesson(lesson.lesson_id).then(reloadTrial).catch(() => {})
       return
     }
     const correct = graded.filter((g) => g.result === 'correct').length
@@ -248,8 +334,12 @@ function LessonFlow({ mode, lessonKey }) {
       return
     }
     try {
-      setDone({ data: await api.completeLesson(lesson.lesson_id), error: null })
-      reload() // 서버가 지급한 코인을 헤더에 반영
+      const result = await api.completeLesson(lesson.lesson_id)
+      setDone({ data: result, error: null })
+      // 서버가 지급한 코인을 헤더에 반영. 코인 내역이 있으면 합계가 나타날 때(CoinRows) 반영
+      if (!result.coins?.some((c) => c.amount > 0)) reload()
+      // 수료나 2주 연속 배지로 열리는 탭·화면 잠금 해제
+      if (result.course_completed || result.new_badges?.some((b) => b.code === 'streak_2')) reloadGraduated()
     } catch (e) {
       setDone({ data: null, error: e.message })
     }
@@ -266,7 +356,7 @@ function LessonFlow({ mode, lessonKey }) {
         <span className="tag">{kindLabel(mode, lesson)}</span>
         {lesson.chapter_no}장 {lesson.chapter_title} · 레슨 {lesson.seq} {lesson.title}
       </p>
-      {lesson.devFallback && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
+      {lesson.devFallback && mode !== 'trial' && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
 
       {!finished && (
         <div className="lesson-progress">
@@ -288,8 +378,8 @@ function LessonFlow({ mode, lessonKey }) {
               </button>
             )}
             {step === cards - 1 && mode !== 'review' && (
-              <button type="button" className="primary" onClick={() => setStep(step + 1)}>
-                테스트 시작
+              <button type="button" className="primary" onClick={questions.length > 0 ? () => setStep(step + 1) : finish}>
+                {questions.length > 0 ? '테스트 시작' : '레슨 마치기'}
               </button>
             )}
             {step === cards - 1 && mode === 'review' && (
@@ -316,7 +406,15 @@ function LessonFlow({ mode, lessonKey }) {
         />
       )}
 
-      {finished && <LessonResult mode={mode} words={lesson.words} graded={graded} done={done} onCoinsShown={previewGain} />}
+      {finished && (
+        <LessonResult
+          mode={mode}
+          words={lesson.words}
+          graded={graded}
+          done={done}
+          onCoinsShown={lesson.devFallback ? previewGain : reload}
+        />
+      )}
     </>
   )
 }
@@ -327,7 +425,7 @@ export default function LessonPage() {
   const location = useLocation()
   const { isLoggedIn, trialRecord } = useAuth()
   // 들어올 때 이미 체험했는지 (useState 초기값은 처음 한 번만 계산)
-  // - 체험 결과 화면에서 setTrial(true)로 기록이 생겨도 결과가 "체험은 1번만" 안내로 바뀌지 않게 함
+  // - 체험 결과 화면에서 기록이 생겨도(reloadTrial) 결과가 "체험은 1번만" 안내로 바뀌지 않게 함
   const [trialUsedOnEntry] = useState(() => Boolean(trialRecord))
 
   const review = searchParams.get('mode') === 'review'

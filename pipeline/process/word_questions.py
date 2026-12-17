@@ -4,12 +4,19 @@
 - 문항 양식 (docs/quiz/quiz.md)
   - 하수: 질문문 없이 지문만 제시. 뜻 맞추기(meaning)는 물을 단어에 밑줄(`underline`), 빈 칸 채우기(blank)는 빈칸 `(   )`
   - 중수: 질문문(`prompt`) + 지문
-- 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수, 중수 정답 중복
+- 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수
+  - 비율 문항(선택지가 모두 % 값): 10% 단위, -100~100% 범위, 오답은 정답 ±20% 범위 밖, + 값 2개와 - 값 2개(0% 없음)
+    - 예외(SMALL_RATIO_TERMS, 예: 배당수익률·금리): 1% 단위, 1~10% 범위, 오답은 정답 ±1% 범위 밖
+    - 예외(NEGATIVE_RATIO_TERMS, 예: 최대낙폭): 10% 단위, -90~-10% 범위(모두 - 값), 오답은 정답 ±20% 범위 밖
+    (docs/quiz/quiz.md '비율 용어 중수 문항')
+  - 가격 문항(선택지가 모두 'N원' 값): 지문 자료의 가격 지표 값이 선택지이므로 정답 노출 검사 제외 (docs/quiz/quiz.md '가격 용어 중수 문항')
   - 오류(errors)가 하나라도 있으면 적재하지 않음. 경고(warnings)는 적재하고 auto_check에 기록
 - 적재(load): `learn_questions`에 question_key 기준 upsert (재적재해도 question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지
     (관리자 웹의 출제 중지·재개를 원본 재적재가 되돌리지 않게 함). 내용이 바뀌었거나 처음 적재하면 원본 값 사용
-  - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE (사용자 풀이 기록 보존)
+    - 검수 참고 메모(review_notes: 출제 의도·변별력·풀이 소감·작성 모델)는 내용 비교에서 제외 (출제 상태에 영향 없음)
+    - 관리자 웹 검수 결과(review_result)는 내용이 바뀌면 비우고(다시 검수), 검수 메모(review_note)는 그대로 둠
+  - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE, 검수 결과(review_result)는 NULL (사용자 풀이 기록 보존)
   - 실제 자료 용례 문항은 `source.example_id`로 용례 후보(`learn_term_examples`)와 연결
     - 적재 전 검사: 후보가 있고, 용어·출처가 같고, 탈락 후보가 아니고, 다른 문항이 쓰지 않은 후보여야 함
     - 적재 시 연결한 후보를 used(question_key 기록)로, 문항이 다른 용례로 바뀌어 빠진 이전 후보는 candidate로 되돌림
@@ -39,6 +46,10 @@ BLANK = '(   )'
 MIN_PER_LEVEL = 3          # 용어당 하수 문항 수, 최고 수준이 중수 이상인 용어의 중수 문항 수
 LONG_ANSWER_RATIO = 1.5    # 정답 길이가 오답 평균 길이의 이 배수를 넘으면 경고
 KEY_PATTERN = re.compile(r'^W(\d)-(.+)-(\d+)$')
+PERCENT = re.compile(r'^([+-]?\d+)%$')  # 비율 문항 선택지 (예: +30%, -20%, 0%)
+SMALL_RATIO_TERMS = {'배당수익률', '금리'}  # 음수가 없고 값이 작은 비율 용어 (선택지 예외)
+NEGATIVE_RATIO_TERMS = {'최대낙폭'}  # 값이 항상 - 인 비율 용어 (선택지 예외)
+PRICE = re.compile(r'^\d{1,3}(,\d{3})*원$')  # 가격 문항 선택지 (예: 12,000원)
 EMOJI = re.compile('[\U0001F000-\U0001FAFF☀-➿️]')
 EXPLAIN_REF = re.compile(r'^(\d)번')
 REQUIRED = ['question_key', 'chapter', 'category', 'subcategory', 'term', 'level', 'stage', 'qtype',
@@ -47,6 +58,7 @@ REQUIRED = ['question_key', 'chapter', 'category', 'subcategory', 'term', 'level
 #   AI: 모델 ID (예: claude-opus-5-5) / 관리자: admin:<관리자 아이디> / 파이프라인 자동 생성: template:<템플릿 이름>
 GENERATOR_PATTERN = re.compile(r'^(?:admin:[a-z0-9_]{3,30}|template:[a-z0-9_\-]{1,40}|[a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)$')
 GENERATOR_MAX = 50          # DB 칼럼 길이 VARCHAR(50)
+REVIEW_NOTE_KEYS = {'intent', 'discrimination', 'solver_view', 'model'}  # 선택 필드 review_notes (검수 참고용)
 
 
 def generator_error(value):
@@ -82,10 +94,11 @@ def read_questions(directory=QUESTION_DIR):
 
 
 def read_glossary(path=GLOSSARY_PATH):
-    '''(용어, 분류) → {'subcategory', 'max_level'}'''
+    '''(용어, 분류) → {'subcategory', 'max_level', 'quiz_target'}. `출제 대상` 칼럼이 없으면 출제 대상(True)'''
     with open(path, encoding='utf-8-sig', newline='') as f:
         return {(r['용어'].strip(), r['분류'].strip()): {'subcategory': (r['하위 분류'] or '').strip(),
-                                                         'max_level': (r.get('최고 수준') or '').strip() or None}
+                                                         'max_level': (r.get('최고 수준') or '').strip() or None,
+                                                         'quiz_target': (r.get('출제 대상') or 'T').strip() != 'F'}
                 for r in csv.DictReader(f)}
 
 
@@ -113,6 +126,32 @@ def check_one(q, glossary):
         return errors + ['정답은 1~4 정수'], warnings
     if len(set(choices)) != 4:
         errors.append('중복 선택지')
+    values = [PERCENT.match(c) for c in choices]
+    if all(values) and q['term'] in SMALL_RATIO_TERMS:
+        values = [int(v.group(1)) for v in values]
+        if any(not 1 <= v <= 10 for v in values):
+            errors.append('비율 선택지는 1~10% 범위의 1% 단위 (선택지 예외 용어)')
+        if any(i != answer and abs(v - values[answer - 1]) <= 1 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±1% 범위 밖의 값 (선택지 예외 용어)')
+    elif all(values) and q['term'] in NEGATIVE_RATIO_TERMS:
+        values = [int(v.group(1)) for v in values]
+        if any(v % 10 or not -90 <= v <= -10 for v in values):
+            errors.append('비율 선택지는 -90~-10% 범위의 10% 단위 (선택지 예외 용어)')
+        if any(i != answer and abs(v - values[answer - 1]) <= 20 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±20% 범위 밖의 값')
+    elif all(values):
+        values = [int(v.group(1)) for v in values]
+        if any(v % 10 or not -100 <= v <= 100 for v in values):
+            errors.append('비율 선택지는 -100~100% 범위의 10% 단위')
+        if any(i != answer and abs(v - values[answer - 1]) <= 20 for i, v in enumerate(values, start=1)):
+            errors.append('비율 오답은 정답 ±20% 범위 밖의 값')
+        if sum(v > 0 for v in values) != 2 or sum(v < 0 for v in values) != 2:
+            errors.append('비율 선택지는 + 값 2개와 - 값 2개 (0% 없음)')
+
+    notes = q.get('review_notes')
+    if notes is not None and not (isinstance(notes, dict) and set(notes) == REVIEW_NOTE_KEYS
+                                  and all(isinstance(v, str) and v.strip() for v in notes.values())):
+        errors.append(f'review_notes는 {sorted(REVIEW_NOTE_KEYS)}에 빈 값 없는 문자열')
 
     # 질문문: 하수는 질문문 없이 지문만 제시 (뜻 맞추기는 밑줄, 빈 칸 채우기는 빈칸), 중수는 질문문 필수
     if q['level'] == '하수':
@@ -138,6 +177,8 @@ def check_one(q, glossary):
     word = glossary.get((q['term'], q['category']))
     if word is None:
         errors.append(f'용어 사전에 없는 (용어, 분류): ({q["term"]}, {q["category"]})')
+    elif not word.get('quiz_target', True):
+        errors.append('출제 대상(glossary_terms.csv 출제 대상 T)이 아닌 용어')
     elif word['subcategory'] != q['subcategory']:
         errors.append(f'하위 분류가 용어 사전({word["subcategory"]})과 다름')
 
@@ -166,7 +207,7 @@ def check_one(q, glossary):
     else:
         if BLANK in sentence:
             errors.append('빈 칸이 있는 지문은 blank 유형만')
-        if correct in sentence:
+        if correct in sentence and not all(PRICE.match(c) for c in choices):
             errors.append('정답 선택지가 지문에 그대로 있음')
         if q['qtype'] == 'meaning' and q['term'] not in sentence:
             errors.append('뜻 맞추기 지문에 용어가 없음')
@@ -232,7 +273,7 @@ def check_all(items, glossary):
         results[q.get('question_key') or f'{name}:{line_no}'] = {'errors': errors, 'warnings': warnings,
                                                                 'where': f'{name} {line_no}행'}
 
-    # 용어당 개수와 중수 정답 중복
+    # 용어당 개수
     by_term = defaultdict(list)
     for _, _, q in items:
         if 'term' in q and 'level' in q:
@@ -244,14 +285,6 @@ def check_all(items, glossary):
             global_errors.append(f'({term}, {category}) 하수 문항 {count["하수"]}개 (최소 {MIN_PER_LEVEL})')
         if LEVEL_ORDER.get(max_level or '', 0) >= 2 and count['중수'] < MIN_PER_LEVEL:
             global_errors.append(f'({term}, {category}) 최고 수준 {max_level}인데 중수 문항 {count["중수"]}개 (최소 {MIN_PER_LEVEL})')
-        middle = [q for q in qs if q['level'] == '중수' and isinstance(q.get('choices'), list) and len(q['choices']) == 4]
-        corrects = {q['question_key']: q['choices'][q['answer'] - 1] for q in middle if isinstance(q.get('answer'), int)}
-        if len(set(corrects.values())) != len(corrects):
-            global_errors.append(f'({term}, {category}) 중수 문항끼리 정답이 같음')
-        for q in middle:
-            for other_key, other_correct in corrects.items():
-                if other_key != q['question_key'] and other_correct in q['choices']:
-                    results[q['question_key']]['errors'].append(f'다른 중수 문항({other_key})의 정답이 오답 선택지로 들어감')
     return results, global_errors
 
 
@@ -289,7 +322,9 @@ def row_of(q, auto_check):
         'qtype': q['qtype'], 'prompt': q['prompt'] if q['level'] == '중수' else q['sentence'],
         'materials': json.dumps(materials, ensure_ascii=False),
         'choices': json.dumps(q['choices'], ensure_ascii=False), 'answer': str(q['answer']),
-        'explanation': q['explanation'], 'evidence': json.dumps({'choice_notes': q['choice_notes']}, ensure_ascii=False),
+        'explanation': q['explanation'], 'evidence': json.dumps({'choice_notes': q['choice_notes'], **({'review_notes': q['review_notes']}
+                                                                   if q.get('review_notes') else {})},
+                               ensure_ascii=False),
         'generator': q['generator'], 'rule_version': RULE_VERSION, 'auto_check': json.dumps(auto_check, ensure_ascii=False),
         'reviewed': bool(q['reviewed']), 'reviewed_by': q.get('reviewed_by'), 'reviewed_at': q.get('reviewed_at'),
     }
@@ -303,11 +338,15 @@ COLUMNS = ['question_key', *CONTENT, 'generator', 'rule_version', 'auto_check', 
 
 def upsert_sql():
     values = ', '.join(f'%({c})s::jsonb' if c in JSON_COLUMNS else f'%({c})s' for c in COLUMNS)
-    same = ' AND '.join(f'learn_questions.{c} IS NOT DISTINCT FROM EXCLUDED.{c}' for c in CONTENT)
+    # evidence의 review_notes는 검수 참고 메모라 내용 비교에서 제외
+    same = ' AND '.join(f"(learn_questions.{c} - 'review_notes') IS NOT DISTINCT FROM (EXCLUDED.{c} - 'review_notes')"
+                        if c == 'evidence' else f'learn_questions.{c} IS NOT DISTINCT FROM EXCLUDED.{c}'
+                        for c in CONTENT)
     keep = f'({same}) AND learn_questions.reviewed_at IS NOT NULL'
     updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in [*CONTENT, 'generator', 'rule_version', 'auto_check'])
     reviews = ', '.join(f'{c} = CASE WHEN {keep} THEN learn_questions.{c} ELSE EXCLUDED.{c} END'
                         for c in ['reviewed', 'reviewed_by', 'reviewed_at'])
+    reviews += f', review_result = CASE WHEN ({same}) THEN learn_questions.review_result END'  # 내용이 바뀌면 NULL
     return (f"INSERT INTO learn_questions (purpose, {', '.join(COLUMNS)}) VALUES ('word', {values}) "
             f'ON CONFLICT (question_key) DO UPDATE SET {updates}, {reviews}')
 
@@ -365,7 +404,7 @@ def load(conn, items, results):
     links = example_links(items)
     with conn.cursor() as cur:
         cur.executemany(upsert_sql(), rows)
-        cur.execute('''UPDATE learn_questions SET reviewed = FALSE
+        cur.execute('''UPDATE learn_questions SET reviewed = FALSE, review_result = NULL
                        WHERE purpose = 'word' AND chapter_no = ANY(%s) AND reviewed
                          AND NOT (question_key = ANY(%s))''', (chapters, keys))
         hidden = cur.rowcount

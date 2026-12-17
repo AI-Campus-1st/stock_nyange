@@ -76,6 +76,12 @@ def test_errors_detected(changes, message):
     assert any(message in e for e in errors_of(**changes)), errors_of(**changes)
 
 
+def test_non_quiz_target_term_rejected():
+    glossary = copy.deepcopy(GLOSSARY)
+    glossary[('상장', '주식·시장')]['quiz_target'] = False
+    assert any('출제 대상' in e for e in wq.check_one(copy.deepcopy(BASE), glossary)[0])
+
+
 def test_blank_rules():
     blank = dict(qtype='blank', choices=['공시', '상장', '배당', '등기'], answer=2,
                  choice_notes={'1': {}, '3': {}, '4': {}}, explanation='상장 설명\n1번 공시\n3번 배당\n4번 등기')
@@ -135,17 +141,38 @@ def make(key, level, correct, others, answer=1):
     return ('t.jsonl', 1, q)
 
 
-def test_term_counts_and_middle_overlap():
+def test_term_counts_and_middle_answers_may_repeat():
     low = [make(f'W1-상장-{i}', '하수', f'정답{i}', [f'오답{i}a', f'오답{i}b', f'오답{i}c']) for i in range(1, 4)]
     mid = [make('W1-상장-4', '중수', '거래 가능', ['a', 'b', 'c']),
            make('W1-상장-5', '중수', '공시 확인', ['거래 가능', 'd', 'e'])]
     results, global_errors = wq.check_all(low + mid, GLOSSARY)
     assert any('중수 문항 2개' in e for e in global_errors)
-    assert any('W1-상장-4' in e for e in results['W1-상장-5']['errors'])
+    # 지문 자료가 다르면 다른 중수 문항의 정답이 오답 선택지에 있어도 됨
+    assert results['W1-상장-5']['errors'] == []
     results, global_errors = wq.check_all(low[:2], GLOSSARY)
     assert any('하수 문항 2개' in e for e in global_errors)
     dup = wq.check_all(low + [low[0]], GLOSSARY)[0]
     assert any('중복' in e for e in dup['W1-상장-1']['errors'])
+
+
+@pytest.mark.parametrize('term, choices, message', [
+    ('수익률', ['-40%', '-80%', '+60%', '+10%'], None),
+    ('수익률', ['-40%', '-80%', '+60%', '+15%'], '10% 단위'),
+    ('수익률', ['-40%', '-50%', '+60%', '+10%'], '±20%'),
+    ('수익률', ['-40%', '-80%', '-90%', '+10%'], '+ 값 2개'),
+    ('배당수익률', ['4%', '1%', '7%', '9%'], None),
+    ('배당수익률', ['4%', '5%', '7%', '9%'], '±1%'),
+    ('배당수익률', ['4%', '1%', '12%', '9%'], '1~10%'),
+    ('금리', ['3%', '1%', '6%', '8%'], None),
+    ('금리', ['3%', '4%', '6%', '8%'], '±1%'),
+    ('금리', ['3%', '1%', '11%', '8%'], '1~10%'),
+    ('최대낙폭', ['-40%', '-10%', '-70%', '-90%'], None),
+    ('최대낙폭', ['-40%', '-60%', '-80%', '-10%'], '±20%'),
+    ('최대낙폭', ['-40%', '+10%', '-70%', '-90%'], '-90~-10%'),
+])
+def test_ratio_choices(term, choices, message):
+    errors = [e for e in errors_of(term=term, choices=choices, answer=1) if '비율' in e]
+    assert (errors == []) if message is None else any(message in e for e in errors)
 
 
 def test_row_of_maps_columns():
@@ -154,6 +181,16 @@ def test_row_of_maps_columns():
     assert json.loads(row['materials'])['sentence'] == BASE['sentence']
     assert set(json.loads(row['evidence'])['choice_notes']) == {'1', '2', '3'}
     assert set(row) == set(wq.COLUMNS)
+    assert 'review_notes' not in json.loads(row['evidence'])
+
+
+def test_review_notes():
+    notes = {'intent': 'i', 'discrimination': 'd', 'solver_view': 's', 'model': 'claude-sonnet-5-5'}
+    q = dict(copy.deepcopy(BASE), review_notes=notes)
+    assert json.loads(wq.row_of(q, {'warnings': []})['evidence'])['review_notes'] == notes
+    assert not any('review_notes' in e for e in wq.check_one(q, GLOSSARY)[0])
+    q['review_notes'] = dict(notes, intent=' ')
+    assert any('review_notes' in e for e in wq.check_one(q, GLOSSARY)[0])
 
 
 def test_upsert_keeps_review_state_only_when_content_same():
@@ -161,7 +198,10 @@ def test_upsert_keeps_review_state_only_when_content_same():
     assert 'ON CONFLICT (question_key)' in sql
     assert 'learn_questions.reviewed_at IS NOT NULL' in sql
     for column in wq.CONTENT:
-        assert f'learn_questions.{column} IS NOT DISTINCT FROM EXCLUDED.{column}' in sql
+        if column == 'evidence':  # 검수 참고 메모(review_notes)는 비교에서 제외
+            assert "(learn_questions.evidence - 'review_notes') IS NOT DISTINCT FROM (EXCLUDED.evidence - 'review_notes')" in sql
+        else:
+            assert f'learn_questions.{column} IS NOT DISTINCT FROM EXCLUDED.{column}' in sql
 
 
 def test_shared_question_files_pass():

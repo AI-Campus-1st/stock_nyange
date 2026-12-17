@@ -34,6 +34,8 @@ export default function CoinChargeModal({ onClose, onCharged }) {
       onCharged(res.wallet, res.coins)
     } catch (e) {
       setError(e.message)
+      // 실패한 주문은 서버에서 닫히므로 상품 고르기부터 다시 시작 (POP-07)
+      if (e.code === 'PAYMENT_FAILED' || e.code === 'ORDER_CLOSED') setOrder(null)
     } finally {
       setBusy(false)
     }

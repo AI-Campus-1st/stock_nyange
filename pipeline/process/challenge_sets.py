@@ -14,8 +14,9 @@
 - 적재(load): 한 트랜잭션으로 처리
   - `learn_challenge_sets`는 set_key, `learn_questions`는 question_key 기준 upsert (재적재해도 set_id·question_id 유지)
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지 (word_questions.py와 같은 규칙)
-  - 원본에서 빠진 세트·문항은 지우지 않고 reviewed = FALSE (원본에 있는 챕터 범위, 풀이 기록 보존)
-  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed 문항 3개 이상)의 선수 용어를 glossary.max_level '고수'로 갱신하고,
+    - 관리자 웹 검수 결과(review_result)는 내용이 바뀌면 비우고, 검수 메모(review_note)는 그대로 둠
+  - 원본에서 빠진 세트·문항은 지우지 않고 reviewed = FALSE, 검수 결과(review_result)는 NULL (원본에 있는 챕터 범위, 풀이 기록 보존)
+  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed이고 출제 중지(paused)가 아닌 문항 3개 이상)의 선수 용어를 glossary.max_level '고수'로 갱신하고,
     출제 가능 세트의 선수 용어가 아니게 된 '고수' 용어는 glossary_terms.csv의 최고 수준으로 되돌림 (계획서 5장 ⑥)
 - 현황(status): 챕터·하위 분류별 세트 수를 자료 종류(공시 / 보도자료)별로 집계하고 목표(SETS_PER_SUBCATEGORY) 대비 부족분 표시
   - 용어 사전의 모든 하위 분류를 행으로 표시하므로, 보도자료 탑재 전 1장·2장은 0으로 남아 추가 제작 대상이 드러남
@@ -565,6 +566,7 @@ def upsert_statement(table, key, columns, content, updates):
     keep = f'({same}) AND {table}.reviewed_at IS NOT NULL'
     sets = ', '.join(f'{c} = EXCLUDED.{c}' for c in updates)
     reviews = ', '.join(f'{c} = CASE WHEN {keep} THEN {table}.{c} ELSE EXCLUDED.{c} END' for c in REVIEW_COLUMNS)
+    reviews += f', review_result = CASE WHEN ({same}) THEN {table}.review_result END'  # 내용이 바뀌면 NULL
     return (f'INSERT INTO {table} ({", ".join(columns)}) VALUES ({values}) '
             f'ON CONFLICT ({key}) DO UPDATE SET {sets}, {reviews}')
 
@@ -601,14 +603,14 @@ def max_level_changes(eligible, current_high, glossary):
 ELIGIBLE_PREREQ_SQL = '''
     WITH eligible AS (
         SELECT s.set_id FROM learn_challenge_sets s
-        JOIN learn_questions q ON q.set_id = s.set_id AND q.reviewed
+        JOIN learn_questions q ON q.set_id = s.set_id AND q.reviewed AND NOT q.paused
         WHERE s.reviewed
         GROUP BY s.set_id HAVING count(*) >= %s
     )
     SELECT DISTINCT p ->> 'term', p ->> 'category'
     FROM learn_questions q JOIN eligible e ON e.set_id = q.set_id,
          jsonb_array_elements(COALESCE(q.materials -> 'prereq', '[]'::jsonb)) AS p
-    WHERE q.reviewed AND q.purpose = 'challenge'
+    WHERE q.reviewed AND NOT q.paused AND q.purpose = 'challenge'
 '''
 
 
@@ -623,12 +625,12 @@ def load(conn, items, results, glossary):
     with conn.cursor() as cur:
         cur.executemany(set_upsert_sql(), set_rows)
         cur.executemany(upsert_sql(), rows)
-        cur.execute('''UPDATE learn_challenge_sets SET reviewed = FALSE
+        cur.execute('''UPDATE learn_challenge_sets SET reviewed = FALSE, review_result = NULL
                        WHERE chapter_no = ANY(%s) AND reviewed AND NOT (set_key = ANY(%s))''',
                     (chapters, [r['set_key'] for r in set_rows]))
         hidden_sets = cur.rowcount
         # 파이프라인 자동 생성 도전 문항(set_id NULL)은 대상에서 제외
-        cur.execute('''UPDATE learn_questions SET reviewed = FALSE
+        cur.execute('''UPDATE learn_questions SET reviewed = FALSE, review_result = NULL
                        WHERE purpose = 'challenge' AND set_id IS NOT NULL AND chapter_no = ANY(%s) AND reviewed
                          AND NOT (question_key = ANY(%s))''', (chapters, [r['question_key'] for r in rows]))
         hidden = cur.rowcount

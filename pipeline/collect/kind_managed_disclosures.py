@@ -35,12 +35,16 @@ VIEWER_URL = 'https://kind.krx.co.kr/common/disclsviewer.do'
 NO_REASON_PATTERN = r'^(\[[^\]]*\]\s*)?관리종목지정(사유추가)?\s*$'
 
 
-def search(session, keyword, from_date, to_date, page_index):
-    """검색 결과 한 쪽의 HTML 반환. 빈 값 파라미터도 모두 보내야 정상 응답"""
+def search(session, keyword, from_date, to_date, page_index, stock_code=''):
+    """검색 결과 한 쪽의 HTML 반환. 빈 값 파라미터도 모두 보내야 정상 응답
+
+    - stock_code: 종목 한정 검색. KIND 형식인 'A' + 6자리 종목코드로 보냄 (6자리만 보내면 0건)
+    """
     data = {
         'method': 'searchDetailsSub', 'currentPageSize': '100', 'pageIndex': str(page_index),
         'orderMode': '1', 'orderStat': 'D', 'forward': 'details_sub', 'searchMode': '',
-        'searchCodeType': '', 'chose': 'S', 'todayFlag': 'N', 'repIsuSrtCd': '', 'kosdaqSegment': '',
+        'searchCodeType': '', 'chose': 'S', 'todayFlag': 'N',
+        'repIsuSrtCd': f'A{stock_code}' if stock_code else '', 'kosdaqSegment': '',
         'selDate': '', 'fromDate': from_date, 'toDate': to_date, 'reportNm': keyword,
         'searchCorpName': '', 'marketType': '',
     }
@@ -73,8 +77,8 @@ def collect_year(session, keyword, year):
     return rows
 
 
-def fetch_reason(session, acpt_no):
-    """공시 본문에서 '관리종목 지정사유' 항목 추출
+def fetch_body_text(session, acpt_no):
+    """KIND 공시 본문 텍스트 (태그 제거, 공백 하나로 정리). 찾지 못하면 None
 
     - 뷰어 페이지에서 문서번호(docNo)를 찾고, 문서번호로 본문 HTML 주소를 받은 뒤 본문을 읽음
     """
@@ -89,7 +93,15 @@ def fetch_reason(session, acpt_no):
         return None
     body = session.get(body_url.group(1), timeout=30)
     body.encoding = body.apparent_encoding  # 본문은 EUC-KR인 경우가 많음
-    text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body.text))
+    no_style = re.sub(r'<(style|script)[^>]*>.*?</\1>', ' ', body.text, flags=re.S | re.I)  # 서식 코드 제거
+    return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', no_style))).strip()
+
+
+def fetch_reason(session, acpt_no):
+    """공시 본문에서 '관리종목 지정사유' 항목 추출"""
+    text = fetch_body_text(session, acpt_no)
+    if text is None:
+        return None
     # 번호 붙은 항목 "3.관리종목 지정사유" 또는 "2.추가지정사유" 다음부터 다음 번호 항목 전까지
     found = re.search(r'\d\.\s*(?:관리종목\s*)?(?:추가\s*)?지정\s*사유\s*(.*?)\s*\d\.\s*\S', text)
     return found.group(1).strip(' -') if found else None

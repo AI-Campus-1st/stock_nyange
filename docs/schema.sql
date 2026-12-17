@@ -94,6 +94,7 @@ CREATE TABLE raw_disclosures (
     stock_code      VARCHAR(12),
     report_nm       TEXT         NOT NULL,
     rcept_dt        DATE         NOT NULL,
+    rcept_time      TIME,                             -- KIND 접수 시각 (분 단위, 급변일 구간 공시만. kind_disclosure_times.py)
     pblntf_ty       CHAR(1),                          -- 조회한 공시 유형 (A 정기, B 주요사항, I 거래소 등)
     flr_nm          TEXT,                             -- 공시 제출인
     rm              TEXT,                             -- 비고 (유: 유가증권 소관, 코: 코스닥 소관, 정: 정정 등)
@@ -147,7 +148,8 @@ CREATE TABLE raw_delisting (
 );
 
 -- 일별 종목 시세
--- - KRX Open API 일별매매정보(source='krx', 2020-01-02부터 일 갱신)와 pykrx 수정주가(source='pykrx')를 출처별로 보관
+-- - 한국거래소 일별 시세(source='krx', 2020-01-02부터 일 갱신. 2026-12-02까지 KRX Open API, 이후 공공데이터포털 금융위원회_주식시세정보)와
+--   pykrx 수정주가(source='pykrx')를 출처별로 보관
 --   (금융위 주식시세정보 source='fsc'는 KRX로 통일하며 삭제). krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
 CREATE TABLE raw_prices (
     stock_code      VARCHAR(12)  NOT NULL,
@@ -266,7 +268,7 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면과 맞춤 문제 근거
+-- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면 근거
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
     market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
@@ -322,7 +324,27 @@ CREATE TABLE mart_disclosure_labels (
     classified_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE, -- 사람 검수 완료 여부. TRUE인 라벨만 3장 risk_type 문항 정답 근거
     reviewed_by     VARCHAR(30),
-    reviewed_at     TIMESTAMPTZ
+    reviewed_at     TIMESTAMPTZ,
+    -- 급변일 원인 후보·jump_cause 오답 보기 선정 구분 (규칙 판정 라벨만, LLM 라벨은 NULL)
+    -- risk 원인 후보 / distractor 오답 가능 / no_distractor 오답 제외 / excluded 후속·반응 공시
+    -- 규칙 라벨은 llm_model이 rule:keyword(보고서명) / rule:body(본문), disclosure_rule_labels.py
+    use_type        VARCHAR(20),
+    CONSTRAINT ck_mart_disclosure_labels_use_type
+        CHECK (use_type IN ('risk', 'distractor', 'no_distractor', 'excluded'))
+);
+
+-- 수정주가 이벤트일 (분할·병합·권리락 등). 급변일 탐지 제외 조건
+-- - pykrx 수정 시가 ÷ KRX 원 시가 비율이 바뀐 날 (price_adjust_events.py)
+-- - factor: 이벤트 전후 비율 변화, shares_ratio: 상장주식수 변화 (분할·병합 구분)
+CREATE TABLE mart_price_adjust_events (
+    stock_code      VARCHAR(12)  NOT NULL,
+    event_date      DATE         NOT NULL,
+    kind            VARCHAR(10)  NOT NULL CHECK (kind IN ('split', 'merge', 'rights', 'other')),
+    factor          NUMERIC(14, 6) NOT NULL,
+    shares_ratio    NUMERIC(14, 6),
+    raw_return      NUMERIC(10, 6),
+    computed_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (stock_code, event_date)
 );
 
 -- 주가 급변일과 원인 후보 공시 (F-36, 3장 "원인 공시 고르기" 문항)
@@ -347,6 +369,7 @@ CREATE TABLE mart_price_jumps (
 -- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
 -- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
+-- - 외부 사전(재정경제부 시사경제용어사전, 한국은행 경제금융용어 800선)에서 가져온 용어도 함께 관리하고, 출제하지 않는 용어는 quiz_target = FALSE
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
     category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
@@ -357,11 +380,13 @@ CREATE TABLE glossary (
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서 기준
     max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
+    source          TEXT,                             -- 쉬운 풀이의 출처. 여러 곳이면 '; '로 병기, LLM이 고쳐 쓴 풀이는 출처 뒤에 '(LLM 수정)'. 유사한 출처가 없으면 NULL
+    quiz_target     BOOLEAN      NOT NULL DEFAULT TRUE, -- 레슨 단어·단어 문항 출제 대상 여부. FALSE면 툴팁·챗봇·RAG에만 사용
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );
 
--- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장은 단어 테스트만 (도전 문항 없음)
+-- 챕터 (F-34): 1 주식 / 2 금융 / 3 공시. 2장 도전은 자료 세트만 (실데이터 문항 유형 없음)
 CREATE TABLE learn_chapters (
     chapter_no      SMALLINT     PRIMARY KEY,
     title           TEXT         NOT NULL,
@@ -418,10 +443,12 @@ CREATE TABLE learn_challenge_sets (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_challenge_sets_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 세트 검수 결과 (learn_questions.review_result와 같은 규칙)
+    review_note     TEXT,                             -- 세트 검수 메모 1칸
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-40 맞춤 문제): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 (진단 수준과 다른 값)
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
 --   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 1개를 수준 구분 없이 무작위 출제
@@ -431,7 +458,7 @@ CREATE TABLE learn_challenge_sets (
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     question_key    VARCHAR(60)  CONSTRAINT uq_learn_questions_key UNIQUE, -- 원본 문항 파일의 문항 키 (단어 문항: W<챕터>-<용어>-<번호>, 예: W1-상한가-1)
-    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'custom')), -- 단어 문제 / 도전 / 맞춤 문제
+    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge')), -- 단어 문제 / 도전
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
@@ -450,13 +477,16 @@ CREATE TABLE learn_questions (
     explanation     TEXT         NOT NULL,
     evidence        JSONB,                            -- 정답 근거 데이터 (변동성·최대낙폭 값, 공시 접수번호, 수익률 차이 등)
     case_key        VARCHAR(80),                      -- 같은 사례 재출제 간격 관리용 (예: jump:005930:2024-08-05)
-    stock_code      VARCHAR(12),                      -- 맞춤 문제 대상 종목
+    stock_code      VARCHAR(12),                      -- 사용하지 않음 (맞춤 문제 F-40 제외 후 남은 열, 파이프라인 적재 열 목록 호환)
     generator       VARCHAR(50)  NOT NULL,            -- 작성자: AI 모델 ID / admin:<관리자 아이디> / template:<템플릿 이름>. 내부 관리용, 사용자 API에 내보내지 않음
     rule_version    VARCHAR(20),                      -- 자동 생성 규칙 버전
     auto_check      JSONB,                            -- 자동 검사 결과 (정답 유일성, 보기 간 차이, 정답 노출)
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
+    review_note     TEXT,                             -- 검수 메모 1칸 (덮어씀, 재적재로 내용이 바뀌어도 유지)
+    paused          BOOLEAN      NOT NULL DEFAULT FALSE, -- 관리자 출제 중지. TRUE면 검수 여부와 관계없이 출제하지 않음 (재적재가 바꾸지 않음)
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     FOREIGN KEY (term, term_category) REFERENCES glossary (term, category),
     CONSTRAINT ck_learn_questions_level_stage CHECK (  -- 난이도와 인지 단계 대응
@@ -475,7 +505,6 @@ CREATE TABLE learn_questions (
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
-CREATE INDEX idx_learn_questions_stock ON learn_questions (stock_code) WHERE purpose = 'custom';
 
 -- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz/quiz_prod_plan.md ②)
 -- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
@@ -551,8 +580,22 @@ CREATE TABLE users (
     must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- 관리자가 임시 비밀번호를 발급하면 TRUE, 다음 로그인 때 새 비밀번호 설정 강제
     temp_password_expires_at TIMESTAMPTZ               -- 임시 비밀번호 유효 시각 (지나면 로그인 불가, 새 비밀번호 설정 후 NULL)
 );
+-- 영문 대소문자를 구분하지 않는 닉네임 중복 방지 (Cat과 cat은 같은 닉네임, 마이그레이션 0013)
+CREATE UNIQUE INDEX uq_users_nickname_lower ON users (lower(nickname));
 
--- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 맞춤 문제(F-40)와 업종 대장주 비교(F-33) 대상
+-- 로그인 실패 기록 (F-03, 마이그레이션 0013): 실패 1건당 1행
+-- - 최근 15분 실패가 닉네임 기준 5회 또는 IP 기준 20회면 15분 동안 로그인 차단
+-- - nickname_key는 입력한 닉네임의 소문자 (없는 닉네임도 기록). 로그인 성공 시 그 닉네임의 기록 삭제
+CREATE TABLE login_attempts (
+    attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    nickname_key    VARCHAR(30)  NOT NULL,
+    ip              VARCHAR(45)  NOT NULL,
+    attempted_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_login_attempts_nickname ON login_attempts (nickname_key, attempted_at);
+CREATE INDEX idx_login_attempts_ip ON login_attempts (ip, attempted_at);
+
+-- 관심 종목 (F-02): 수량·금액은 받지 않음. 수료 후 업종 대장주 비교(F-33)와 애널리스트 의견(F-54) 대상
 CREATE TABLE user_watchlist (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     stock_code      VARCHAR(12)  NOT NULL,
@@ -629,7 +672,20 @@ CREATE TABLE user_words (
 );
 CREATE INDEX idx_user_words_queue ON user_words (user_id, status, last_wrong_on);
 
--- 도전 풀이 기록 (F-44, F-40): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
+-- 단어 테스트 답안 기록 (F-43 단어장 테스트 기록): 기록에 반영된 답안만
+-- - 같은 단어는 하루 1번만 user_words에 반영하므로 단어마다 하루 1행
+CREATE TABLE user_word_answers (
+    user_id         BIGINT       NOT NULL,
+    term            TEXT         NOT NULL,
+    category        VARCHAR(20)  NOT NULL,
+    solved_on       DATE         NOT NULL,            -- 풀이일 (한국 시간)
+    question_id     BIGINT       REFERENCES learn_questions (question_id) ON DELETE SET NULL, -- 출제 문항
+    result          VARCHAR(10)  NOT NULL CHECK (result IN ('correct', 'wrong', 'skipped')), -- 정답 / 오답 / 건너뜀
+    PRIMARY KEY (user_id, term, category, solved_on),
+    FOREIGN KEY (user_id, term, category) REFERENCES user_words (user_id, term, category) ON DELETE CASCADE
+);
+
+-- 도전 풀이 기록 (F-44): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
 CREATE TABLE user_challenge_attempts (
     attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
@@ -737,8 +793,10 @@ CREATE INDEX idx_public_docs_filter ON public_docs (source_type, chapter_no, cor
 -- =========================================================
 -- - 읽기·작성·좋아요·신고 모두 수료 사용자만 (user_learning.completed_on IS NOT NULL)
 -- - 게시 상태: visible(게시) / pending(판별 대기, 게시 유지 후 DB 스캔에서 재판별) / hidden(숨김, 작성자 본인에게만 표시)
+--   / held(보류: 홍보. 작성자에게만 게시된 것처럼 보임) / flagged(알림: LLM이 욕설·개인정보로 판별, 게시 유지)
+--   held·flagged는 관리자 웹에서 승인(visible) 또는 숨김(hidden) 처리. 욕설·개인정보 금칙어는 저장 전에 거부
 -- - 판별 유형: ok(정상) / advice(투자 권유·종목 추천) / spam(홍보·스팸) / abuse(욕설·비방) / privacy(개인정보 노출)
--- - 숨김 여부는 판별 결과로만 결정. 신고는 기록만 하고 게시 상태를 바꾸지 않음
+-- - 보류·알림 여부는 금칙어·판별 결과로 결정하고, 숨김(hidden)은 관리자 확인 처리로만. 신고는 기록만 하고 게시 상태를 바꾸지 않음
 -- - 판별 시점: 등록·수정 시(backend) + 주기 DB 스캔(pipeline/llm scan_community)
 --   스캔 대상: ① status = 'pending' ② last_reported_at > moderated_at ③ prompt_version IS DISTINCT FROM 현재 버전 (NULL 포함)
 -- - 커뮤니티 글은 RAG 자료(public_docs)로 임베딩하지 않음
@@ -751,8 +809,8 @@ CREATE TABLE community_posts (
     stock_code      VARCHAR(12),                      -- 지정 종목 (최대 1개, corp_master.stock_code). NULL이면 전체 게시판에만 표시
     title           VARCHAR(50)  NOT NULL,
     body            TEXT         NOT NULL CHECK (char_length(body) <= 2000),
-    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
-    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김 사유 = 판별 유형
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
+    hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김·보류·알림 사유 = 판별 유형
     like_count      INTEGER      NOT NULL DEFAULT 0,  -- community_likes 집계 캐시
     comment_count   INTEGER      NOT NULL DEFAULT 0,  -- 게시 중인 댓글 수 캐시
     report_count    INTEGER      NOT NULL DEFAULT 0,  -- 서로 다른 사용자 신고 수 캐시 (숨김 기준 아님)
@@ -773,7 +831,7 @@ CREATE TABLE community_comments (
     post_id         BIGINT       NOT NULL REFERENCES community_posts (post_id) ON DELETE CASCADE,
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     body            TEXT         NOT NULL CHECK (char_length(body) <= 500),
-    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'hidden')),
+    status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
     hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')),
     report_count    INTEGER      NOT NULL DEFAULT 0,
     moderated_at    TIMESTAMPTZ,
@@ -814,9 +872,9 @@ CREATE TABLE community_moderations (
     post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
     comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
     trigger_type    VARCHAR(10)  NOT NULL CHECK (trigger_type IN ('create', 'edit', 'scan')), -- 등록 / 수정 / 주기 DB 스캔
-    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / LLM 실패 시 금칙어 1차 판단
-    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: 금칙어 미검출, 다음 DB 스캔에서 재판별
-    reason          TEXT,                             -- 판별 사유 한 줄 (작성자 안내에 사용)
+    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / 홍보 금칙어 보류(spam) 또는 LLM 실패(pending)
+    verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: LLM 실패, 다음 DB 스캔에서 재판별
+    reason          TEXT,                             -- 판별 사유 한 줄. LLM 실패(verdict = 'pending')면 'LLM 실패: 원인'
     model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때)
     prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm'일 때)
     decided_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -917,7 +975,7 @@ CREATE INDEX idx_bug_reports_status ON bug_reports (status, created_at DESC);
 
 -- 문항 신고: 문항 카드(CMP-03-E05) "문제가 이상해요"에서 등록, 관리자 웹 버그 제보 화면의 [문항 신고] 탭에서 처리
 -- - 같은 회원은 같은 문항을 1번만 신고 (UNIQUE). 회원 데이터 삭제 시 신고는 남기고 작성자만 NULL
--- - 관리자가 출제 중지하면 learn_questions.reviewed = FALSE (재검수 전까지 출제·재출제 제외)
+-- - 관리자가 출제 중지하면 learn_questions.paused = TRUE (재개 전까지 출제·재출제 제외)
 CREATE TABLE question_reports (
     report_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
@@ -943,7 +1001,7 @@ CREATE INDEX idx_question_reports_status ON question_reports (status, created_at
 -- - running으로 남은 행은 실행 중이거나 비정상 종료된 단계
 CREATE TABLE pipeline_runs (
     run_id          BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'local')),
+    schedule        VARCHAR(10)  NOT NULL CHECK (schedule IN ('daily', 'weekly', 'community', 'local')), -- run_all.py --schedule 값
     step            VARCHAR(40)  NOT NULL,            -- run_all.py STEPS 이름 (예: collect_prices)
     status          VARCHAR(10)  NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'success', 'failed')),
     started_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),

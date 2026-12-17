@@ -41,7 +41,8 @@ def render():
     col_pw, col_status = st.columns(2)
     with col_pw, st.container(border=True):
         st.markdown('**임시 비밀번호 발급**')
-        st.caption(f'발급 즉시 기존 비밀번호는 쓸 수 없고, 임시 비밀번호는 {security.TEMP_PASSWORD_HOURS}시간 동안만 유효해요. '
+        st.caption(f'발급 즉시 기존 비밀번호는 쓸 수 없고, 로그인된 기기도 모두 로그아웃돼요. '
+                   f'임시 비밀번호는 {security.TEMP_PASSWORD_HOURS}시간 동안만 유효해요. '
                    '회원은 로그인 후 새 비밀번호를 정해야 해요')
         with st.form(f'temp_pw_{user["user_id"]}'):
             reason = st.text_input('요청 경로·사유 (감사 기록에 남음)', placeholder='예: 문의 게시판 요청, 가입일·최근 학습 확인')

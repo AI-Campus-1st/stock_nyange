@@ -47,16 +47,45 @@ def test_admin_password_policy(pw, pw2, ok):
     assert (security.admin_password_problem(pw, pw2) is None) is ok
 
 
-def test_lock_after_limit():
-    assert not security.is_locked(security.LOGIN_FAIL_LIMIT - 1)
-    assert security.is_locked(security.LOGIN_FAIL_LIMIT)
+T0 = datetime(2026, 12, 11, 9, 0, tzinfo=timezone.utc)
+
+
+def at(*minutes):
+    return [T0 + timedelta(minutes=m) for m in minutes]
+
+
+@pytest.mark.parametrize('failures, now_min, remaining_min', [
+    (at(0, 1, 2, 3), 4, None),                  # 4회: 잠기지 않음
+    (at(0, 1, 2, 3, 4), 4, 15),                 # 5번째 실패 시각부터 15분
+    (at(0, 1, 2, 3, 4), 18, 1),
+    (at(0, 1, 2, 3, 4), 19, None),              # 5번째 실패 + 15분에 풀림
+    (at(0, 14, 14, 14, 14), 15.5, 13.5),        # 가장 오래된 실패가 15분을 넘겨도 잠금 유지 (#403)
+    (at(0, 14, 14, 14, 14), 29, None),
+    (at(0, 1, 2, 3, 15.5), 16, None),           # 5회가 15분 안에 들지 않음
+    (at(0, 1, 2, 3, 4, 20, 21, 22, 23), 24, None),  # 잠금이 끝난 뒤 실패는 새로 5회를 채워야 잠김
+    (at(0, 1, 2, 3, 4, 20, 21, 22, 23, 24), 24, 15),
+])
+def test_lock_remaining(failures, now_min, remaining_min):
+    remaining = security.lock_remaining(failures, T0 + timedelta(minutes=now_min))
+    assert remaining == (None if remaining_min is None else timedelta(minutes=remaining_min))
+
+
+@pytest.mark.parametrize('seconds, minutes', [(30, 1), (60, 1), (61, 2), (13.5 * 60, 14), (15 * 60, 15)])
+def test_lock_message_rounds_up(seconds, minutes):
+    assert security.lock_message(timedelta(seconds=seconds)) == f'로그인 실패가 많아 잠겼어요. {minutes}분 뒤에 다시 시도해 주세요'
 
 
 def test_validate_word_ok_and_clean():
     w = glossary.validate_word({'term': ' 거래정지 ', 'category': '기업·공시', 'subcategory': '', 'english': 'Trading Halt',
                                 'explanation': ' 매매를 멈추는 것 ', 'source_hint': None, 'frequency': '12'})
     assert w == {'term': '거래정지', 'category': '기업·공시', 'subcategory': None, 'english': 'Trading Halt',
-                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12}
+                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12, 'source': None, 'quiz_target': True}
+
+
+def test_validate_word_source_and_quiz_target():
+    w = glossary.validate_word({'term': '통화승수', 'category': '금융·경제', 'explanation': '풀이',
+                                'source': ' 한국은행 경제금융용어 800선 (LLM 수정) ', 'quiz_target': False})
+    assert (w['source'], w['quiz_target']) == ('한국은행 경제금융용어 800선 (LLM 수정)', False)
 
 
 def test_validate_word_problems():
@@ -73,9 +102,11 @@ def test_csv_export_matches_shared_columns():
     text = glossary.to_csv([{'term': '공시', 'category': '기업·공시', 'subcategory': '공시 제도', 'english': 'Disclosure',
                              'explanation': '회사가 알리는 정보', 'source_hint': '전 공시', 'frequency': None},
                             {'term': '매수', 'category': '주식·시장', 'subcategory': None, 'english': None,
-                             'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3, 'max_level': '하수'}])
+                             'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3, 'max_level': '하수',
+                             'source': '재정경제부 시사경제용어사전 (LLM 수정)', 'quiz_target': False}])
     rows = list(csv.reader(io.StringIO(text.lstrip('﻿'))))
     assert rows[0] == shared_header
-    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수'] and rows[1][7:] == ['3', '하수']
-    assert rows[2][8] == ''
+    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수']
+    assert rows[1][7:] == ['3', '하수', '재정경제부 시사경제용어사전 (LLM 수정)', 'F']
+    assert rows[2][8:] == ['', '', 'T']
     assert rows[2][:4] == ['3장 공시', '기업·공시', '공시 제도', '공시']

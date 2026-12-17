@@ -14,7 +14,7 @@ from urllib.parse import unquote
 import requests
 from dotenv import load_dotenv
 
-URL = 'https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo'
+URL = 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2'
 ROOT = Path(__file__).resolve().parents[2]
 
 load_dotenv(ROOT / '.env')

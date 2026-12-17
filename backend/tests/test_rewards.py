@@ -1,6 +1,6 @@
 '''레슨 완료·수료 판정, 수료 보상·모의 계좌 API 테스트'''
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -85,15 +85,20 @@ def test_chapter_unlock_coins_and_graduation(db_session):
             result = complete_lesson(db, uid, lesson_id, TODAY)
             if n == 1:  # 1장 마지막 레슨
                 assert result.chapter_completed and result.unlocked_chapter == 2
+            # 장을 끝낸 레슨만 그 장의 해금 아이템 (1장 빨간 목도리, 2장 경제 신문, 3장 선글라스)
+            expected = {1: ['neck_scarf'], 3: ['hand_newspaper'], 5: ['eye_sunglasses']}.get(n, [])
+            assert [i.item_id for i in result.reward_items] == expected
             if n < len(lessons) - 1:
                 assert not result.course_completed
         assert result.course_completed and result.completed_on == TODAY and result.unlocked_chapter is None
         assert result.remaining_extra == 0  # 추가 학습 5번째 → 0 (음수 아님)
         # 다시 완료해도 코인·수료일 그대로
         again = complete_lesson(db, uid, lessons[-1], date(2026, 12, 8))
-        assert again.completed_on == TODAY
+        assert again.completed_on == TODAY and again.reward_items == []  # 해금 아이템도 1번만
         reasons = db.scalars(select(CoinLedger.reason).where(CoinLedger.user_id == uid)).all()
         assert reasons.count('lesson_complete') == 6 and reasons.count('chapter_complete') == 3
+        assert reasons.count('course_complete') == 1  # 수료 코인은 수료일을 처음 기록할 때 1번
+        assert reasons.count('streak_7') == 0  # 하루 학습이라 7일 연속 아님
 
 
 def test_unreviewed_lessons_not_required(db_session):
@@ -107,6 +112,108 @@ def test_unreviewed_lessons_not_required(db_session):
         db.commit()
         start(db, uid, lessons[0])
         assert complete_lesson(db, uid, lessons[0], TODAY).course_completed
+
+
+# --- 7일 연속 학습 코인 -----------------------------------------------------
+
+
+def new_user(db):
+    from app.models import User
+    db.add(User(nickname='u1', password_hash='x'))
+    db.commit()
+    return db.scalar(select(User.user_id))
+
+
+def past_done(db, user_id, day, kind='today'):
+    '''지난 날짜의 완료 기록만 만듦 (진도에 들어가지 않는 검수 전 레슨 사용)'''
+    past = LearnLesson(chapter_no=9, seq=day.toordinal(), title='과거', drafted_by='test', reviewed=False)
+    db.add(past)
+    db.flush()
+    db.add(UserLessonProgress(user_id=user_id, lesson_id=past.lesson_id, session_kind=kind, learned_on=day,
+                              question_ids=[], completed_at=datetime(day.year, day.month, day.day, tzinfo=timezone.utc)))
+    db.commit()
+
+
+def streak_refs(db, user_id):
+    return sorted(db.scalars(select(CoinLedger.ref_key).where(CoinLedger.user_id == user_id,
+                                                              CoinLedger.reason == 'streak_7')))
+
+
+def complete_on(db, user_id, lesson_id, day, kind='today'):
+    start(db, user_id, lesson_id, kind=kind, day=day)
+    complete_lesson(db, user_id, lesson_id, day)
+
+
+def test_streak_coin_every_seventh_day(db_session):
+    '''추가 학습만 한 날도 연속 학습일. 7일째에 지급, 같은 레슨 다시 완료해도 중복 없음, 14일째에 다시 지급'''
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=3)
+        for i in range(6):
+            past_done(db, uid, TODAY - timedelta(days=6 - i), kind='extra' if i == 2 else 'today')
+        complete_on(db, uid, lessons[0], TODAY)
+        assert streak_refs(db, uid) == [f'streak7:{TODAY}']
+        complete_lesson(db, uid, lessons[0], TODAY)
+        assert len(streak_refs(db, uid)) == 1
+
+        for i in range(1, 7):
+            past_done(db, uid, TODAY + timedelta(days=i))
+        day14 = TODAY + timedelta(days=7)
+        complete_on(db, uid, lessons[1], day14)
+        assert streak_refs(db, uid) == [f'streak7:{TODAY}', f'streak7:{day14}']
+
+
+def test_streak_coin_resets_after_gap_and_fills_gap(db_session):
+    '''하루 빠지면 다시 셈. 빠진 날을 나중에 채워 이어지면 뒤쪽 7의 배수 날짜에 지급'''
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=2)
+        first = TODAY - timedelta(days=7)
+        for i in range(8):
+            if i != 3:  # 4번째 날 빠짐: 3일 + 4일
+                past_done(db, uid, first + timedelta(days=i))
+        complete_on(db, uid, lessons[0], TODAY)  # 빠진 날 뒤 5번째 날
+        assert streak_refs(db, uid) == []
+        complete_on(db, uid, lessons[1], first + timedelta(days=3))  # 빠진 날을 채움 → 9일 연속
+        assert streak_refs(db, uid) == [f'streak7:{first + timedelta(days=6)}']
+
+
+# --- 레슨 완료 응답의 코인 내역 ---------------------------------------------
+
+
+def coin_rows(result):
+    return [(c.reason, c.amount, c.count) for c in result.coins]
+
+
+def test_complete_response_coins_per_lesson(db_session):
+    '''레슨마다 그 레슨으로 받은 코인만. 마지막 레슨은 챕터·수료·배지 포함, 다시 요청해도 같은 내역
+
+    - 첫 레슨: 첫 레슨 배지 20
+    - 마지막 레슨: 1장 완료 배지 50 + 수료 배지 100 (배지 2개, 챕터 완료·수료 코인과 별도)
+    '''
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=2)
+        start(db, uid, lessons[0])
+        first = complete_lesson(db, uid, lessons[0], TODAY)
+        assert coin_rows(first) == [('lesson_complete', 10, 1), ('badge', 20, 1)]
+        start(db, uid, lessons[1], kind='extra')
+        last = complete_lesson(db, uid, lessons[1], TODAY)
+        assert coin_rows(last) == [('lesson_complete', 10, 1), ('chapter_complete', 100, 1),
+                                   ('course_complete', 300, 1), ('badge', 150, 2)]
+        assert coin_rows(complete_lesson(db, uid, lessons[0], TODAY)) == coin_rows(first)
+        assert coin_rows(complete_lesson(db, uid, lessons[1], TODAY)) == coin_rows(last)
+
+
+def test_complete_response_streak_coin(db_session):
+    with db_session() as db:
+        uid = new_user(db)
+        lessons = seed_lessons(db, chapters=(1,), per_chapter=2)
+        for i in range(6):
+            past_done(db, uid, TODAY - timedelta(days=6 - i))
+        complete_on(db, uid, lessons[0], TODAY)
+        assert coin_rows(complete_lesson(db, uid, lessons[0], TODAY)) == [('lesson_complete', 10, 1),
+                                                                           ('streak_7', 50, 1), ('badge', 20, 1)]
 
 
 # --- 수료 보상·모의 계좌 ---------------------------------------------------
