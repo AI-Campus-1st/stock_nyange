@@ -1234,6 +1234,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | `DATA_GO_KR_API_KEY` | 공공데이터포털 | pipeline |  |
 | `ECOS_API_KEY` | 한국은행 ECOS | pipeline | 선택 (2장 금리 단어 카드 예시를 쓸 때만) |
 | `FSS_API_KEY` | 금융감독원 보도자료 API | pipeline | 32자리 인증키. 금감원 홈페이지 OPEN API에서 신청 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 네이버 데이터랩 검색어 트렌드 (NAVER API HUB) | pipeline | 네이버 클라우드 콘솔 NAVER API HUB에서 발급한 NCP 키. 용어 난이도 신호 수집(`term_difficulty_collect.py`)에서만 사용, 수동 실행 (`docs/quiz/term_difficulty.md` 3-2) |
 | `OPENAI_API_KEY` | LLM·임베딩 | pipeline, backend |  |
 | `POSTGRES_HOST` | DB 호스트 | pipeline, backend | 기본값 `db` (Compose 네트워크 안에서만 해석됨) |
 | `POSTGRES_PORT` | DB 포트 | pipeline, backend | 기본값 `5432` |
