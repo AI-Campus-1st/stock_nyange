@@ -607,6 +607,8 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .question-actions p { margin: 0; flex-basis: 100%; }
 .answer-box { display: grid; gap: 4px; }
 .answer-box p { margin: 0; }
+.answer-head { display: flex; align-items: center; gap: 10px; }
+.answer-head img { flex: none; }
 
 /* SCR-04-E06 도전 자료 세트 풀이: 자료는 헤더 아래에 고정, 본문은 화면 높이의 25%까지만 보이고 넘치면 자료 안에서 스크롤 */
 .set-flow { display: grid; gap: var(--space-sm); min-width: 0; }

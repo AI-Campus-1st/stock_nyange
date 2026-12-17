@@ -10,7 +10,8 @@ from admin_core import db, glossary
 from views.common import admin, connection, flash, kst, show_flash
 
 FIELDS = [('term', '용어'), ('category', '분류'), ('subcategory', '하위 분류'), ('english', '영문/약어'),
-          ('explanation', '쉬운 풀이'), ('source_hint', '주로 나오는 자료'), ('frequency', '자료 빈도')]
+          ('explanation', '쉬운 풀이'), ('source_hint', '주로 나오는 자료'), ('frequency', '자료 빈도'), ('source', '출처'),
+          ('quiz_target', '출제 대상')]
 
 
 def word_form(key, initial=None, lock_key=False):
@@ -28,12 +29,15 @@ def word_form(key, initial=None, lock_key=False):
         c5, c6 = st.columns([3, 1])
         source_hint = c5.text_input('주로 나오는 자료 (예시)', value=initial.get('source_hint') or '')
         frequency = c6.text_input('자료 빈도', value='' if initial.get('frequency') is None else str(initial['frequency']))
+        c7, c8 = st.columns([3, 1])
+        source = c7.text_input('출처 (여러 곳이면 "; "로 병기)', value=initial.get('source') or '')
+        quiz_target = c8.checkbox('출제 대상', value=initial.get('quiz_target', True) is not False)
         submitted = st.form_submit_button('수정 저장' if lock_key else '추가', type='primary')
     if not submitted:
         return None
     return {'term': initial.get('term') if lock_key else term, 'category': initial.get('category') if lock_key else category,
             'subcategory': subcategory, 'english': english, 'explanation': explanation, 'source_hint': source_hint,
-            'frequency': frequency}
+            'frequency': frequency, 'source': source, 'quiz_target': quiz_target}
 
 
 def save(form, original_key=None):

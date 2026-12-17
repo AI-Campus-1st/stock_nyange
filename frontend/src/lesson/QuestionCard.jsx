@@ -2,8 +2,10 @@
 // - E01 문항 머리: 문항 번호, 유형 태그, 다시 나온 문항이면 "다시" 태그
 // - E02 제시 자료: 예시 문장(밑줄·빈칸), 출처·기준일. 응답 전에는 매체와 날짜만 보여 줌
 //   (출처 제목·원문에 정답 단어가 들어 있을 수 있어 정답 공개 후 표시)
+//   뜻 고르기는 문장 위에 "밑줄 친 단어의 뜻을 골라 주세요" 안내 (툴팁 없는 일반 글자)
 // - E03 보기와 [확인]. skippable이면 [건너뛰기]와 안내 (단어 테스트만)
 // - E04 정답·해설: 응답 또는 [건너뛰기] 직후. 정답은 서버 채점 응답으로만 알 수 있음
+//   결과 문구 왼쪽에 마스코트 얼굴 (맞힘은 웃는 얼굴, 틀림은 슬픈 얼굴, 건너뛰기는 없음)
 // - E05 이의 신고: "문제가 이상해요" → ReportModal
 // - 도전 자료 세트 문항(qtype 'set'): 자료는 세트 화면 위쪽에 따로 고정되어 있어 이 카드에는 질문문과 보기만
 //   정답 공개 후 정답 근거(자료 속 문장)를 함께 표시
@@ -19,6 +21,9 @@ import Sentence from './Sentence.jsx'
 
 const QTYPE_LABEL = { meaning: '뜻 고르기', blank: '빈칸 채우기', result: '결과 고르기', set: '자료 세트' }
 const RESULT_TEXT = { correct: '맞혔어요', wrong: '틀렸어요', skipped: '건너뛰었어요' }
+const MEANING_GUIDE = '밑줄 친 단어의 뜻을 골라 주세요' // 뜻 고르기 문항 안내 문구
+// 정답 결과 상자의 마스코트 얼굴: 맞힘은 웃는 얼굴, 틀림은 슬픈 얼굴. 건너뛰기는 얼굴 없음
+const RESULT_FACE = { correct: '/mascot/mascot_happy.webp', wrong: '/mascot/mascot_sad.webp' }
 
 // showNumber: 문항 번호 표시 여부. 레슨처럼 위 진행 표시에 "문제 N/5"가 이미 있으면 false
 // saved: 이미 푼 문항으로 돌아왔을 때의 {picked, result}. onAnswered로 부모에 알려 둔 값을 다시 받아 그대로 표시
@@ -84,6 +89,8 @@ export default function QuestionCard({
       </p>
 
       {/* 결과 고르기는 질문문 + 문장, 뜻·빈칸은 질문문 없이 문장만 (docs/quiz/quiz.md 문항 양식). 도전 문항은 질문문만 */}
+      {/* 뜻 고르기는 문장 위에 고정 안내 문구. 사전 용어 툴팁(점선)이 붙지 않게 GlossaryText 없이 글자 그대로 표시 */}
+      {question.qtype === 'meaning' && <p className="question-prompt">{MEANING_GUIDE}</p>}
       {question.qtype !== 'meaning' && question.qtype !== 'blank' && (
         <p className="question-prompt">
           <GlossaryText text={question.prompt} exclude={exclude} />
@@ -145,9 +152,14 @@ export default function QuestionCard({
 
       {answered && (
         <div className={`notice ${result.result === 'correct' ? 'ok' : 'warn'} answer-box`} role="status">
-          <strong>
-            {RESULT_TEXT[result.result]} · 정답 {result.answer}번
-          </strong>
+          <div className="answer-head">
+            {RESULT_FACE[result.result] && (
+              <img src={RESULT_FACE[result.result]} alt="" width="64" height="64" />
+            )}
+            <strong>
+              {RESULT_TEXT[result.result]} · 정답 {result.answer}번
+            </strong>
+          </div>
           {/* 해설은 줄바꿈(\n)으로 보기별 설명이 나뉘어 있어 줄 단위로 표시 */}
           {result.explanation.split('\n').map((line, i) => (
             <p key={i} className="small">

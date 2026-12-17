@@ -8,7 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 TZ=Asia/
 WORKDIR /app
 
 COPY pipeline/requirements.txt pipeline/requirements-nodeps.txt pipeline/
-RUN pip install --no-cache-dir -r pipeline/requirements.txt \n    && pip install --no-cache-dir --no-deps -r pipeline/requirements-nodeps.txt
+RUN pip install --no-cache-dir -r pipeline/requirements.txt \
+    && pip install --no-cache-dir --no-deps -r pipeline/requirements-nodeps.txt
 
 COPY pipeline ./pipeline
 COPY shared ./shared

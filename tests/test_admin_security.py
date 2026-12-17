@@ -79,7 +79,13 @@ def test_validate_word_ok_and_clean():
     w = glossary.validate_word({'term': ' 거래정지 ', 'category': '기업·공시', 'subcategory': '', 'english': 'Trading Halt',
                                 'explanation': ' 매매를 멈추는 것 ', 'source_hint': None, 'frequency': '12'})
     assert w == {'term': '거래정지', 'category': '기업·공시', 'subcategory': None, 'english': 'Trading Halt',
-                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12}
+                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12, 'source': None, 'quiz_target': True}
+
+
+def test_validate_word_source_and_quiz_target():
+    w = glossary.validate_word({'term': '통화승수', 'category': '금융·경제', 'explanation': '풀이',
+                                'source': ' 한국은행 경제금융용어 800선 (LLM 수정) ', 'quiz_target': False})
+    assert (w['source'], w['quiz_target']) == ('한국은행 경제금융용어 800선 (LLM 수정)', False)
 
 
 def test_validate_word_problems():
@@ -96,9 +102,11 @@ def test_csv_export_matches_shared_columns():
     text = glossary.to_csv([{'term': '공시', 'category': '기업·공시', 'subcategory': '공시 제도', 'english': 'Disclosure',
                              'explanation': '회사가 알리는 정보', 'source_hint': '전 공시', 'frequency': None},
                             {'term': '매수', 'category': '주식·시장', 'subcategory': None, 'english': None,
-                             'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3, 'max_level': '하수'}])
+                             'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3, 'max_level': '하수',
+                             'source': '재정경제부 시사경제용어사전 (LLM 수정)', 'quiz_target': False}])
     rows = list(csv.reader(io.StringIO(text.lstrip('﻿'))))
     assert rows[0] == shared_header
-    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수'] and rows[1][7:] == ['3', '하수']
-    assert rows[2][8] == ''
+    assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수']
+    assert rows[1][7:] == ['3', '하수', '재정경제부 시사경제용어사전 (LLM 수정)', 'F']
+    assert rows[2][8:] == ['', '', 'T']
     assert rows[2][:4] == ['3장 공시', '기업·공시', '공시 제도', '공시']

@@ -127,18 +127,25 @@ def test_default_end_is_yesterday():
 
 
 def test_indicator_rows_codes_units_and_blank(tmp_path):
-    pd.DataFrame({'trade_date': ['2026-11-25', '2026-11-26'], 'close': [4697.51, None]}).to_csv(
-        tmp_path / 'kospi_ohlcv.csv', index=False, encoding=pk.ENCODING)
-    pd.DataFrame({'trade_date': ['2026-11-25'], 'close': [4697.51], 'change_pct': [0.5], 'per': [7.76],
-                  'pbr': [1.16], 'dividend_yield': [0.0]}).to_csv(
+    pd.DataFrame({'trade_date': ['2026-11-25', '2026-11-26'], 'close': [4697.51, 4700.0], 'change_pct': [0.5, 0.1],
+                  'per': [7.76, None], 'pbr': [1.16, 1.17], 'dividend_yield': [0.0, 1.8]}).to_csv(
         tmp_path / 'kospi_fundamental.csv', index=False, encoding=pk.ENCODING)
+    pd.DataFrame({'trade_date': ['2026-11-25'], 'close': [4697.51]}).to_csv(
+        tmp_path / 'kospi_ohlcv.csv', index=False, encoding=pk.ENCODING)
     rows = {(code, str(day)): (str(value), unit, freq, source)
             for code, day, value, unit, freq, source in load_raw.pykrx_indicator_rows(tmp_path)}
-    assert rows[('KS11', '2026-11-25')] == ('4697.51', 'pt', 'D', 'pykrx')
-    assert ('KS11', '2026-11-26') not in rows  # 빈 값 제외
-    assert rows[('KOSPI_PER', '2026-11-25')][:2] == ('7.76', '배')
+    assert rows[('KOSPI_PER', '2026-11-25')] == ('7.76', '배', 'D', 'pykrx')
+    assert ('KOSPI_PER', '2026-11-26') not in rows  # 빈 값 제외
     assert rows[('KOSPI_DY', '2026-11-25')][:2] == ('0.0', '%')  # 0은 그대로
-    assert not any(code == 'KQ11' for code, _ in rows)  # 파일 없으면 건너뜀
+    assert not any(code in ('KS11', 'KQ11') for code, _ in rows)  # 지수는 금융위 지수시세로 이전
+
+
+def test_market_index_rows_source_fsc(tmp_path):
+    pd.DataFrame({'trade_date': ['2026-12-15'], 'open': [5105.12], 'high': [5105.4], 'low': [4899.99],
+                  'close': [5010.04], 'volume': [1], 'trading_value': [1], 'market_cap': [1]}).to_csv(
+        tmp_path / 'kospi_ohlcv.csv', index=False, encoding=pk.ENCODING)
+    rows = list(load_raw.market_index_rows(tmp_path))
+    assert [(r[0], str(r[1]), str(r[2]), r[3], r[5]) for r in rows] == [('KS11', '2026-12-15', '5010.04', 'pt', 'fsc')]
 
 
 def test_price_rows_source_and_market(tmp_path):

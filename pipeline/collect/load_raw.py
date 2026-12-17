@@ -9,21 +9,24 @@
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
     - `최고 수준` 칼럼(하수 / 중수 / 고수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지, DB 값이 고수면 유지
+    - `출처` 칼럼은 `source`, `출제 대상` 칼럼(T / F)은 `quiz_target`에 적재. `출제 대상` 칼럼이 없으면 T
   - `learn_chapters`: `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 챕터 번호와 이름 추출
   - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
   - `raw_indicators`: `data/raw/ecos/ktb_daily.csv` (국고채 금리, source `ecos`)
   - `raw_corp_info`: `data/raw/fsc/corp_outline.jsonl` (금융위 기업개요, 회사별 최신 이력 행)
-  - `raw_prices`: `data/raw/krx/daily/*.csv` (KRX Open API 일별 시세, source `krx`)
+  - `raw_prices`: `data/raw/krx/daily/*.csv` (한국거래소 일별 시세, KRX Open API 열 형식, source `krx`)
+    - 2026-12-02까지 KRX Open API, 이후 공공데이터포털 금융위원회_주식시세정보 (`krx_daily_prices.py`)
     - 증분 적재: DB에 있는 마지막 거래일 파일부터 다시 읽음 (첫 적재는 전체)
   - `raw_prices`: `data/raw/pykrx/adjusted/*.csv` (pykrx 과거 수정주가, source `pykrx`, 시장은 `adjusted_targets.csv`)
     - 분할·병합으로 과거 수정주가가 바뀌므로 증분 없이 전체 파일 upsert
-  - `raw_indicators`: `data/raw/pykrx/index/*.csv` (KOSPI·KOSDAQ 지수 `KS11`·`KQ11`, KOSPI 투자지표 `KOSPI_PER`·`KOSPI_PBR`·`KOSPI_DY`, source `pykrx`)
+  - `raw_indicators`: `data/raw/pykrx/index/kospi_fundamental.csv` (KOSPI 투자지표 `KOSPI_PER`·`KOSPI_PBR`·`KOSPI_DY`, source `pykrx`)
+  - `raw_indicators`: `data/raw/fsc/index/*.csv` (금융위 KOSPI·KOSDAQ 지수 `KS11`·`KQ11`, source `fsc`, 대상 `market_index`)
   - `raw_analyst_opinions`: `data/raw/mirae/report_list.jsonl` (미래에셋증권 리서치 게시판 목록, 심화 F-54)
     - 제목에서 의견을 꺼내 매핑된 글만 적재 (`mirae_analyst.parse_opinion`). 매핑이 바뀌면 다시 적재
 - 방식: 임시 테이블에 COPY로 대량 입력 후 `INSERT ... ON CONFLICT DO UPDATE`(upsert). 재실행해도 중복 없음
 - 접속: `.env`의 POSTGRES_* 값 사용. 호스트에서 실행할 때 POSTGRES_HOST가 `db`(찾지 못할 때)나 `localhost`이면 127.0.0.1로 접속
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/load_raw.py [대상 ...]`
-  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices, pykrx_prices, pykrx_indicators, analyst (생략 시 전체)
+  - 대상: corp_codes, financials, audit, disclosures, news, chapters, glossary, press, indicators, corp_info, prices, pykrx_prices, pykrx_indicators, market_index, analyst (생략 시 전체)
 """
 import argparse
 import csv
@@ -55,8 +58,10 @@ ECOS_PATH = ROOT / 'data' / 'raw' / 'ecos' / 'ktb_daily.csv'
 CORP_INFO_PATH = ROOT / 'data' / 'raw' / 'fsc' / 'corp_outline.jsonl'
 KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
+FSC_INDEX_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'index'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
+GLOSSARY_QUIZ_TARGET = {'T': True, 'F': False}  # 출제 대상 칼럼 값
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
@@ -273,12 +278,14 @@ def load_news(conn):
 
 
 def glossary_rows(path=GLOSSARY_PATH):
-    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level) 튜플로 변환
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target) 튜플로 변환
 
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
     - 분류는 docs/quiz/quiz.md의 3개 분류만 허용
     - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
     - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수 / 고수만 허용
+    - 출처는 `출처` 칼럼이 없거나 비어 있으면 None
+    - 출제 대상은 `출제 대상` 칼럼이 없으면 True, 칼럼이 있으면 T / F만 허용 (빈 값 불가)
     '''
     rows, seen = [], set()
     with open(path, encoding='utf-8-sig', newline='') as f:
@@ -295,8 +302,16 @@ def glossary_rows(path=GLOSSARY_PATH):
             level = blank(r.get('최고 수준'))
             if level and level not in GLOSSARY_LEVELS:
                 raise ValueError(f'{path.name} {line_no}행: 최고 수준 "{level}"은 {sorted(GLOSSARY_LEVELS)} 중 하나여야 함')
+            if '출제 대상' in r:
+                target = (r['출제 대상'] or '').strip()
+                if target not in GLOSSARY_QUIZ_TARGET:
+                    raise ValueError(f'{path.name} {line_no}행: 출제 대상 "{target}"은 T 또는 F여야 함')
+                quiz_target = GLOSSARY_QUIZ_TARGET[target]
+            else:
+                quiz_target = True
             rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
-                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level))
+                         blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level,
+                         blank(r.get('출처')), quiz_target))
     return rows
 
 
@@ -336,13 +351,15 @@ def load_chapters(conn):
 def load_glossary(conn):
     rows = glossary_rows()
     sql = '''
-        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level,
+                              source, quiz_target)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (term, category) DO UPDATE SET
             subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
             source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
             max_level = CASE WHEN glossary.max_level = '고수' THEN '고수'
                              ELSE COALESCE(EXCLUDED.max_level, glossary.max_level) END,
+            source = EXCLUDED.source, quiz_target = EXCLUDED.quiz_target,
             updated_at = now()
     '''
     with conn.cursor() as cur:
@@ -466,18 +483,20 @@ def load_pykrx_prices(conn, pykrx_dir=PYKRX_DIR):
     load_batches(conn, 'raw_prices', columns, ['stock_code', 'trade_date', 'source'], rows())
 
 
-PYKRX_INDICATORS = [  # (파일, 칼럼, 지표 코드, 단위)
-    ('kospi_ohlcv.csv', 'close', 'KS11', 'pt'),
-    ('kosdaq_ohlcv.csv', 'close', 'KQ11', 'pt'),
+PYKRX_INDICATORS = [  # (파일, 칼럼, 지표 코드, 단위). 지수 KS11·KQ11은 금융위 지수시세(FSC_INDEX_INDICATORS)로 이전
     ('kospi_fundamental.csv', 'per', 'KOSPI_PER', '배'),
     ('kospi_fundamental.csv', 'pbr', 'KOSPI_PBR', '배'),
     ('kospi_fundamental.csv', 'dividend_yield', 'KOSPI_DY', '%'),
 ]
+FSC_INDEX_INDICATORS = [  # 금융위원회_지수시세정보 (fsc_index.py)
+    ('kospi_ohlcv.csv', 'close', 'KS11', 'pt'),
+    ('kosdaq_ohlcv.csv', 'close', 'KQ11', 'pt'),
+]
 
 
-def pykrx_indicator_rows(index_dir=PYKRX_DIR / 'index'):
-    '''pykrx 지수·투자지표 CSV를 raw_indicators 행으로. 빈 값은 건너뛰고 0은 그대로'''
-    for name, column, code, unit in PYKRX_INDICATORS:
+def index_indicator_rows(specs, index_dir, source):
+    '''지수·투자지표 CSV(trade_date 열)를 raw_indicators 행으로. 빈 값은 건너뛰고 0은 그대로, 파일이 없으면 건너뜀'''
+    for name, column, code, unit in specs:
         path = Path(index_dir) / name
         if not path.exists():
             continue
@@ -486,12 +505,27 @@ def pykrx_indicator_rows(index_dir=PYKRX_DIR / 'index'):
                 value = to_amount(r[column])
                 if value is None:
                     continue
-                yield (code, to_date(r['trade_date'], '%Y-%m-%d'), value, unit, 'D', 'pykrx')
+                yield (code, to_date(r['trade_date'], '%Y-%m-%d'), value, unit, 'D', source)
+
+
+def pykrx_indicator_rows(index_dir=PYKRX_DIR / 'index'):
+    '''pykrx KOSPI 투자지표(PER·PBR·배당수익률) CSV를 raw_indicators 행으로'''
+    return index_indicator_rows(PYKRX_INDICATORS, index_dir, 'pykrx')
+
+
+def market_index_rows(index_dir=FSC_INDEX_DIR):
+    '''금융위 KOSPI·KOSDAQ 지수 CSV를 raw_indicators 행으로 (종가)'''
+    return index_indicator_rows(FSC_INDEX_INDICATORS, index_dir, 'fsc')
 
 
 def load_pykrx_indicators(conn):
     columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
     load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], pykrx_indicator_rows())
+
+
+def load_market_index(conn):
+    columns = ['indicator_code', 'obs_date', 'value', 'unit', 'frequency', 'source']
+    load_batches(conn, 'raw_indicators', columns, ['indicator_code', 'obs_date'], market_index_rows())
 
 
 def analyst_rows(items):
@@ -513,7 +547,7 @@ LOADERS = {
     'corp_codes': load_corp_codes, 'financials': load_financials, 'audit': load_audit,
     'disclosures': load_disclosures, 'news': load_news, 'chapters': load_chapters, 'glossary': load_glossary,
     'press': load_press, 'indicators': load_indicators, 'corp_info': load_corp_info, 'prices': load_prices,
-    'pykrx_prices': load_pykrx_prices, 'pykrx_indicators': load_pykrx_indicators,
+    'pykrx_prices': load_pykrx_prices, 'pykrx_indicators': load_pykrx_indicators, 'market_index': load_market_index,
     'analyst': load_analyst,
 }
 

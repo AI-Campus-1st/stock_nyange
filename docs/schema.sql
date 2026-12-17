@@ -148,7 +148,8 @@ CREATE TABLE raw_delisting (
 );
 
 -- 일별 종목 시세
--- - KRX Open API 일별매매정보(source='krx', 2020-01-02부터 일 갱신)와 pykrx 수정주가(source='pykrx')를 출처별로 보관
+-- - 한국거래소 일별 시세(source='krx', 2020-01-02부터 일 갱신. 2026-12-02까지 KRX Open API, 이후 공공데이터포털 금융위원회_주식시세정보)와
+--   pykrx 수정주가(source='pykrx')를 출처별로 보관
 --   (금융위 주식시세정보 source='fsc'는 KRX로 통일하며 삭제). krx는 수정주가 아님, 거래정지일은 시가·고가·저가·거래량 0
 CREATE TABLE raw_prices (
     stock_code      VARCHAR(12)  NOT NULL,
@@ -368,6 +369,7 @@ CREATE TABLE mart_price_jumps (
 -- 용어 사전 (F-27): 툴팁 풀이와 레슨에서 배우는 단어를 함께 관리
 -- - 원본: shared/glossary_terms.csv (적재: pipeline/collect/load_raw.py glossary)
 -- - 같은 용어가 여러 분류(챕터)에 나올 수 있어 (용어, 분류)를 기본 키로 사용 (예: 거래정지는 주식·시장과 기업·공시에 모두 있음)
+-- - 외부 사전(재정경제부 시사경제용어사전, 한국은행 경제금융용어 800선)에서 가져온 용어도 함께 관리하고, 출제하지 않는 용어는 quiz_target = FALSE
 CREATE TABLE glossary (
     term            TEXT         NOT NULL,
     category        VARCHAR(20)  NOT NULL,            -- docs/quiz/quiz.md 출제 분류: 주식·시장(1장) / 금융·경제(2장) / 기업·공시(3장)
@@ -378,6 +380,8 @@ CREATE TABLE glossary (
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서에서 용어 난이도 다음 기준
     max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
+    source          TEXT,                             -- 쉬운 풀이의 출처. 여러 곳이면 '; '로 병기, LLM이 고쳐 쓴 풀이는 출처 뒤에 '(LLM 수정)'. 유사한 출처가 없으면 NULL
+    quiz_target     BOOLEAN      NOT NULL DEFAULT TRUE, -- 레슨 단어·단어 문항 출제 대상 여부. FALSE면 툴팁·챗봇·RAG에만 사용
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (term, category)
 );

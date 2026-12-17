@@ -6,6 +6,7 @@
 - CSV 내보내기는 shared/glossary_terms.csv와 같은 열 순서. 관리자 웹에서 고친 내용을 원본 CSV에 반영할 때 사용
   - 최고 수준(max_level)은 관리자 웹에서 고치지 않고 내보내기에만 포함 (문항 제작 단계에서 CSV로 지정)
   - load_raw.py glossary를 다시 실행하면 CSV 내용으로 덮어쓰므로, 웹에서 고친 용어는 CSV에도 반영해야 유지됨
+- 출처(source)는 쉬운 풀이의 출처, 출제 대상(quiz_target)은 레슨·단어 문항 출제 여부 (CSV에서는 T / F)
 '''
 import csv
 import io
@@ -13,7 +14,8 @@ import io
 CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/quiz/quiz.md 출제 분류
 CHAPTER_OF = {'주식·시장': '1장 주식', '금융·경제': '2장 금융', '기업·공시': '3장 공시'}
 LIMITS = {'category': 20, 'subcategory': 30, 'english': 120}
-CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도', '최고 수준']
+CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도', '최고 수준',
+               '출처', '출제 대상']
 
 
 def _clean(value):
@@ -26,9 +28,12 @@ def _clean(value):
 def validate_word(form):
     '''입력값을 검사해 저장용 dict 반환. 문제가 있으면 ValueError(사유 목록)
 
-    form 키: term, category, subcategory, english, explanation, source_hint, frequency
+    form 키: term, category, subcategory, english, explanation, source_hint, frequency, source, quiz_target
+    - quiz_target이 없으면 True (출제 대상)
     '''
-    word = {key: _clean(form.get(key)) for key in ('term', 'category', 'subcategory', 'english', 'explanation', 'source_hint')}
+    word = {key: _clean(form.get(key))
+            for key in ('term', 'category', 'subcategory', 'english', 'explanation', 'source_hint', 'source')}
+    word['quiz_target'] = bool(form.get('quiz_target', True))
     problems = []
     if not word['term']:
         problems.append('용어를 입력해 주세요')
@@ -61,5 +66,6 @@ def to_csv(rows):
     for r in sorted(rows, key=lambda r: (order.get(r['category'], 9), r.get('subcategory') or '', r['term'])):
         writer.writerow([CHAPTER_OF.get(r['category'], ''), r['category'], r.get('subcategory') or '', r['term'],
                          r.get('english') or '', r['explanation'], r.get('source_hint') or '',
-                         '' if r.get('frequency') is None else r['frequency'], r.get('max_level') or ''])
+                         '' if r.get('frequency') is None else r['frequency'], r.get('max_level') or '',
+                         r.get('source') or '', 'F' if r.get('quiz_target') is False else 'T'])
     return buffer.getvalue()

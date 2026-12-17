@@ -123,3 +123,35 @@ def test_price_rows_from_krx_csv(tmp_path):
     assert rows[0][:3] == ('005930', date(2026, 12, 2), 'krx')
     assert rows[0][6] == 55000 and rows[0][-1] == 'KOSPI'
     assert rows[1][3] == 0 and rows[1][7] == 0  # 거래정지일은 원본대로 0
+
+
+def test_krx_frame_from_fsc_items_keeps_kospi_kosdaq_only():
+    items = [
+        {'basDt': '20261215', 'srtnCd': '005930', 'isinCd': 'KR7005930003', 'itmsNm': '삼성전자', 'mrktCtg': 'KOSPI',
+         'clpr': '55000', 'vs': '100', 'fltRt': '.18', 'mkp': '54900', 'hipr': '55500', 'lopr': '54800', 'trqu': '1000',
+         'trPrc': '55000000', 'lstgStCnt': '5969782550', 'mrktTotAmt': '328000000000000'},
+        {'basDt': '20261215', 'srtnCd': '0061P0', 'itmsNm': '코넥스종목', 'mrktCtg': 'KONEX', 'clpr': '2065'},
+    ]
+    frame = krx.to_krx_frame(items)
+    assert list(frame.columns) == krx.COLUMNS
+    assert len(frame) == 1  # 코넥스 제외
+    row = frame.iloc[0]
+    assert (row['BAS_DD'], row['ISU_CD'], row['MKT_NM'], row['SECT_TP_NM']) == ('20261215', '005930', 'KOSPI', '')
+    assert (row['TDD_CLSPRC'], row['TDD_OPNPRC'], row['MKTCAP'], row['LIST_SHRS']) == (
+        '55000', '54900', '328000000000000', '5969782550')
+
+
+def test_krx_frame_empty_for_holiday():
+    assert krx.to_krx_frame([]).empty
+    assert krx.to_krx_frame([{'mrktCtg': 'KONEX', 'srtnCd': '0061P0'}]).empty
+
+
+def test_krx_saved_file_loads_as_raw_prices(tmp_path):
+    items = [{'basDt': '20261215', 'srtnCd': '005930', 'itmsNm': '삼성전자', 'mrktCtg': 'KOSPI', 'clpr': '55000',
+              'vs': '100', 'fltRt': '.18', 'mkp': '54900', 'hipr': '55500', 'lopr': '54800', 'trqu': '1000',
+              'trPrc': '55000000', 'lstgStCnt': '5969782550', 'mrktTotAmt': '328000000000000'}]
+    path = tmp_path / '20261215.csv'
+    krx.to_krx_frame(items).to_csv(path, index=False, encoding='utf-8-sig')
+    (row,) = load_raw.price_rows(path)
+    assert row == ('005930', date(2026, 12, 15), 'krx', 54900, 55500, 54800, 55000, 1000, 55000000,
+                   328000000000000, 5969782550, 'KOSPI')
