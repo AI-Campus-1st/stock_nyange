@@ -17,12 +17,16 @@
   - 정상 글 오탐률은 문제 글 비율과 관계없이 비교 가능. 실서비스 LLM 호출 비율은 문제 글 비율 PREVALENCE로 추정
 - 최종 확인: backend/eval/moderation_cases.csv (사람이 정답을 붙인 100건). 학습·기준선 선택에는 쓰지 않음
 - 결과
-  - ml/models/community_filter.joblib (모델·기준선·버전), community_filter.json (지표). git 미포함
+  - ml/models/community_filter.joblib (모델·기준선·버전), community_filter.json (지표·파일 해시·scikit-learn 버전). git 미포함
+  - 팀 공유: GitHub Release 태그 ml-<버전>에 두 파일 첨부. 받기: `gh release download ml-<버전> -D ml/models`
   - data/ml/community_synth/train_report.json, curve.png (모델별 재현율·오탐률 곡선)
 - 실행 (저장소 루트): `.venv/Scripts/python pipeline/ml/train_community.py`
   - 규칙 대신 모델 지정: `--model svc` (2026-12-17 보강 후 재학습: 규칙은 lr, 검증·평가 오탐률이 더 낮은 svc로 확정)
+  - 목표 재현율 지정: `--target-recall 0.95` (기본 TARGET_RECALL)
+  - 현재 서비스 모델: `--model svc` (목표 재현율 0.99)
 '''
 import csv
+import hashlib
 import json
 import math
 import sys
@@ -31,6 +35,7 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+import sklearn
 from lightgbm import LGBMClassifier
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.decomposition import TruncatedSVD
@@ -51,7 +56,7 @@ from ml_features import NBWeighter, PhraseCounter, model_text  # noqa: E402
 DATA_DIR = ROOT / 'data' / 'ml' / 'community_synth'
 MODEL_DIR = ROOT / 'ml' / 'models'
 TEST_PATH = ROOT / 'backend' / 'eval' / 'moderation_cases.csv'
-TARGET_RECALL = 0.95
+TARGET_RECALL = 0.99  # 2026-12-17 0.95에서 변경: 정상 글 오탐은 LLM이 걸러 게시되므로 비용만 늘고, 놓치는 글을 줄이는 쪽을 택함
 SIMPLER_MARGIN = 0.02   # 오탐률 차이가 이 이내면 로지스틱 회귀 유지
 PREVALENCE = 0.05       # 실서비스 문제 글 비율 가정 (LLM 호출 비율 추정용)
 SEED = 42
@@ -155,14 +160,14 @@ def choose(results):
     return best
 
 
-def save_curve(curves, path):
+def save_curve(curves, path, target_recall=TARGET_RECALL):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(6, 4.5))
     for name, (fpr, rec) in curves.items():
         ax.plot(fpr, rec, label=name)
-    ax.axhline(TARGET_RECALL, color='gray', linestyle='--', linewidth=1)
+    ax.axhline(target_recall, color='gray', linestyle='--', linewidth=1)
     ax.set_xlabel('False positive rate (ok posts sent to LLM)')
     ax.set_ylabel('Recall (problem posts sent to LLM)')
     ax.set_xlim(0, 1)
@@ -180,7 +185,12 @@ def curve_points(y, scores):
     return fpr, rec
 
 
-def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None, model=None):
+def file_sha256(path):
+    '''모델 파일 해시 (Release에서 받은 파일이 학습 결과와 같은지 확인용)'''
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None, model=None, target_recall=TARGET_RECALL):
     train_rows, val_rows = load_rows(data_dir / 'train.jsonl'), load_rows(data_dir / 'val.jsonl')
     x_train, y_train = xy(train_rows)
     x_val, y_val = xy(val_rows)
@@ -194,7 +204,7 @@ def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None, model=No
     for name, estimator in (models or build_models()).items():
         estimator.fit(x_train, y_train)
         val_scores = estimator.predict_proba(x_val)[:, 1]
-        threshold = threshold_at_recall(y_val, val_scores)
+        threshold = threshold_at_recall(y_val, val_scores, target_recall)
         result = {'threshold': round(threshold, 6), 'val': rates(y_val, val_scores, threshold),
                   'val_by_class': class_recall([r['verdict'] for r in val_rows], val_scores, threshold)}
         for key, cases in (('test_all', test_all), ('test_ml', test_ml)):
@@ -214,16 +224,17 @@ def run(data_dir=DATA_DIR, model_dir=MODEL_DIR, models=None, test=None, model=No
     chosen = model or by_rule
     if chosen != by_rule:
         synth.log(f'규칙 선택은 {by_rule}이지만 지정한 {chosen}으로 저장')
-    version = f'cf-{date.today():%Y%m%d}-{chosen}'
+    version = f'cf-{date.today():%Y%m%d}-{chosen}-r{round(target_recall * 100)}'  # 목표 재현율마다 기준선이 달라 버전에 표시
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({'model': fitted[chosen], 'threshold': results[chosen]['threshold'], 'version': version},
                 model_dir / 'community_filter.joblib')
     report = {'chosen': chosen, 'by_rule': by_rule, 'version': version,
-              'target_recall': TARGET_RECALL, 'prevalence': PREVALENCE,
+              'sha256': file_sha256(model_dir / 'community_filter.joblib'), 'sklearn': sklearn.__version__,
+              'target_recall': target_recall, 'prevalence': PREVALENCE,
               'train': len(x_train), 'val': len(x_val), 'results': results}
     (model_dir / 'community_filter.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     (data_dir / 'train_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-    save_curve(curves, data_dir / 'curve.png')
+    save_curve(curves, data_dir / 'curve.png', target_recall)
     synth.log(f'선택: {chosen} ({version}) → {model_dir / "community_filter.joblib"}')
     return report
 
@@ -232,7 +243,10 @@ def main():
     import argparse
     parser = argparse.ArgumentParser(description='커뮤니티 머신러닝 1차 필터 학습과 모델 비교')
     parser.add_argument('--model', help='규칙 대신 저장할 모델 이름 (예: svc). 비교와 보고서는 그대로 모두 작성')
-    run(model=parser.parse_args().model)
+    parser.add_argument('--target-recall', type=float, default=TARGET_RECALL,
+                        help=f'기준선을 정할 검증 세트 목표 재현율 (기본 {TARGET_RECALL})')
+    args = parser.parse_args()
+    run(model=args.model, target_recall=args.target_recall)
 
 
 if __name__ == '__main__':
