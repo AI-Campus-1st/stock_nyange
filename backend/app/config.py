@@ -30,6 +30,8 @@ class Settings:
     llm_timeout_seconds: float
     moderation_timeout_seconds: float  # 커뮤니티 글·댓글 판별 (넘으면 pending으로 게시, 다음 DB 스캔에서 재판별)
     rag_min_score: float      # 근거로 인정하는 최소 코사인 유사도 (0~1)
+    community_ml_model_path: Path     # 커뮤니티 머신러닝 1차 필터 모델 (app/ml_filter.py, 없으면 모두 LLM 판별)
+    community_ml_random_rate: float   # 기준선 아래 글 중 LLM 판별로 보낼 무작위 비율 (0~1)
 
 
 def _database_url() -> str:
@@ -79,4 +81,7 @@ def get_settings() -> Settings:
         llm_timeout_seconds=float(os.getenv('LLM_TIMEOUT_SECONDS', '30')),
         moderation_timeout_seconds=float(os.getenv('LLM_MODERATION_TIMEOUT_SECONDS', '5')),
         rag_min_score=float(os.getenv('RAG_MIN_SCORE', '0.35')),
+        community_ml_model_path=Path(os.getenv('COMMUNITY_ML_MODEL_PATH')  # 비워 두면 기본 경로
+                                     or REPO_ROOT / 'ml' / 'models' / 'community_filter.joblib'),
+        community_ml_random_rate=float(os.getenv('COMMUNITY_ML_RANDOM_RATE', '0.05')),
     )

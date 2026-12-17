@@ -32,6 +32,8 @@ services:
     env_file: .env
     environment:
       POSTGRES_HOST: db
+    volumes:  # 커뮤니티 머신러닝 1차 필터 모델 (git 미포함, GitHub Release에서 받음). 없으면 모두 LLM 판별
+      - ./ml/models:/app/ml/models:ro
     depends_on:
       db:
         condition: service_healthy
