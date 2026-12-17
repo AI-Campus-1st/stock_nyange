@@ -196,7 +196,7 @@ public_docs (pgvector)
 | 대상 | 변경 | 이유 |
 |---|---|---|
 | `learn_questions.question_key` | `VARCHAR(60)` 추가, UNIQUE | 재적재 시 `question_id` 유지, 원본 파일과 1:1 대응 |
-| `learn_questions.level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 문항 난이도 기록. 진단 수준(`docs/quiz/quiz.md` 초기 레벨)과 구분 |
+| `learn_questions.level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 문항 난이도 기록 |
 | `learn_questions.subcategory` | `VARCHAR(30)` 추가 | 분류별 정답률 점검 (`docs/quiz/quiz.md` '운영 중 기준 조정') |
 | `learn_questions.stage` | CHECK (인식 / 이해 / 적용 / 해석) 추가 | 중수 = 이해 단계 |
 | `learn_questions` 난이도·단계 대응 | CHECK 추가: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 | 난이도와 단계 불일치 차단 |
@@ -248,8 +248,7 @@ public_docs (pgvector)
 | 1 | 파일럿: 1장 빈도 상위 5개 용어(레슨 1개)로 ①~⑥ 전 과정 시범 | 파일럿 문항 15~20개, 형식·스크립트 확정 |
 | 2 | 스크립트 정리: 용례 추출(증분), 자동 검사, 적재, 임베딩 | `extract_term_examples.py scan / export / reject`, `word_questions.py check / load`, `rag_index.py questions` |
 | 3 | 챕터별 확장: 레슨 단위(5개 용어)로 제작·검수 반복 | 1~3장 문항 |
-| 4 | 진단 세트 선별: 검수 완료 하수 6 + 중수 4, 분류 균형 | 진단 문항 10개 고정 세트 |
-| 5 | RAG 품질 확인: 학습 자료 질문 표본으로 문항 청크 검색 결과 점검 | 검색 품질 기록 (`docs/experiments.md`) |
+| 4 | RAG 품질 확인: 학습 자료 질문 표본으로 문항 청크 검색 결과 점검 | 검색 품질 기록 (`docs/experiments.md`) |
 
 ## 8. 확인 필요 사항
 * 보도자료 수집 스크립트(develop 병합 완료)로 `raw_press_releases`를 적재한 뒤 `scan`을 실행하면 보도자료 용례가 후보에 추가됨. 현재 로컬 DB의 보도자료는 0건
