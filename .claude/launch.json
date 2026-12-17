@@ -1,0 +1,21 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "question-bank-check",
+      "runtimeExecutable": "C:/Users/kevin/workspace/finance_final_prj/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/kevin/AppData/Local/Temp/claude/s/376865072114/scratchpad/run_qb.py"
+      ],
+      "port": 8510
+    },
+    {
+      "name": "question-bank-review-notes",
+      "runtimeExecutable": "C:/Users/kevin/workspace/finance_final_prj/.venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "C:/Users/kevin/AppData/Local/Temp/claude/s/973988260577/scratchpad/run_qb.py"
+      ],
+      "port": 8511
+    }
+  ]
+}
