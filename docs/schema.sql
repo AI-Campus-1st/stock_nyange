@@ -872,11 +872,15 @@ CREATE TABLE community_moderations (
     post_id         BIGINT       REFERENCES community_posts (post_id) ON DELETE CASCADE,
     comment_id      BIGINT       REFERENCES community_comments (comment_id) ON DELETE CASCADE,
     trigger_type    VARCHAR(10)  NOT NULL CHECK (trigger_type IN ('create', 'edit', 'scan')), -- 등록 / 수정 / 주기 DB 스캔
-    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword')), -- LLM 판별 / 홍보 금칙어 보류(spam) 또는 LLM 실패(pending)
+    method          VARCHAR(10)  NOT NULL CHECK (method IN ('llm', 'keyword', 'ml')), -- LLM 판별 / 홍보 금칙어 보류(spam) 또는 LLM 실패(pending) / 머신러닝 점수가 기준선 아래라 LLM 없이 게시(ok)
     verdict         VARCHAR(10)  NOT NULL CHECK (verdict IN ('ok', 'advice', 'spam', 'abuse', 'privacy', 'pending')), -- pending: LLM 실패, 다음 DB 스캔에서 재판별
     reason          TEXT,                             -- 판별 사유 한 줄. LLM 실패(verdict = 'pending')면 'LLM 실패: 원인'
-    model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때)
-    prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm'일 때)
+    model           VARCHAR(50),                      -- LLM 모델 (method = 'llm'일 때), 머신러닝 모델 버전 (method = 'ml'일 때)
+    prompt_version  VARCHAR(20),                      -- 프롬프트 버전 (method = 'llm' 또는 'ml'일 때. 'ml'은 DB 스캔 재판별 제외용)
+    ml_score        DOUBLE PRECISION CHECK (ml_score BETWEEN 0 AND 1), -- 머신러닝 1차 필터 문제 글 점수 (머신러닝 실패 시 NULL)
+    ml_threshold    DOUBLE PRECISION,                 -- 이 점수 이상이면 LLM 판별
+    ml_model_version VARCHAR(40),                     -- 머신러닝 모델 버전 (예: cf-20261217-svc-r99)
+    ml_route        VARCHAR(10)  CHECK (ml_route IN ('llm', 'random', 'skip', 'error')), -- 기준선 이상 / 기준선 아래 무작위 확인 / LLM 없이 게시 / 머신러닝 실패. 금칙어 판단·DB 스캔 기록은 NULL
     decided_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
     CHECK ((post_id IS NULL) <> (comment_id IS NULL))
 );
