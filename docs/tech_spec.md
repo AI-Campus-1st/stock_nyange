@@ -1519,4 +1519,4 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | `pipeline/run_all.py` | 한 단계에서 예외가 나면 이후 단계가 모두 중단되고, 실패 로그·종료 코드 처리가 없음 | 단계별 예외 처리 후 의존 단계만 건너뜀, 실패 시 0이 아닌 종료 코드 반환, 단계별 소요 시간·건수 로그 (cron 실패 감지용) |
 | `pipeline/run_all.py` `STEPS` | 기업기본정보 수집, 종목 기준 정보·뉴스 적재·급변일·도전 문항 생성 단계 없음, 일·주 단위 단계 혼재 | 6-1 보완 사항 참고 |
 | `pipeline/run_all.py`, `.env.example` | 문장 끝맺음("\~니다")과 Python 큰따옴표 독스트링이 `CLAUDE.md` 규칙(개조식, 작은따옴표)과 다름 | 첫 기능 PR에서 함께 정리 |
-| `CLAUDE.md` | 참조 문서 `docs/masterplan.md`, `docs/product/functions.md`, `docs/product/product.md`가 저장소에 없음 | 문서 추가 또는 참조 경로 수정 |
+| `CLAUDE.md` | 참조 문서 `docs/masterplan.md`, `docs/product/functions.md`, `docs/product/product.md`가 저장소에 없음 | 처리 완료 (#473): `CLAUDE.md`·`AGENTS.md`의 참조를 `docs/repo_structure.md`, 기획안 v4, `docs/requirements.md`로 교체 |
