@@ -23,7 +23,10 @@
 - 글·댓글을 등록·수정할 때 금칙어를 먼저 검사
   - 욕설·개인정보: 저장하지 않고 422 BANNED_WORD("부적절한 표현이 있어 올릴 수 없어요"), 작성 횟수에도 세지 않음
   - 홍보: LLM 없이 held(보류)로 저장
-- 금칙어를 통과하면 LLM으로 판별
+- 금칙어를 통과하면 머신러닝 1차 필터(app/ml_filter.py)가 LLM 판별 대상을 고름
+  - 점수가 기준선 이상이거나 기준선 아래 중 무작위 5%, 머신러닝 실패면 LLM 판별
+  - 그 밖(기준선 아래)은 LLM 없이 visible로 게시하고 판별 기록만 남김 (method ml). 신고되면 다음 DB 스캔에서 LLM 판별
+- LLM 판별 결과
   - 정상·투자 권유면 visible. 투자 권유는 판별 기록만 남겨 관리자 이상탐지 점수와 [투자 권유 판별] 목록으로 모니터링
   - 홍보면 held, 욕설·개인정보면 flagged(게시 유지 + 관리자 알림, 관리자가 숨김·작성 금지 또는 문제없음 처리)
 - held(보류): 작성자 본인 응답에는 visible로 보내 게시된 것처럼 보이고, 다른 회원 목록·상세에서는 빠짐
@@ -56,7 +59,7 @@ from app.learn import get_community_user_id
 from app.chat.llm import LLMClient
 from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityReport,
                         CommunityRestriction, StockSector, User)
-from app.moderation import Verdict, get_moderation_llm, judge, keyword_match
+from app.moderation import Verdict, get_moderation_llm, keyword_match, moderate
 from app.watchlist import latest_base_date
 
 PAGE_SIZE = 20
@@ -314,14 +317,17 @@ def apply_verdict(db: Session, row: CommunityPost | CommunityComment, verdict: V
     row.moderated_at, row.prompt_version = now_utc(), verdict.prompt_version
     db.flush()  # 새 행의 ID 확정
     target = {'post_id': row.post_id} if isinstance(row, CommunityPost) else {'comment_id': row.comment_id}
+    ml = verdict.ml
     db.add(CommunityModeration(**target, trigger_type=trigger, method=verdict.method, verdict=verdict.verdict,
                                reason=verdict.reason, model=verdict.model, prompt_version=verdict.prompt_version,
+                               ml_score=ml and ml.score, ml_threshold=ml and ml.threshold,
+                               ml_model_version=ml and ml.model_version, ml_route=ml and ml.route,
                                decided_at=row.moderated_at))
 
 
 def judge_post(db: Session, llm: LLMClient | None, body: PostIn) -> Verdict:
     name = stock_names(db, {body.stock_code}).get(body.stock_code) if body.stock_code else None
-    return judge(llm, body.body, title=body.title, stock_name=name)
+    return moderate(llm, body.body, title=body.title, stock_name=name)
 
 
 # ---------- 쓰기 ----------
@@ -370,7 +376,7 @@ def add_comment(db: Session, llm: LLMClient | None, user_id: int, post_id: int, 
     post = find_post(db, user_id, post_id)
     word = check_banned_words(body.body)
     check_write_limit(db, user_id)
-    verdict = word or judge(llm, body.body)
+    verdict = word or moderate(llm, body.body)
     now = now_utc()
     comment = CommunityComment(post_id=post.post_id, user_id=user_id, body=body.body, created_at=now, updated_at=now)
     db.add(comment)
@@ -388,7 +394,7 @@ def change_comment_count(db: Session, post_id: int, delta: int) -> None:
 
 def edit_comment(db: Session, llm: LLMClient | None, user_id: int, comment_id: int, body: CommentIn) -> CommentItem:
     comment = own_comment(db, user_id, comment_id)
-    verdict = check_banned_words(body.body) or judge(llm, body.body)
+    verdict = check_banned_words(body.body) or moderate(llm, body.body)
     was_shown = comment.status in SHOWN
     comment.body, comment.updated_at = body.body, now_utc()
     apply_verdict(db, comment, verdict, 'edit')

@@ -4,6 +4,8 @@
 - 욕설·음란 단어 목록은 shared/community_banned_words.txt (한 줄에 한 단어, abuse 유형으로 검사)
   - 한글 등은 다른 단어 속에 있어도 걸림, 영문은 앞뒤가 알파벳이 아닐 때만 (단어 단위)
 - LLM에는 제목·본문과 지정 종목명만 보냄. 닉네임·user_id는 보내지 않음 (tech_spec 8-2)
+- 판별 순서: 금칙어 → 머신러닝 1차 필터(app/ml_filter.py) → LLM (moderate)
+  - 머신러닝은 LLM에 보낼 글을 고르기만 하고 숨김·보류·알림은 하지 않음. 기준선 아래 글은 ok로 게시(method ml)
 - 금칙어는 LLM보다 먼저 검사 (keyword_match, 파일에 적힌 유형 순서대로). 처리는 community.py
   - 욕설(abuse)·개인정보(privacy): 등록·수정 거부, 작성자가 고쳐 다시 올림
   - 홍보(spam): LLM 없이 held(보류). 작성자에게는 게시된 것처럼 보이고 관리자가 승인·숨김·작성 금지
@@ -17,11 +19,12 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from app.chat.llm import LLMClient, LLMUnavailable, OpenAIClient
 from app.config import REPO_ROOT, get_settings
+from app.ml_filter import MLResult, screen
 
 RULES_PATH = REPO_ROOT / 'shared' / 'community_moderation.json'
 WORDS_PATH = REPO_ROOT / 'shared' / 'community_banned_words.txt'
@@ -58,10 +61,11 @@ def rules() -> Rules:
 @dataclass(frozen=True)
 class Verdict:
     verdict: str                # ok / advice / spam / abuse / privacy / pending
-    method: str                 # llm / keyword
+    method: str                 # llm / keyword / ml (머신러닝 점수가 기준선 아래라 LLM 없이 게시)
     reason: str | None = None
     model: str | None = None
     prompt_version: str | None = None
+    ml: MLResult | None = None  # 금칙어를 통과해 머신러닝 1차 필터를 거쳤으면 그 결과 (판별 기록의 ml_* 열)
 
     @property
     def status(self) -> str:
@@ -102,6 +106,20 @@ def judge(llm: LLMClient | None, body: str, title: str | None = None, stock_name
     reason = raw.get('reason')
     reason = reason.strip()[:REASON_CHARS] if isinstance(reason, str) else ''
     return Verdict(verdict, 'llm', reason or None, get_settings().llm_chat_model or None, r.prompt_version)
+
+
+def moderate(llm: LLMClient | None, body: str, title: str | None = None, stock_name: str | None = None) -> Verdict:
+    '''금칙어를 통과한 글·댓글 1건: 머신러닝 1차 필터 → 필요하면 LLM 판별 (app/ml_filter.py)
+
+    - 기준선 아래이고 무작위 확인에 뽑히지 않으면 LLM 없이 ok로 게시
+      - prompt_version을 현재 버전으로 남겨 주기 DB 스캔이 다시 판별하지 않음 (신고·프롬프트 변경 시에만 재판별)
+    - 그 밖(기준선 이상, 무작위 확인, 머신러닝 실패)은 지금처럼 LLM 판별. LLM이 실패하면 pending
+    '''
+    ml = screen(body, title)
+    if not ml.needs_llm:
+        reason = f'머신러닝 점수 {ml.score:.4f} < 기준선 {ml.threshold:.4f}'
+        return Verdict('ok', 'ml', reason, ml.model_version, rules().prompt_version, ml)
+    return replace(judge(llm, body, title=title, stock_name=stock_name), ml=ml)
 
 
 def failed(cause: str) -> Verdict:

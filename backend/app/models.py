@@ -672,11 +672,16 @@ class CommunityModeration(Base):
     post_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_posts.post_id', ondelete='CASCADE'))
     comment_id: Mapped[int | None] = mapped_column(BigId, ForeignKey('community_comments.comment_id', ondelete='CASCADE'))
     trigger_type: Mapped[str] = mapped_column(String(10), nullable=False)  # create / edit / scan
-    method: Mapped[str] = mapped_column(String(10), nullable=False)  # llm / keyword
+    method: Mapped[str] = mapped_column(String(10), nullable=False)  # llm / keyword / ml
     verdict: Mapped[str] = mapped_column(String(10), nullable=False)  # ok / advice / spam / abuse / privacy / pending
     reason: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(50))
     prompt_version: Mapped[str | None] = mapped_column(String(20))
+    # 머신러닝 1차 필터 (금칙어를 통과한 등록·수정 판별만, 그 밖은 NULL)
+    ml_score: Mapped[float | None] = mapped_column(Float)  # 문제 글 점수 0~1
+    ml_threshold: Mapped[float | None] = mapped_column(Float)  # 이 점수 이상이면 LLM 판별
+    ml_model_version: Mapped[str | None] = mapped_column(String(40))
+    ml_route: Mapped[str | None] = mapped_column(String(10))  # llm / random / skip / error
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
 

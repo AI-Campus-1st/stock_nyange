@@ -15,3 +15,5 @@ deprecated==3.0.1  # pykrx 의존성 (requirements-nodeps.txt)
 multipledispatch==1.0.0  # pykrx 의존성
 matplotlib==3.11.2  # pykrx 의존성 (import 시 필요)
 finance-datareader==0.9.202  # 상장폐지 종목 목록 (pykrx_collect.py 수정주가 대상)
+scikit-learn==1.10.0  # 커뮤니티 머신러닝 1차 필터 학습 (pipeline/ml/train_community.py)
+lightgbm==4.7.0  # 커뮤니티 머신러닝 1차 필터 비교 모델

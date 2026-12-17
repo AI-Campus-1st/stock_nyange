@@ -9,9 +9,19 @@ from sqlalchemy.pool import StaticPool
 from app import models  # noqa: F401
 from app.db import Base, get_db
 from app.main import app
+from app.ml_filter import MLUnavailable, load_model
 from app.moderation import get_moderation_llm
 from app.payments import MockPaymentProvider, get_payment_provider
 from app.store import catalog
+
+
+@pytest.fixture(autouse=True)
+def no_ml_model(monkeypatch):
+    '''로컬 ml/models 파일과 관계없이 머신러닝 1차 필터 없음(모두 LLM 판별)으로 시작. 필터 테스트는 가짜 모델로 교체'''
+    load_model.cache_clear()
+    monkeypatch.setattr('app.ml_filter.load_model', lambda: MLUnavailable('test'))
+    yield
+    load_model.cache_clear()
 
 
 @pytest.fixture
