@@ -811,6 +811,7 @@ CREATE TABLE community_posts (
     body            TEXT         NOT NULL CHECK (char_length(body) <= 2000),
     status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
     hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')), -- 숨김·보류·알림 사유 = 판별 유형
+    masked_spans    JSONB,       -- 욕설·개인정보 판정 시 *로 가릴 문구 목록 (원문은 title·body 그대로, 응답할 때만 가림)
     like_count      INTEGER      NOT NULL DEFAULT 0,  -- community_likes 집계 캐시
     comment_count   INTEGER      NOT NULL DEFAULT 0,  -- 게시 중인 댓글 수 캐시
     report_count    INTEGER      NOT NULL DEFAULT 0,  -- 서로 다른 사용자 신고 수 캐시 (숨김 기준 아님)
@@ -833,6 +834,7 @@ CREATE TABLE community_comments (
     body            TEXT         NOT NULL CHECK (char_length(body) <= 500),
     status          VARCHAR(10)  NOT NULL DEFAULT 'pending' CHECK (status IN ('visible', 'pending', 'flagged', 'held', 'hidden')),
     hidden_reason   VARCHAR(10)  CHECK (hidden_reason IN ('advice', 'spam', 'abuse', 'privacy')),
+    masked_spans    JSONB,       -- community_posts.masked_spans와 같음
     report_count    INTEGER      NOT NULL DEFAULT 0,
     moderated_at    TIMESTAMPTZ,
     prompt_version  VARCHAR(20),
