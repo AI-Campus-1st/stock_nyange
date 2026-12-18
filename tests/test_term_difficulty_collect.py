@@ -61,3 +61,10 @@ def test_load_unique_terms_uses_quiz_targets_only(tmp_path, monkeypatch):
     terms = td.load_unique_terms()
     assert [t['term'] for t in terms] == ['주식']
     assert terms[0]['chapters'] == ['1장 주식', '2장 금융']
+
+
+def test_load_final_levels_keeps_reviewer_input(tmp_path):
+    path = tmp_path / 'review.csv'
+    path.write_text('용어,초안 단계,최종 단계\n리스,,하\nGP,, 상 \n주식,하,\n', encoding='utf-8-sig')
+    assert td.load_final_levels(path) == {'리스': '하', 'GP': '상'}
+    assert td.load_final_levels(tmp_path / 'missing.csv') == {}
