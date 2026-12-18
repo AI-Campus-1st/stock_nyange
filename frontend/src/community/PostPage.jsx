@@ -12,6 +12,7 @@ import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { useToast } from '../toast.jsx'
+import Author from './Author.jsx'
 import { RequireCommunity, StatusTag } from './CommunityPage.jsx'
 import PostFormModal from './PostFormModal.jsx'
 import ReportModal from './ReportModal.jsx'
@@ -55,7 +56,7 @@ function Comment({ comment, onChange, onRemove, onReport }) {
   return (
     <li className="comment">
       <p className="small muted">
-        {comment.nickname} · {relativeTime(comment.created_at)}
+        <Author item={comment} /> · {relativeTime(comment.created_at)}
         {edited(comment) && ' · 수정됨'} <StatusTag item={comment} />
       </p>
       {editing ? (
@@ -225,7 +226,7 @@ function PostBody({ postId }) {
           {post.title} <StatusTag item={post} />
         </p>
         <p className="small muted">
-          {post.nickname} · {relativeTime(post.created_at)}
+          <Author item={post} /> · {relativeTime(post.created_at)}
           {edited(post) && ` · ${relativeTime(post.updated_at)} 수정`}
         </p>
         <p className="post-full">

@@ -10,7 +10,7 @@ from app.errors import AppError
 from app.learn import complete_lesson
 from app.lessons import AnswerIn, chapters, grade, learn_today, review_lesson, start_lesson
 from app.models import (CoinLedger, Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion,
-                        UserLessonProgress, UserWord)
+                        UserLessonProgress, UserWord, WeeklyPoint)
 from tests.conftest import user_id_of
 
 DAY = date(2026, 12, 9)  # 수요일
@@ -98,6 +98,8 @@ def test_grade_updates_word_and_is_recorded_once_a_day(user, db_session):
         assert (words['주식'].status, words['주식'].wrong_count, words['주식'].retry_question_id) == ('retry', 1, q2.question_id)
         assert words['지수'].status == 'retry'  # 건너뛰기도 오답과 같게
         assert db.scalars(select(CoinLedger.ref_key).where(CoinLedger.reason == 'word_correct')).all() == ['word:주식·시장:코스피']
+        # 주간 리더보드도 기록에 반영된 정답만 1점 (다시 맞힌 q2는 그날 기록에 반영되지 않음)
+        assert db.scalars(select(WeeklyPoint.ref_key)).all() == [f'q:{q1.question_id}']
         assert code_of(lambda: grade(db, user, AnswerIn(lesson_id=lesson.lesson_id, question_id=999, answer='1'), DAY)) == 'QUESTION_NOT_FOUND'
 
 

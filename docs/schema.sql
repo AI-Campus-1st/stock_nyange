@@ -685,6 +685,18 @@ CREATE TABLE user_word_answers (
     FOREIGN KEY (user_id, term, category) REFERENCES user_words (user_id, term, category) ON DELETE CASCADE
 );
 
+-- 주간 리더보드 점수 (F-56): 학습 활동 점수·도전 점수 1건마다 1행. 같은 주 같은 참조는 1번만
+CREATE TABLE weekly_points (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    board           VARCHAR(10)  NOT NULL CHECK (board IN ('learn', 'challenge')), -- 학습 / 도전
+    week_start      DATE         NOT NULL,            -- 그 주 월요일 (한국 시간). 주가 바뀌면 0점부터
+    ref_key         VARCHAR(40)  NOT NULL,            -- q:문항 ID / week7(월~일 모두 오늘의 레슨 완료)
+    points          SMALLINT     NOT NULL,            -- 정답 1, week7 10
+    earned_at       TIMESTAMPTZ  NOT NULL DEFAULT now(), -- 동점이면 마지막 점수를 먼저 얻은 사람이 위
+    PRIMARY KEY (user_id, board, week_start, ref_key)
+);
+CREATE INDEX idx_weekly_points_board_week ON weekly_points (board, week_start);
+
 -- 도전 풀이 기록 (F-44): 유형별 푼 문항 수·정답률, 같은 사례 재출제 간격 판단
 CREATE TABLE user_challenge_attempts (
     attempt_id      BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

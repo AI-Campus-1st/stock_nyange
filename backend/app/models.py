@@ -539,6 +539,21 @@ class LearnChallengeSet(Base):
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
 
+class WeeklyPoint(Base):
+    '''주간 리더보드 점수 1건 (학습·도전). 같은 주 같은 참조는 기본 키로 한 번만 기록'''
+
+    __tablename__ = 'weekly_points'
+    __table_args__ = (CheckConstraint("board IN ('learn', 'challenge')", name='ck_weekly_points_board'),
+                      Index('idx_weekly_points_board_week', 'board', 'week_start'))
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    board: Mapped[str] = mapped_column(String(10), primary_key=True)  # learn(학습 활동 점수) / challenge(도전)
+    week_start: Mapped[date] = mapped_column(Date, primary_key=True)  # 그 주 월요일 (한국 시간)
+    ref_key: Mapped[str] = mapped_column(String(40), primary_key=True)  # q:문항 ID / week7(7일 모두 오늘의 레슨 완료)
+    points: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    earned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
 class UserChallengeAttempt(Base):
     '''도전 문항 풀이 기록. 횟수 제한이 없어 제출할 때마다 1행'''
 

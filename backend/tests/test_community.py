@@ -10,7 +10,7 @@ from app.community import PAGE_SIZE
 from app.chat.llm import LLMUnavailable
 from app.main import app
 from app.models import (CommunityComment, CommunityModeration, CommunityPost, CommunityRestriction, StockSector, User,
-                        UserLearning)
+                        UserEquipped, UserLearning)
 from app.moderation import get_moderation_llm, rules
 from tests.conftest import user_id_of
 
@@ -151,6 +151,22 @@ def test_comments_and_likes(board, db_session):
     assert board.post(f'/api/community/posts/{post_id}/like').json() == {'liked': True, 'like_count': 2}
     assert board.get(f'/api/community/posts/{post_id}').json()['liked']
     assert board.post(f'/api/community/posts/{post_id}/like').json() == {'liked': False, 'like_count': 1}  # 취소
+
+
+def test_author_level_and_avatar(board, db_session):
+    '''닉네임 옆 캐릭터·레벨: 글·댓글마다 작성자의 레벨과 착용 아이템'''
+    tester = uid(db_session, 'tester')
+    with db_session() as db:
+        db.execute(update(UserLearning).where(UserLearning.user_id == tester).values(level=3))
+        db.add(UserEquipped(user_id=tester, slot='background', item_id='bg_library'))
+        db.commit()
+    post_id = write(board).json()['post_id']
+    item = board.get('/api/community/posts', headers=OTHER).json()['items'][0]
+    assert (item['nickname'], item['level'], item['avatar']) == ('tester', 3, {'background': 'bg_library'})
+    comment = board.post(f'/api/community/posts/{post_id}/comments', json={'body': '댓글'}, headers=OTHER).json()
+    assert (comment['level'], comment['avatar']) == (1, {})
+    detail = board.get(f'/api/community/posts/{post_id}').json()
+    assert detail['level'] == 3 and [(c['nickname'], c['level']) for c in detail['comments']] == [('other', 1)]
 
 
 def test_write_limits(board, db_session):

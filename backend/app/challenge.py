@@ -27,7 +27,7 @@
 답안 채점 (POST /api/challenge/answers)
 - 보기 번호('1'부터)로 채점. 횟수 제한 없이 제출할 때마다 풀이 기록(user_challenge_attempts) 1행
 - 정답 번호·해설·근거는 이 응답에서 처음 내려줌
-- 경험치·코인은 지급하지 않음
+- 경험치·코인은 지급하지 않음. 정답이면 도전 주간 리더보드 1점 (app.leaderboard, 같은 문항은 한 주에 1번)
 '''
 
 from datetime import date, datetime, timedelta, timezone
@@ -43,6 +43,8 @@ from app.chat.state import lock_for_quiz, unlock_quiz
 from app.data_status import PRICE_SOURCE
 from app.db import get_db
 from app.errors import AppError
+from app.leaderboard import add_point
+from app.learn import today_kst
 from app.lessons import Progress
 from app.models import Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, RawPrice, UserChallengeAttempt
 from app.rewards import stock_info
@@ -331,6 +333,8 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
         raise AppError(422, 'INVALID_ANSWER', '보기 번호로 답해 주세요')
     correct = body.answer == q.answer
     db.add(UserChallengeAttempt(user_id=user_id, question_id=q.question_id, answer=body.answer, correct=correct))
+    if correct:
+        add_point(db, user_id, 'challenge', f'q:{q.question_id}', today_kst())
     db.commit()
     if q.set_id is not None:
         last_seq = db.scalar(select(func.max(LearnQuestion.set_seq))

@@ -17,6 +17,7 @@ import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import { won } from '../graduation/RewardPickModal.jsx'
 import LearningCalendar from '../learn/LearningCalendar.jsx'
 import LessonChapterList from '../learn/LessonChapterList.jsx'
+import LeaderboardCard from '../leaderboard/LeaderboardCard.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import MascotAvatar from '../store/MascotAvatar.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
@@ -225,6 +226,7 @@ export function LearnPage() {
           {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
         </>
       )}
+      <LeaderboardCard board="learn" />
       <LessonChapterList />
     </section>
   )
@@ -322,6 +324,7 @@ function ChallengeBody() {
   return (
     <>
       <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
+      <LeaderboardCard board="challenge" />
 
       {error && <ErrorState message={error.message} onRetry={() => setReload((n) => n + 1)} />}
       {!error && !types && <Loading />}

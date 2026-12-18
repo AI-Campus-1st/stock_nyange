@@ -15,6 +15,7 @@
     - 참조 키는 badge:배지 코드:lesson:레슨 번호. 기능 추가 전에 받은 배지는 지급하지 않음 (store.service.award_badge_coins)
   - 응답의 coins는 이 레슨으로 받은 코인 내역 (단어 정답 코인은 채점 때 지급, lesson_coins)
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
+  - 월~일 7일 모두 오늘의 레슨을 완료하면 학습 주간 리더보드 +10점 (app.leaderboard)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
 - 배지: 완료할 때마다 조건을 확인해 새 배지 지급, 응답의 new_badges (app.badges)
 
@@ -43,6 +44,7 @@ from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, Us
                         UserWord, UserWordAnswer)
 from app.badges import Badge, award_badges, community_open
 from app.store.service import award_badge_coins, award_coins, grant_chapter_items
+from app.leaderboard import WEEK_BONUS, add_point
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
@@ -200,6 +202,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
                 UserLessonProgress.completed_at.is_not(None),
                 UserLessonProgress.learned_on.between(monday, progress.learned_on)))
             update_streak(db, user_id, progress.learned_on, done_days)
+            if done_days == 7:  # 월~일 모두 완료 (주간 리더보드 보너스)
+                add_point(db, user_id, 'learn', 'week7', progress.learned_on, WEEK_BONUS)
         db.commit()
     award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
     if first_completion:

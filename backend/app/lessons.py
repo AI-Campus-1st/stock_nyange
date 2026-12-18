@@ -23,7 +23,7 @@
 - 같은 단어는 하루 1번만 기록에 반영. 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답
 - 반영한 답안은 답안 기록(user_word_answers)에 풀이일·문항·결과로 남김 (단어장 테스트 기록)
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
-- 기록에 반영한 정답은 경험치 지급 (app.xp)
+- 기록에 반영한 정답은 경험치 지급 (app.xp)과 학습 주간 리더보드 1점 (app.leaderboard, 같은 문항은 한 주에 1번)
 
 챗봇 잠금: 회원이 레슨을 시작하면(이어서 하기 포함) 챗봇 잠금(app.chat.state.lock_for_quiz), 레슨 완료 API가 해제
 - 중간에 나가면 30분 뒤 자동 해제. 체험 레슨은 잠금 없음
@@ -50,6 +50,7 @@ from app.auth import get_current_user_id, get_member_or_guest
 from app.chat.state import lock_for_quiz
 from app.db import get_db
 from app.errors import AppError
+from app.leaderboard import add_point
 from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
                         UserLessonProgress, UserWord, UserWordAnswer)
@@ -374,6 +375,7 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
                               question_id=q.question_id, result=result))
         if result == 'correct':
             add_xp(db, user_id, XP_CORRECT)
+            add_point(db, user_id, 'learn', f'q:{q.question_id}', today)
         try:
             db.commit()
         except IntegrityError:  # 같은 단어 답안이 동시에 들어와 먼저 기록된 경우. 채점 결과만 응답
