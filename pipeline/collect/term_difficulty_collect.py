@@ -4,13 +4,13 @@
 - 외부 신호: 네이버 데이터랩 통합 검색어 트렌드 API (`NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`)
   - 최근 완료된 12개월 월 단위 상대 검색 비율. 모든 요청에 기준 용어 1개(`유상증자`)를 함께 넣어 기준 대비 비율로 환산
   - 대형 용어가 섞여 기준 용어 평균이 1.0 미만으로 눌린 배치는 소형 용어를 분리 재조회하고, 0.1 미만인 대형 용어는 보조 기준(`시가총액`)으로 환산
-  - 영문 약어 합산 시 타분야 검색량과 5배 이상 충돌하는 5개 용어는 한글 단독 비율 사용
-  - 동음이의 의심 용어(21개)는 검색 점수와 초안 단계를 비우고 검수 우선으로 표시
+  - 영문 약어 합산 시 타분야 검색량과 5배 이상 충돌하는 8개 용어는 한글 단독 비율 사용
+  - 동음이의 의심 용어(26개)는 검색 점수와 초안 단계를 비우고 검수 우선으로 표시
 - 산출물 (모두 `data/` 아래 저장, git 미포함)
   - `data/raw/term_difficulty/naver_trend.jsonl`: 용어별 네이버 검색 비율 원천값
   - `data/processed/term_difficulty/homonyms.json`: 동음이의 의심 목록과 한글 단독 적용 목록
   - `data/processed/term_difficulty/term_difficulty_draft.csv`: 고유 용어별 신호와 초안 단계
-  - `data/processed/term_difficulty/term_difficulty_review.csv`: 사람 검수용 표 (검수 우선 상단, 이후 검색 점수 내림차순)
+  - `data/processed/term_difficulty/term_difficulty_review.csv`: 사람 검수용 표 (검수 우선 상단, 이후 검색 점수 내림차순). 다시 생성해도 기존 '최종 단계' 입력값은 유지
 - 실행
   - 원천 수집: `.venv/Scripts/python pipeline/collect/term_difficulty_collect.py collect`
   - 초안·검수 표 생성: `.venv/Scripts/python pipeline/collect/term_difficulty_collect.py build`
@@ -60,6 +60,9 @@ AMBIGUOUS_ABBR_TERMS = {
     '전자공시시스템',
     '필라델피아 반도체지수',
     '대체거래소',
+    '양도성예금증서',
+    '재무적 투자자',
+    '국제투자대조표',
 }
 
 # 영문 약어 합산 시 5배 이상 부풀려져 한글 단독 비율을 사용하는 용어 (확정)
@@ -69,9 +72,12 @@ DEFAULT_KO_ONLY_TERMS = [
     '주식예탁증서',    # DR (9.9배)
     '변동성완화장치',  # VI (8.9배)
     '양적긴축',        # QT (6.1배)
+    '양도성예금증서',  # CD (5.9배, 음반 CD)
+    '재무적 투자자',   # FI (33.2배)
+    '국제투자대조표',  # IIP (22.6배)
 ]
 
-# 동음이의 의심 용어 목록과 사유 (확정 21개, 검색 점수·초안 단계 제외 후 검수 우선)
+# 동음이의 의심 용어 목록과 사유 (확정 26개, 검색 점수·초안 단계 제외 후 검수 우선)
 DEFAULT_HOMONYMS = {
     '지수': '연예인 이름·수학 지수',
     '사이드카': '오토바이 사이드카·칵테일',
@@ -94,6 +100,11 @@ DEFAULT_HOMONYMS = {
     '양봉': '꿀벌 양봉(養蜂)',
     '고가': '비싼 가격·고가도로·고택',
     '저가': '싼 가격',
+    '리스': '크리스마스 리스(장식)',
+    'GP': '그랑프리·매출총이익',
+    '엑시트': '영화 제목',
+    '모멘텀': '물리·운동 일반 용어',
+    '레버리지': '지렛대 효과 일반 용어',
 }
 
 
@@ -178,7 +189,9 @@ def post_naver(session, headers, start_date, end_date, keyword_groups):
             res = session.post(NAVER_URL, headers=headers, json=body, timeout=20)
             if res.status_code == 200:
                 return res.json()
-            if res.status_code in (429, 500, 502, 503, 504):
+            # 네이버는 일시적 서버 오류를 400 + errorCode 500으로도 반환
+            transient_400 = res.status_code == 400 and '"errorCode":500' in res.text
+            if res.status_code in (429, 500, 502, 503, 504) or transient_400:
                 time.sleep(2 * (attempt + 1))
                 continue
             raise RuntimeError(f'네이버 API 오류 {res.status_code}: {res.text[:300]}')
@@ -424,6 +437,14 @@ def load_or_init_homonyms(path):
     }
 
 
+def load_final_levels(path):
+    '''기존 검수 표의 '최종 단계' 입력값 로드 (표를 다시 생성해도 검수 결과 유지)'''
+    if not path.exists():
+        return {}
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        return {r['용어']: r['최종 단계'].strip() for r in csv.DictReader(f) if r.get('최종 단계', '').strip()}
+
+
 def build_tables(terms, homonyms_path):
     '''네이버 검색 원천값으로 초안 표와 검수 표 생성'''
     if not NAVER_RAW_PATH.exists():
@@ -433,6 +454,7 @@ def build_tables(terms, homonyms_path):
         r['term']: r for r in (json.loads(line) for line in open(NAVER_RAW_PATH, encoding='utf-8') if line.strip())
     }
     hom_cfg = load_or_init_homonyms(homonyms_path)
+    final_levels = load_final_levels(REVIEW_PATH)
     homonyms = hom_cfg['homonyms']
     use_ko_only = hom_cfg['use_ko_only']
 
@@ -495,7 +517,7 @@ def build_tables(terms, homonyms_path):
             '초안 단계': draft_level,
             '검수 우선 표시': '우선' if is_homonym else '',
             '검수 우선 사유': priority_reason,
-            '최종 단계': '',
+            '최종 단계': final_levels.get(t, ''),
             '_sort_priority': 0 if is_homonym else 1,
             '_sort_score': -1.0 if search_score is None else -search_score,
         })
