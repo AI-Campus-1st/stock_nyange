@@ -7,6 +7,7 @@
   - 최고 수준(max_level)은 관리자 웹에서 고치지 않고 내보내기에만 포함 (문항 제작 단계에서 CSV로 지정)
   - load_raw.py glossary를 다시 실행하면 CSV 내용으로 덮어쓰므로, 웹에서 고친 용어는 CSV에도 반영해야 유지됨
 - 출처(source)는 쉬운 풀이의 출처, 출제 대상(quiz_target)은 레슨·단어 문항 출제 여부 (CSV에서는 T / F)
+- 용어 난이도(difficulty)도 관리자 웹에서 고치지 않고 내보내기에만 포함 (사람 검수 후 CSV로 지정, docs/quiz/term_difficulty.md 3-4)
 '''
 import csv
 import io
@@ -15,7 +16,7 @@ CATEGORIES = ('주식·시장', '금융·경제', '기업·공시')   # docs/qui
 CHAPTER_OF = {'주식·시장': '1장 주식', '금융·경제': '2장 금융', '기업·공시': '3장 공시'}
 LIMITS = {'category': 20, 'subcategory': 30, 'english': 120}
 CSV_COLUMNS = ['챕터', '분류', '하위 분류', '용어', '영문/약어', '쉬운 풀이', '주로 나오는 자료 (예시)', '자료 빈도', '최고 수준',
-               '출처', '출제 대상']
+               '출처', '출제 대상', '용어 난이도']
 
 
 def _clean(value):
@@ -67,5 +68,5 @@ def to_csv(rows):
         writer.writerow([CHAPTER_OF.get(r['category'], ''), r['category'], r.get('subcategory') or '', r['term'],
                          r.get('english') or '', r['explanation'], r.get('source_hint') or '',
                          '' if r.get('frequency') is None else r['frequency'], r.get('max_level') or '',
-                         r.get('source') or '', 'F' if r.get('quiz_target') is False else 'T'])
+                         r.get('source') or '', 'F' if r.get('quiz_target') is False else 'T', r.get('difficulty') or ''])
     return buffer.getvalue()

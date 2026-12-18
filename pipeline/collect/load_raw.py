@@ -62,6 +62,7 @@ FSC_INDEX_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'index'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
 GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
 GLOSSARY_QUIZ_TARGET = {'T': True, 'F': False}  # 출제 대상 칼럼 값
+GLOSSARY_DIFFICULTIES = {'하', '중', '상'}  # 용어 난이도 (docs/quiz/term_difficulty.md 3-1)
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
 BATCH = 200_000  # COPY 한 번에 넣는 행 수
 
@@ -278,7 +279,8 @@ def load_news(conn):
 
 
 def glossary_rows(path=GLOSSARY_PATH):
-    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target) 튜플로 변환
+    '''용어 CSV를 (term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target,
+    difficulty) 튜플로 변환
 
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
     - 분류는 docs/quiz/quiz.md의 3개 분류만 허용
@@ -286,8 +288,10 @@ def glossary_rows(path=GLOSSARY_PATH):
     - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수 / 고수만 허용
     - 출처는 `출처` 칼럼이 없거나 비어 있으면 None
     - 출제 대상은 `출제 대상` 칼럼이 없으면 True, 칼럼이 있으면 T / F만 허용 (빈 값 불가)
+    - 용어 난이도는 `용어 난이도` 칼럼이 없거나 비어 있으면 None, 값은 하 / 중 / 상만 허용
+      - 같은 용어가 여러 분류에 있으면 난이도가 모두 같아야 함 (docs/quiz/term_difficulty.md 3-4)
     '''
-    rows, seen = [], set()
+    rows, seen, difficulty_of = [], set(), {}
     with open(path, encoding='utf-8-sig', newline='') as f:
         for line_no, r in enumerate(csv.DictReader(f), start=2):
             term, category = blank(r['용어']), blank(r['분류'])
@@ -309,9 +313,15 @@ def glossary_rows(path=GLOSSARY_PATH):
                 quiz_target = GLOSSARY_QUIZ_TARGET[target]
             else:
                 quiz_target = True
+            difficulty = blank(r.get('용어 난이도'))
+            if difficulty and difficulty not in GLOSSARY_DIFFICULTIES:
+                raise ValueError(f'{path.name} {line_no}행: 용어 난이도 "{difficulty}"는 하 / 중 / 상 중 하나여야 함')
+            if difficulty_of.setdefault(term, difficulty) != difficulty:
+                raise ValueError(f'{path.name} {line_no}행: {term}의 용어 난이도가 분류마다 다름 '
+                                 f'("{difficulty_of[term] or ""}"와 "{difficulty or ""}")')
             rows.append((term, category, blank(r['하위 분류']), blank(r['영문/약어']), r['쉬운 풀이'].strip(),
                          blank(r['주로 나오는 자료 (예시)']), int(freq) if freq else None, level,
-                         blank(r.get('출처')), quiz_target))
+                         blank(r.get('출처')), quiz_target, difficulty))
     return rows
 
 
@@ -352,14 +362,14 @@ def load_glossary(conn):
     rows = glossary_rows()
     sql = '''
         INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, max_level,
-                              source, quiz_target)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                              source, quiz_target, difficulty)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (term, category) DO UPDATE SET
             subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
             source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
             max_level = CASE WHEN glossary.max_level = '고수' THEN '고수'
                              ELSE COALESCE(EXCLUDED.max_level, glossary.max_level) END,
-            source = EXCLUDED.source, quiz_target = EXCLUDED.quiz_target,
+            source = EXCLUDED.source, quiz_target = EXCLUDED.quiz_target, difficulty = EXCLUDED.difficulty,
             updated_at = now()
     '''
     with conn.cursor() as cur:

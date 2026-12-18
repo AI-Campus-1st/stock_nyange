@@ -183,7 +183,7 @@ def price_base_date(conn):
 # 용어 사전
 # ---------------------------------------------------------------------------
 
-GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target, updated_at'
+GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target, difficulty, updated_at'
 
 
 def list_glossary(conn, category=None, query=None):

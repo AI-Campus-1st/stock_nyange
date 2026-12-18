@@ -103,10 +103,11 @@ def test_csv_export_matches_shared_columns():
                              'explanation': '회사가 알리는 정보', 'source_hint': '전 공시', 'frequency': None},
                             {'term': '매수', 'category': '주식·시장', 'subcategory': None, 'english': None,
                              'explanation': '주식을 사는 것', 'source_hint': None, 'frequency': 3, 'max_level': '하수',
-                             'source': '재정경제부 시사경제용어사전 (LLM 수정)', 'quiz_target': False}])
+                             'source': '재정경제부 시사경제용어사전 (LLM 수정)', 'quiz_target': False,
+                             'difficulty': '하'}])
     rows = list(csv.reader(io.StringIO(text.lstrip('﻿'))))
     assert rows[0] == shared_header
     assert rows[1][:4] == ['1장 주식', '주식·시장', '', '매수']
-    assert rows[1][7:] == ['3', '하수', '재정경제부 시사경제용어사전 (LLM 수정)', 'F']
-    assert rows[2][8:] == ['', '', 'T']
+    assert rows[1][7:] == ['3', '하수', '재정경제부 시사경제용어사전 (LLM 수정)', 'F', '하']
+    assert rows[2][8:] == ['', '', 'T', '']
     assert rows[2][:4] == ['3장 공시', '기업·공시', '공시 제도', '공시']

@@ -186,8 +186,6 @@
 | 대상 | 변경 | 용도 |
 |---|---|---|
 | `glossary.difficulty` | `VARCHAR(1)` 추가, CHECK (하 / 중 / 상). 미지정이면 NULL | 용어 난이도 |
-| `glossary.difficulty_reviewed_by` | `VARCHAR(30)` 추가 | 최종 판정 검수자 |
-| `glossary.difficulty_reviewed_at` | `TIMESTAMPTZ` 추가 | 최종 판정 일시 |
 | `learn_question_stats` | 신규 테이블 | 문항 점수와 응답 수 |
 | `user_skill` | 신규 테이블 | 사용자 점수 |
 | `learn_lessons`, `learn_lesson_words` | 스키마 변경 없음, 데이터 재생성 | 4-2 공통 순서 |

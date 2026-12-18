@@ -27,8 +27,9 @@ def test_parses_row_and_blank_fields(tmp_path):
         ['1', '주식·시장', '', 'PER', '', '주가 / 주당순이익', '', ''],
     ])
     rows = lr.glossary_rows(path)
-    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12, None, None, True)
-    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None, None, None, True)
+    assert rows[0] == ('공시', '기업·공시', '공시 일반', 'Disclosure', '회사가 알리는 정보', '사업보고서', 12, None, None, True,
+                       None)
+    assert rows[1] == ('PER', '주식·시장', None, None, '주가 / 주당순이익', None, None, None, None, True, None)
 
 
 def test_same_term_in_two_categories_allowed(tmp_path):
@@ -64,6 +65,8 @@ def test_shared_csv_is_valid():
     rows = lr.glossary_rows()
     assert len(rows) == 2599
     assert sum(r[9] for r in rows) == 481  # 기존 403 + 신규 출제 대상 78
+    assert all(r[10] for r in rows if r[9])  # 출제 대상 용어는 모두 난이도 확정
+    assert not any(r[10] for r in rows if not r[9])
 
 
 def write_level_csv(path, rows):
@@ -112,6 +115,39 @@ def test_source_and_quiz_target_parsed(tmp_path):
 def test_quiz_target_rejects_other_values(tmp_path, value):
     path = write_source_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '상한가', '', '풀이', '', '', '', '', value]])
     with pytest.raises(ValueError, match='출제 대상'):
+        lr.glossary_rows(path)
+
+
+def write_difficulty_csv(path, rows):
+    '''`최고 수준`, `출처`, `출제 대상`, `용어 난이도` 칼럼을 추가한 CSV'''
+    with open(path, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(HEADER + ['최고 수준', '출처', '출제 대상', '용어 난이도'])
+        w.writerows(rows)
+    return path
+
+
+def test_difficulty_parsed(tmp_path):
+    path = write_difficulty_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '배당', '', '풀이', '', '', '', '', 'T', '하'],
+        ['3장 공시', '기업·공시', '', '배당', '', '풀이', '', '', '', '', 'T', ' 하 '],
+        ['2장 금융', '금융·경제', '', '통화승수', '', '풀이', '', '', '', '', 'F', ''],
+    ])
+    assert [r[10] for r in lr.glossary_rows(path)] == ['하', '하', None]
+
+
+def test_difficulty_rejects_other_values(tmp_path):
+    path = write_difficulty_csv(tmp_path / 'g.csv', [['1장 주식', '주식·시장', '', '배당', '', '풀이', '', '', '', '', 'T', '쉬움']])
+    with pytest.raises(ValueError, match='용어 난이도'):
+        lr.glossary_rows(path)
+
+
+def test_difficulty_must_match_across_categories(tmp_path):
+    path = write_difficulty_csv(tmp_path / 'g.csv', [
+        ['1장 주식', '주식·시장', '', '배당', '', '풀이', '', '', '', '', 'T', '하'],
+        ['3장 공시', '기업·공시', '', '배당', '', '풀이', '', '', '', '', 'T', '중'],
+    ])
+    with pytest.raises(ValueError, match='분류마다 다름'):
         lr.glossary_rows(path)
 
 
