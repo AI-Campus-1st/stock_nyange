@@ -10,6 +10,7 @@
   - 프롬프트·판별 유형·버전: shared/community_moderation.json
   - 글은 제목·본문·지정 종목명, 댓글은 본문만 보냄 (닉네임·user_id 제외, tech_spec 8-2)
 - 결과 반영: ok·투자 권유면 visible(권유는 기록만 남겨 관리자 이상탐지로 모니터링), 홍보면 held(보류), 욕설·개인정보면 flagged(게시 + 관리자 알림)
+  - 욕설·개인정보는 응답 mask 중 글에 있는 문구를 masked_spans에 저장(응답에서 *로 가림). 하나도 없으면 held(보류)
   - backend/app/moderation.py Verdict.status와 같은 규칙. community_moderations에 trigger_type = 'scan' 1행
   - 판별하는 동안 작성자가 고쳤거나 지웠으면(updated_at이 바뀌거나 행이 없음) 반영하지 않음. 수정 때 이미 다시 판별함
   - 댓글이 게시 중 ↔ 보류·숨김으로 바뀌면 글의 comment_count 조정 (backend와 같은 규칙: 보류·숨긴 댓글은 세지 않음)
@@ -36,7 +37,7 @@ PROMPT_VERSION = RULES['prompt_version']
 BATCH_LIMIT = 250  # 글·댓글 각각
 MAX_TOKENS = 300
 REASON_CHARS = 200
-STATUS = {'ok': 'visible', 'advice': 'visible', 'spam': 'held'}  # 그 밖의 위반(욕설·개인정보)은 flagged
+STATUS = {'ok': 'visible', 'advice': 'visible', 'spam': 'held'}  # 욕설·개인정보는 가릴 문구가 있으면 flagged, 없으면 held
 SHOWN = ('visible', 'pending', 'flagged')  # 댓글 수에 세는 상태 (backend community.SHOWN과 같음)
 
 # 대상 조건과 우선순위. 판별 기록이 없으면 moderated_at을 아주 옛날로 보고 신고 시각과 비교
@@ -69,8 +70,22 @@ def load_targets(conn):
                for cid, body, status, updated, pid in comments])
 
 
+def status_of(verdict, mask):
+    '''backend/app/moderation.py Verdict.status와 같은 규칙'''
+    return STATUS.get(verdict) or ('flagged' if mask else 'held')
+
+
+def found_spans(mask, payload):
+    '''가릴 문구 중 제목·본문에 그대로 있는 것만 (backend/app/moderation.py found_spans와 같음)'''
+    if not isinstance(mask, list):
+        return ()
+    text = '\n'.join(filter(None, (payload.get('title'), payload.get('body'))))
+    spans = {m.strip() for m in mask if isinstance(m, str) and m.strip() and m.strip() in text}
+    return tuple(sorted(spans, key=len, reverse=True))
+
+
 def judge(client, model, payload):
-    '''(verdict, reason). 실패나 잘못된 응답이면 ValueError (OpenAI 오류는 그대로 올림)'''
+    '''(verdict, reason, mask). 실패나 잘못된 응답이면 ValueError (OpenAI 오류는 그대로 올림)'''
     response = client.chat.completions.create(
         model=model,
         messages=[{'role': 'system', 'content': SYSTEM},
@@ -83,17 +98,19 @@ def judge(client, model, payload):
     if verdict not in LABELS:
         raise ValueError(f'판별 유형이 아닌 응답: {verdict!r}')
     reason = raw.get('reason')
-    return verdict, (reason.strip()[:REASON_CHARS] if isinstance(reason, str) else '') or None
+    mask = found_spans(raw.get('mask'), payload) if verdict not in STATUS else ()
+    return verdict, (reason.strip()[:REASON_CHARS] if isinstance(reason, str) else '') or None, mask
 
 
-def apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id):
+def apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id, mask=()):
     '''판별 결과 반영. 그 사이 수정·삭제됐으면 False'''
     table, key = ('community_posts', 'post_id') if kind == 'post' else ('community_comments', 'comment_id')
-    status = STATUS.get(verdict, 'flagged')
+    status = status_of(verdict, mask)
     changed = conn.execute(
-        f'''UPDATE {table} SET status = %s, hidden_reason = %s, moderated_at = now(), prompt_version = %s
+        f'''UPDATE {table} SET status = %s, hidden_reason = %s, masked_spans = %s::jsonb, moderated_at = now(), prompt_version = %s
             WHERE {key} = %s AND updated_at = %s''',
-        (status, None if status == 'visible' else verdict, PROMPT_VERSION, row_id, updated_at)).rowcount
+        (status, None if status == 'visible' else verdict, json.dumps(list(mask), ensure_ascii=False) if mask else None,
+         PROMPT_VERSION, row_id, updated_at)).rowcount
     if not changed:
         return False
     conn.execute(
@@ -124,15 +141,15 @@ def run(client=None):
         counts = {'done': 0, 'skipped': 0, 'failed': 0, 'held': 0, 'flagged': 0, 'advice': 0}
         for kind, row_id, payload, old_status, updated_at, post_id in targets:
             try:
-                verdict, reason = judge(client, model, payload)
+                verdict, reason, mask = judge(client, model, payload)
             except Exception as exc:  # OpenAI 오류·JSON 오류·잘못된 유형 모두 그 건만 건너뜀
                 counts['failed'] += 1
                 log(f'{kind} {row_id} 판별 실패: {type(exc).__name__} {exc}')
                 continue
-            if apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id):
+            if apply(conn, kind, row_id, verdict, reason, model, old_status, updated_at, post_id, mask):
                 counts['done'] += 1
-                counts['held'] += STATUS.get(verdict) == 'held'
-                counts['flagged'] += verdict not in STATUS
+                counts['held'] += status_of(verdict, mask) == 'held'
+                counts['flagged'] += status_of(verdict, mask) == 'flagged'
                 counts['advice'] += verdict == 'advice'
             else:
                 counts['skipped'] += 1

@@ -29,6 +29,8 @@
 - LLM 판별 결과
   - 정상·투자 권유면 visible. 투자 권유는 판별 기록만 남겨 관리자 이상탐지 점수와 [투자 권유 판별] 목록으로 모니터링
   - 홍보면 held, 욕설·개인정보면 flagged(게시 유지 + 관리자 알림, 관리자가 숨김·작성 금지 또는 문제없음 처리)
+  - 욕설·개인정보는 LLM이 짚은 문구를 masked_spans에 저장하고, 작성자 본인을 포함한 모든 응답에서 *로 가림 (원문은 DB에 그대로)
+  - 가릴 문구를 글에서 찾지 못하면 held(보류)
 - held(보류): 작성자 본인 응답에는 visible로 보내 게시된 것처럼 보이고, 다른 회원 목록·상세에서는 빠짐
   - 관리자 웹에서 승인(visible) / 숨김(hidden) / 숨김과 작성 금지로 처리
   - LLM 실패 시 pending(목록에 표시, 다음 DB 스캔에서 재판별)
@@ -172,9 +174,16 @@ def public_state(row: CommunityPost | CommunityComment) -> tuple[str, str | None
     return ('visible', None) if row.status in MASKED else (row.status, row.hidden_reason)
 
 
+def mask_text(text: str, spans: list[str] | None) -> str:
+    '''가릴 문구를 같은 글자 수의 *로 바꿈 (긴 문구 먼저)'''
+    for span in sorted(spans or (), key=len, reverse=True):
+        text = text.replace(span, '*' * len(span))
+    return text
+
+
 def post_items(db: Session, rows: list[tuple[CommunityPost, str]], user_id: int) -> list[PostItem]:
     names = stock_names(db, {p.stock_code for p, _ in rows if p.stock_code})
-    return [PostItem(post_id=p.post_id, title=p.title, body=p.body,
+    return [PostItem(post_id=p.post_id, title=mask_text(p.title, p.masked_spans), body=mask_text(p.body, p.masked_spans),
                      stock=Stock(code=p.stock_code, name=names.get(p.stock_code, p.stock_code)) if p.stock_code else None,
                      nickname=nickname, created_at=p.created_at, updated_at=p.updated_at, like_count=p.like_count,
                      comment_count=p.comment_count, mine=p.user_id == user_id,
@@ -183,7 +192,7 @@ def post_items(db: Session, rows: list[tuple[CommunityPost, str]], user_id: int)
 
 
 def comment_item(c: CommunityComment, nickname: str, user_id: int, reported: bool = False) -> CommentItem:
-    return CommentItem(comment_id=c.comment_id, body=c.body, nickname=nickname, created_at=c.created_at,
+    return CommentItem(comment_id=c.comment_id, body=mask_text(c.body, c.masked_spans), nickname=nickname, created_at=c.created_at,
                        updated_at=c.updated_at, mine=c.user_id == user_id,
                        **dict(zip(('status', 'hidden_reason'), public_state(c))), reported=reported)
 
@@ -314,6 +323,7 @@ def apply_verdict(db: Session, row: CommunityPost | CommunityComment, verdict: V
     '''판별 결과로 게시 상태·사유를 바꾸고 판별 기록 1행 추가 (trigger: create / edit)'''
     row.status = verdict.status
     row.hidden_reason = None if verdict.status in ('visible', 'pending') else verdict.verdict  # 숨김·보류·알림 사유
+    row.masked_spans = list(verdict.mask) or None  # 수정 후 다시 판별하면 예전 가림 문구는 지움
     row.moderated_at, row.prompt_version = now_utc(), verdict.prompt_version
     db.flush()  # 새 행의 ID 확정
     target = {'post_id': row.post_id} if isinstance(row, CommunityPost) else {'comment_id': row.comment_id}

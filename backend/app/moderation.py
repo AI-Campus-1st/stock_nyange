@@ -11,7 +11,9 @@
   - 홍보(spam): LLM 없이 held(보류). 작성자에게는 게시된 것처럼 보이고 관리자가 승인·숨김·작성 금지
   - 투자 권유는 금칙어로 거르지 않고 LLM 판별에 맡김
 - LLM 판별 결과: ok·advice → visible(advice는 기록만 남겨 관리자 이상탐지로 모니터링), spam → held, abuse·privacy → flagged(게시 + 관리자 알림)
-- 응답 JSON {verdict, reason}의 verdict가 판별 유형이 아니면 실패로 봄
+  - abuse·privacy는 응답의 mask(가릴 문구 목록) 중 글에 실제로 있는 문구만 남겨 게시 응답에서 *로 가림 (community.mask_text)
+  - 가릴 문구를 글에서 하나도 찾지 못하면 held(보류)로 바꿔 원문이 다른 회원에게 보이지 않게 함
+- 응답 JSON {verdict, reason, mask}의 verdict가 판별 유형이 아니면 실패로 봄
 - LLM 실패(설정 없음, 시간 초과, 오류, 잘못된 응답) 시 pending(판별 대기)으로 게시
   - 실패 원인을 판별 기록(community_moderations.reason)에 'LLM 실패: 원인'으로 남김 (작성자에게는 보내지 않음)
   - 금칙어는 이미 통과한 글이므로 다시 보지 않음. prompt_version을 비워 두어 다음 DB 스캔에서 LLM으로 다시 판별
@@ -30,6 +32,7 @@ RULES_PATH = REPO_ROOT / 'shared' / 'community_moderation.json'
 WORDS_PATH = REPO_ROOT / 'shared' / 'community_banned_words.txt'
 MAX_TOKENS = 300
 REASON_CHARS = 200
+MASKED_LABELS = ('abuse', 'privacy')  # 해당 문구를 가리고 게시하는 판별 유형
 
 
 @dataclass(frozen=True)
@@ -66,11 +69,15 @@ class Verdict:
     model: str | None = None
     prompt_version: str | None = None
     ml: MLResult | None = None  # 금칙어를 통과해 머신러닝 1차 필터를 거쳤으면 그 결과 (판별 기록의 ml_* 열)
+    mask: tuple[str, ...] = ()  # 욕설·개인정보로 가릴 문구 (글에 실제로 있는 것만)
 
     @property
     def status(self) -> str:
-        '''ok·투자 권유 → visible(권유는 이상탐지로 모니터링), 판별 대기 → pending, 홍보 → held(보류), 욕설·개인정보 → flagged(게시 + 관리자 알림)'''
-        return {'ok': 'visible', 'advice': 'visible', 'pending': 'pending', 'spam': 'held'}.get(self.verdict, 'flagged')
+        '''ok·투자 권유 → visible(권유는 이상탐지로 모니터링), 판별 대기 → pending, 홍보 → held(보류)
+        욕설·개인정보 → 가릴 문구가 있으면 flagged(마스킹해 게시 + 관리자 알림), 없으면 held(보류)'''
+        if self.verdict in MASKED_LABELS:
+            return 'flagged' if self.mask else 'held'
+        return {'ok': 'visible', 'advice': 'visible', 'pending': 'pending', 'spam': 'held'}[self.verdict]
 
 
 def keyword_match(*texts: str | None) -> tuple[str, str] | None:
@@ -105,7 +112,17 @@ def judge(llm: LLMClient | None, body: str, title: str | None = None, stock_name
         return failed(f'판별 유형이 아닌 응답: {verdict!r}')
     reason = raw.get('reason')
     reason = reason.strip()[:REASON_CHARS] if isinstance(reason, str) else ''
-    return Verdict(verdict, 'llm', reason or None, get_settings().llm_chat_model or None, r.prompt_version)
+    mask = found_spans(raw.get('mask'), title, body) if verdict in MASKED_LABELS else ()
+    return Verdict(verdict, 'llm', reason or None, get_settings().llm_chat_model or None, r.prompt_version, mask=mask)
+
+
+def found_spans(mask, *texts: str | None) -> tuple[str, ...]:
+    '''LLM이 준 가릴 문구 중 제목·본문에 그대로 있는 것만 (중복 제거, 긴 것 먼저). 목록이 아니면 빈 튜플'''
+    if not isinstance(mask, list):
+        return ()
+    text = '\n'.join(filter(None, texts))
+    spans = {m.strip() for m in mask if isinstance(m, str) and m.strip() and m.strip() in text}
+    return tuple(sorted(spans, key=len, reverse=True))
 
 
 def moderate(llm: LLMClient | None, body: str, title: str | None = None, stock_name: str | None = None) -> Verdict:

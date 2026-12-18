@@ -63,13 +63,14 @@ def render():
 
 LABELS = {  # 확인 대기 상태별 (안내, 버튼 이름: 승인 / 숨김 / 숨김 + 작성 금지)
     'held': ('보류: 작성자에게만 게시된 것처럼 보이고 다른 회원에게는 안 보임', ('승인', '숨김', '숨김 + 작성 금지')),
-    'flagged': ('알림: 게시 중', ('문제없음', '삭제(숨김)', '삭제 + 작성 금지')),
+    'flagged': ('알림: 아래 가린 문구를 *로 가리고 게시 중', ('문제없음(가림 해제)', '삭제(숨김)', '삭제 + 작성 금지')),
 }
 
 
 def review_tab(rows):
     st.caption('보류: 홍보 금칙어에 걸렸거나 LLM이 홍보로 판별한 글·댓글. 처리 전까지 작성자에게만 보여요. '
-               '알림: LLM이 욕설·개인정보로 판별한 글·댓글(금칙어에 없는 표현). 게시 중이며 삭제하면 숨김 처리되고 작성자에게 사유가 보여요. '
+               '알림: LLM이 욕설·개인정보로 판별한 글·댓글(금칙어에 없는 표현). 해당 문구만 *로 가리고 게시 중이며, '
+               '문제없음이면 가림을 풀고 삭제하면 숨김 처리되고 작성자에게 사유가 보여요. 가릴 문구를 찾지 못한 글은 보류로 와요. '
                '오래된 순, 처리하지 않으면 그대로 남아요')
     if not rows:
         st.write('확인할 글·댓글이 없어요')
@@ -88,6 +89,8 @@ def review_tab(rows):
             st.text(h['body'])
             if h['llm_reason']:
                 st.caption(f'판별 사유: {h["llm_reason"]}')
+            if h['masked_spans']:
+                st.caption('가린 문구: ' + ', '.join(h['masked_spans']))
             c1, c2, c3, c4 = st.columns([1, 1, 1, 2])
             action = ('approve' if c1.button(names[0], key=f'ok_{key}', type='primary') else
                       'hide' if c2.button(names[1], key=f'hide_{key}') else

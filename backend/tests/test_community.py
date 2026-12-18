@@ -194,17 +194,17 @@ def test_admin_restrictions(board, db_session):
 # ---------- 판별 (F-49) ----------
 
 class FakeModerator:
-    '''verdicts를 차례로 응답. 'fail'이면 LLM 실패'''
+    '''verdicts를 차례로 응답. 'fail'이면 LLM 실패, (유형, 가릴 문구 목록)이면 mask도 함께 응답'''
 
     def __init__(self, *verdicts):
         self.verdicts, self.calls = list(verdicts), []
 
     def complete_json(self, system, messages, max_tokens):
         self.calls.append(messages[0]['content'])
-        verdict = self.verdicts.pop(0)
+        verdict, mask = (v, []) if isinstance(v := self.verdicts.pop(0), str) else v
         if verdict == 'fail':
             raise LLMUnavailable('test')
-        return {'verdict': verdict, 'reason': f'{verdict} 이유'}
+        return {'verdict': verdict, 'reason': f'{verdict} 이유', 'mask': mask}
 
 
 def use(llm):
@@ -218,8 +218,8 @@ def moderations(db_session):
 
 
 def test_llm_verdicts(board, db_session):
-    '''LLM 판별: 투자 권유는 게시(기록만), 욕설·개인정보는 게시 유지 + 관리자 알림(flagged)'''
-    llm = FakeModerator('ok', 'advice', 'privacy', 'ok')
+    '''LLM 판별: 투자 권유는 게시(기록만), 욕설·개인정보는 해당 문구를 가려 게시 + 관리자 알림(flagged)'''
+    llm = FakeModerator('ok', 'advice', ('privacy', ['홍길동', '서울 어디']), 'ok')
     use(llm)
     version = rules().prompt_version
     post = write(board, 'PER 질문', '업종 평균은?', stock='005930').json()
@@ -234,16 +234,40 @@ def test_llm_verdicts(board, db_session):
     age(db_session)
     flagged = board.post(f'{url}/comments', json={'body': '제 이름은 홍길동이고 집은 서울 어디예요'}, headers=OTHER).json()
     assert (flagged['status'], flagged['hidden_reason']) == ('visible', None)  # 게시 유지, 사유는 관리자만
+    masked = '제 이름은 ***이고 집은 *****예요'
+    assert flagged['body'] == masked  # 작성자 본인에게도 가려서 보냄
     assert board.get(url).json()['comment_count'] == 1  # 다른 회원에게도 보이고 댓글 수에 셈
+    assert board.get(url).json()['comments'][0]['body'] == masked
     with db_session() as db:
         row = db.get(CommunityComment, flagged['comment_id'])
         assert (row.status, row.hidden_reason) == ('flagged', 'privacy')
-    assert board.patch(f"/api/community/comments/{flagged['comment_id']}", json={'body': '고쳤어요'},
-                       headers=OTHER).json()['status'] == 'visible'
+        assert row.body == '제 이름은 홍길동이고 집은 서울 어디예요' and row.masked_spans == ['서울 어디', '홍길동']  # 원문은 그대로
+    edited = board.patch(f"/api/community/comments/{flagged['comment_id']}", json={'body': '고쳤어요'}, headers=OTHER).json()
+    assert (edited['status'], edited['body']) == ('visible', '고쳤어요')
+    with db_session() as db:
+        assert db.get(CommunityComment, flagged['comment_id']).masked_spans is None  # 다시 판별하면 가림 해제
     assert board.get(url).json()['comment_count'] == 1
     assert moderations(db_session) == [
         (True, 'create', 'llm', 'ok', version), (True, 'edit', 'llm', 'advice', version),
         (False, 'create', 'llm', 'privacy', version), (False, 'edit', 'llm', 'ok', version)]
+
+
+def test_masked_title_and_unfound_mask_is_held(board, db_session):
+    '''욕설 판정: 제목·본문의 해당 문구를 가림. 가릴 문구가 글에 없으면 보류(held)로 다른 회원에게 숨김'''
+    use(FakeModerator(('abuse', ['바보 같은', '없는 말']), ('abuse', ['글에 없는 문구']), ('privacy', 'mask 아님')))
+    post = write(board, '바보 같은 질문', '진짜 바보 같은 사람들').json()
+    assert (post['status'], post['title'], post['body']) == ('visible', '***** 질문', '진짜 ***** 사람들')
+    url = f"/api/community/posts/{post['post_id']}"
+    assert board.get(url, headers=OTHER).json()['title'] == '***** 질문'
+
+    for title in ('두 번째 글', '세 번째 글'):  # 글에 없는 문구, 목록이 아닌 mask
+        age(db_session)
+        held = write(board, title, '판별만 된 글').json()
+        assert (held['status'], held['body']) == ('visible', '판별만 된 글')  # 작성자에게는 게시된 것처럼
+        with db_session() as db:
+            row = db.get(CommunityPost, held['post_id'])
+            assert (row.status, row.hidden_reason, row.masked_spans) in (('held', 'abuse', None), ('held', 'privacy', None))
+        assert board.get(f"/api/community/posts/{held['post_id']}", headers=OTHER).status_code == 404
 
 
 def test_abuse_and_privacy_words_are_rejected(board, db_session):

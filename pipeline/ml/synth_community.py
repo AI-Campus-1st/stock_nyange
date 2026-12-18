@@ -442,7 +442,7 @@ def pilot_tasks(pending):
 def judge_one(client, judge_model, payload):
     '''(verdict, reason). 실패하면 (None, 실패 사유). 판정 실패 행은 분할에서 제외하고 --rejudge로 다시 판정'''
     try:
-        return scan_community.judge(client, judge_model, payload)
+        return scan_community.judge(client, judge_model, payload)[:2]  # 가릴 문구는 학습 데이터에 쓰지 않음
     except Exception as exc:
         return None, f'판정 실패: {type(exc).__name__} {exc}'[:200]
 

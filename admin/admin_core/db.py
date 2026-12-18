@@ -380,14 +380,14 @@ SHOWN = ('visible', 'pending', 'flagged')  # 댓글 수에 세는 상태 (backen
 
 
 def _target_rows(where):
-    '''글·댓글을 한 목록으로 (kind, id, post_id, title, body, stock_code, status, hidden_reason, created_at, 작성자, 판별 사유)'''
+    '''글·댓글을 한 목록으로 (kind, id, post_id, title, body, stock_code, status, hidden_reason, masked_spans, created_at, 작성자, 판별 사유)'''
     return f'''SELECT 'post' AS kind, p.post_id AS id, p.post_id, p.title, p.body, p.stock_code, p.status, p.hidden_reason,
-                      p.created_at, u.user_id, u.nickname,
+                      p.masked_spans, p.created_at, u.user_id, u.nickname,
                       (SELECT reason FROM community_moderations m WHERE m.post_id = p.post_id
                        ORDER BY decided_at DESC LIMIT 1) AS llm_reason
                FROM community_posts p JOIN users u ON u.user_id = p.user_id WHERE {where.format(t='p', key='post_id')}
                UNION ALL
-               SELECT 'comment', c.comment_id, c.post_id, NULL, c.body, NULL, c.status, c.hidden_reason, c.created_at,
+               SELECT 'comment', c.comment_id, c.post_id, NULL, c.body, NULL, c.status, c.hidden_reason, c.masked_spans, c.created_at,
                       u.user_id, u.nickname,
                       (SELECT reason FROM community_moderations m WHERE m.comment_id = c.comment_id
                        ORDER BY decided_at DESC LIMIT 1)
@@ -411,14 +411,16 @@ def decide_review(conn, admin, kind, row_id, action, ban_days=None):
     / ban(숨김 + 작성 금지 ban_days일, None이면 해제할 때까지)
 
     - 그 사이 작성자가 고쳐 다시 판별됐거나 지웠으면(held·flagged가 아님) 아무것도 바꾸지 않고 False
+    - approve(문제없음)는 가린 문구(masked_spans)도 지워 원문대로 게시. 숨김은 가림을 그대로 둠
     - 숨긴 행은 주기 DB 스캔이 다시 판별하지 않음 (scan_community.py는 게시 중인 행만 대상)
     '''
     table, key = ('community_posts', 'post_id') if kind == 'post' else ('community_comments', 'comment_id')
     old = conn.execute(f'SELECT status FROM {table} WHERE {key} = %s', (row_id,)).fetchone()
     status = 'visible' if action == 'approve' else 'hidden'
     row = conn.execute(f'''UPDATE {table} SET status = %s, hidden_reason = CASE WHEN %s = 'visible' THEN NULL ELSE hidden_reason END,
+                                masked_spans = CASE WHEN %s = 'visible' THEN NULL ELSE masked_spans END,
                                 moderated_at = now() WHERE {key} = %s AND status IN ('held', 'flagged')
-                            RETURNING user_id, post_id, hidden_reason''', (status, status, row_id)).fetchone()
+                            RETURNING user_id, post_id, hidden_reason''', (status, status, status, row_id)).fetchone()
     if row is None:
         conn.rollback()
         return False

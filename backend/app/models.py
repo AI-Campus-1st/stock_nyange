@@ -609,6 +609,7 @@ class CommunityPost(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)  # visible / pending / flagged / held / hidden
     hidden_reason: Mapped[str | None] = mapped_column(String(10))  # advice / spam / abuse / privacy
+    masked_spans: Mapped[list | None] = mapped_column(JsonData)  # 욕설·개인정보로 가릴 문구 (응답에서 *로 가림, 원문은 그대로)
     like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     comment_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -631,6 +632,7 @@ class CommunityComment(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(10), default='pending', nullable=False)
     hidden_reason: Mapped[str | None] = mapped_column(String(10))
+    masked_spans: Mapped[list | None] = mapped_column(JsonData)  # community_posts.masked_spans와 같음
     report_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     prompt_version: Mapped[str | None] = mapped_column(String(20))
