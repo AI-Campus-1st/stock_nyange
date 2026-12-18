@@ -705,3 +705,15 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .peers-table tr.is-average th, .peers-table tr.is-average td { background: var(--surface-soft); }
 .question-table thead th { white-space: normal; word-break: keep-all; vertical-align: bottom; } /* 문항 풀이용 표: 열 이름이 길어 줄바꿈 */
 .question-table td { white-space: normal; word-break: keep-all; } /* 공시 항목 문장 값이 표를 넓혀 다른 값이 잘리지 않게 줄바꿈 */
+
+/* 커뮤니티 작성자 (닉네임 옆 캐릭터·레벨) */
+.author { display: inline-flex; align-items: center; gap: 4px; }
+.author .mascot { display: inline-block; margin: 0; border-radius: 50%; background: var(--surface-soft); }
+.author .tag { margin-right: 0; }
+
+/* 주간 리더보드 */
+.rank-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rank-row { display: grid; grid-template-columns: 2rem 1fr auto; align-items: center; padding: 6px 8px; border-radius: var(--radius-md); }
+.rank-row.mine { background: var(--surface-soft); font-weight: 600; }
+.rank-no { font-weight: 700; }
+.rank-score { font-variant-numeric: tabular-nums; }

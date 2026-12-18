@@ -16,6 +16,7 @@
     "streak_7": 50,
     "course_complete": 300
   },
+  "rank_rewards": [50, 30, 15],
   "badge_rewards": {
     "first_lesson": 20,
     "chapter_1": 50,

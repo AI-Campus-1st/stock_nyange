@@ -154,6 +154,7 @@ export const api = {
     request('/api/community/reports', { method: 'POST', body: JSON.stringify({ ...target, reason }) }),
 
   challengeTypes: () => request('/api/challenge/types'),
+  leaderboard: (board) => request(`/api/leaderboard/${board}`), // learn / challenge
   challengeSet: (setId) => request(`/api/challenge/sets/${setId}`),
   challengeQuestion: (qtype) => request(`/api/challenge/questions?type=${encodeURIComponent(qtype)}`),
   challengeAnswer: (questionId, answer) =>

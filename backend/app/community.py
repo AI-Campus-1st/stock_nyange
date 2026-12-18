@@ -60,7 +60,7 @@ from app.errors import AppError
 from app.learn import get_community_user_id
 from app.chat.llm import LLMClient
 from app.models import (CommunityComment, CommunityLike, CommunityModeration, CommunityPost, CommunityReport,
-                        CommunityRestriction, StockSector, User)
+                        CommunityRestriction, StockSector, User, UserEquipped, UserLearning)
 from app.moderation import Verdict, get_moderation_llm, keyword_match, moderate
 from app.watchlist import latest_base_date
 
@@ -111,6 +111,8 @@ class PostItem(BaseModel):
     body: str
     stock: Stock | None
     nickname: str
+    level: int = 1              # 작성자 레벨 (app.xp)
+    avatar: dict[str, str] = {}  # 작성자 착용 아이템 (슬롯 -> 아이템 ID, 닉네임 옆 캐릭터)
     created_at: datetime
     updated_at: datetime
     like_count: int
@@ -129,6 +131,8 @@ class CommentItem(BaseModel):
     comment_id: int
     body: str
     nickname: str
+    level: int = 1
+    avatar: dict[str, str] = {}
     created_at: datetime
     updated_at: datetime
     mine: bool
@@ -181,18 +185,30 @@ def mask_text(text: str, spans: list[str] | None) -> str:
     return text
 
 
+def authors(db: Session, user_ids: set[int]) -> dict[int, dict]:
+    '''작성자별 레벨·착용 아이템 (닉네임 옆 캐릭터와 레벨 표시). 학습 기록이 없으면 1레벨, 착용 없음'''
+    levels = dict(db.execute(select(UserLearning.user_id, UserLearning.level).where(UserLearning.user_id.in_(user_ids))).all())
+    avatars: dict[int, dict] = {}
+    for uid, slot, item_id in db.execute(select(UserEquipped.user_id, UserEquipped.slot, UserEquipped.item_id)
+                                         .where(UserEquipped.user_id.in_(user_ids))):
+        avatars.setdefault(uid, {})[slot] = item_id
+    return {uid: {'level': levels.get(uid, 1), 'avatar': avatars.get(uid, {})} for uid in user_ids}
+
+
 def post_items(db: Session, rows: list[tuple[CommunityPost, str]], user_id: int) -> list[PostItem]:
     names = stock_names(db, {p.stock_code for p, _ in rows if p.stock_code})
+    who = authors(db, {p.user_id for p, _ in rows})
     return [PostItem(post_id=p.post_id, title=mask_text(p.title, p.masked_spans), body=mask_text(p.body, p.masked_spans),
                      stock=Stock(code=p.stock_code, name=names.get(p.stock_code, p.stock_code)) if p.stock_code else None,
                      nickname=nickname, created_at=p.created_at, updated_at=p.updated_at, like_count=p.like_count,
-                     comment_count=p.comment_count, mine=p.user_id == user_id,
+                     comment_count=p.comment_count, mine=p.user_id == user_id, **who[p.user_id],
                      **dict(zip(('status', 'hidden_reason'), public_state(p))))
             for p, nickname in rows]
 
 
-def comment_item(c: CommunityComment, nickname: str, user_id: int, reported: bool = False) -> CommentItem:
-    return CommentItem(comment_id=c.comment_id, body=mask_text(c.body, c.masked_spans), nickname=nickname, created_at=c.created_at,
+def comment_item(c: CommunityComment, nickname: str, user_id: int, author: dict, reported: bool = False) -> CommentItem:
+    return CommentItem(comment_id=c.comment_id, body=mask_text(c.body, c.masked_spans), nickname=nickname, **author,
+                       created_at=c.created_at,
                        updated_at=c.updated_at, mine=c.user_id == user_id,
                        **dict(zip(('status', 'hidden_reason'), public_state(c))), reported=reported)
 
@@ -287,10 +303,12 @@ def post_detail(db: Session, user_id: int, post: CommunityPost) -> PostDetail:
     liked = db.get(CommunityLike, (post.post_id, user_id)) is not None
     reported = db.scalar(select(CommunityReport.report_id).where(
         CommunityReport.post_id == post.post_id, CommunityReport.user_id == user_id)) is not None
+    who = authors(db, {c.user_id for c, _ in comments})
     reported_comments = set(db.scalars(select(CommunityReport.comment_id).where(
         CommunityReport.user_id == user_id, CommunityReport.comment_id.in_([c.comment_id for c, _ in comments]))))
     return PostDetail(**post_items(db, [(post, nickname)], user_id)[0].model_dump(), liked=liked, reported=reported,
-                      comments=[comment_item(c, n, user_id, c.comment_id in reported_comments) for c, n in comments])
+                      comments=[comment_item(c, n, user_id, who[c.user_id], c.comment_id in reported_comments)
+                                for c, n in comments])
 
 
 # ---------- 작성 제한 ----------
@@ -394,7 +412,8 @@ def add_comment(db: Session, llm: LLMClient | None, user_id: int, post_id: int, 
     if comment.status in SHOWN:
         change_comment_count(db, post.post_id, 1)
     db.commit()
-    return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id)
+    return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id,
+                        authors(db, {user_id})[user_id])
 
 
 def change_comment_count(db: Session, post_id: int, delta: int) -> None:
@@ -411,7 +430,8 @@ def edit_comment(db: Session, llm: LLMClient | None, user_id: int, comment_id: i
     # 게시 중 ↔ 숨김이 바뀐 만큼 댓글 수 조정
     change_comment_count(db, comment.post_id, (comment.status in SHOWN) - was_shown)
     db.commit()
-    return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id)
+    return comment_item(comment, db.scalar(select(User.nickname).where(User.user_id == user_id)), user_id,
+                        authors(db, {user_id})[user_id])
 
 
 def delete_comment(db: Session, user_id: int, comment_id: int) -> None:

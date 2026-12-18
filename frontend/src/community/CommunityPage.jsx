@@ -15,6 +15,7 @@ import { useGraduated } from '../learn/graduated.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { useToast } from '../toast.jsx'
 import { StockSearch } from '../watchlist/WatchlistPage.jsx'
+import Author from './Author.jsx'
 import PostFormModal from './PostFormModal.jsx'
 import { SAMPLE_ANALYST } from './sampleData.js'
 import { HIDDEN_REASONS, relativeTime } from './sort.js'
@@ -83,7 +84,7 @@ function PostCard({ post }) {
         </p>
         <p className="post-body small">{post.body}</p>
         <p className="post-meta small muted">
-          {post.nickname} · {relativeTime(post.created_at)} · 좋아요 {post.like_count} · 댓글 {post.comment_count}
+          <Author item={post} /> · {relativeTime(post.created_at)} · 좋아요 {post.like_count} · 댓글 {post.comment_count}
         </p>
       </Link>
     </li>
