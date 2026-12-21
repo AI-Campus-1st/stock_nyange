@@ -1,6 +1,7 @@
 '''배지 (F-38, docs/tech_spec.md 6-6)
 
-- 종류 19개 (BADGES): 레슨·주간 목표 11개, 단어장 2개, 도전 2개, 오늘의 뉴스 2개, 리더보드 1개, 냥이 꾸미기 1개
+- 종류 19개 (BADGES). group은 프로필 화면에서 묶어 보여 줄 종류 (목록 순서대로 처음 나온 묶음부터 표시)
+  - 레슨 7개, 주간 목표 4개, 단어장 2개, 도전 2개, 오늘의 뉴스 2개, 리더보드 1개, 냥이 꾸미기 1개
 - 배지가 바뀔 수 있는 API가 끝날 때마다 조건을 모두 확인해 아직 없는 배지를 지급 (award_badges)
   - 레슨 완료, 단어 답안, 도전 답안, 오늘의 문제 답안, 아이템 구매, 주간 순위 보상(cron)
   - 조건을 매번 전부 확인하므로 배지 기능 전에 조건을 채운 회원도 다음 확인 때 받음
@@ -22,25 +23,25 @@ from app.models import (CoinLedger, LearnChapter, LearnLesson, UserChallengeAtte
 from app.xp import XP_PER_LEVEL, ensure_learning
 
 BADGES = [
-    {'code': 'first_lesson', 'name': '첫 레슨', 'condition': '레슨을 처음 완료'},
-    {'code': 'chapter_1', 'name': '1장 완료', 'condition': '1장 레슨을 모두 완료'},
-    {'code': 'chapter_2', 'name': '2장 완료', 'condition': '2장 레슨을 모두 완료'},
-    {'code': 'chapter_3', 'name': '3장 완료', 'condition': '3장 레슨을 모두 완료'},
-    {'code': 'course', 'name': '수료', 'condition': '1~3장 레슨을 모두 완료'},
-    {'code': 'first_week_goal', 'name': '첫 주간 목표', 'condition': '한 주(월~일)에 오늘의 레슨 5일 완료'},
-    {'code': 'streak_2', 'name': '2주 연속', 'condition': '주간 목표 2주 연속 달성'},
-    {'code': 'streak_4', 'name': '4주 연속', 'condition': '주간 목표 4주 연속 달성'},
-    {'code': 'lessons_10', 'name': '레슨 10개', 'condition': '레슨 10개 완료'},
-    {'code': 'level_5', 'name': '레벨 5', 'condition': '레벨 5 도달'},
-    {'code': 'perfect_week', 'name': '일주일 개근', 'condition': '한 주(월~일) 7일 모두 오늘의 레슨 완료'},
-    {'code': 'words_50', 'name': '단어 50개', 'condition': '단어 50개 맞힘'},
-    {'code': 'retry_10', 'name': '다시 도전', 'condition': '틀렸던 단어 10개를 다시 맞힘'},
-    {'code': 'first_challenge', 'name': '첫 도전', 'condition': '도전 문항을 처음 풀이'},
-    {'code': 'challenge_20', 'name': '도전 20문항', 'condition': '서로 다른 도전 문항 20개 맞힘'},
-    {'code': 'first_news', 'name': '첫 뉴스 문제', 'condition': '오늘의 문제를 처음 맞힘'},
-    {'code': 'news_7', 'name': '뉴스 7일', 'condition': '오늘의 문제를 맞힌 날 7일'},
-    {'code': 'weekly_top3', 'name': '이번 주 3등 안', 'condition': '주간 학습 순위 1~3등'},
-    {'code': 'first_item', 'name': '첫 꾸미기', 'condition': '냥이 꾸미기 아이템을 처음 구매'},
+    {'code': 'first_lesson', 'group': '레슨', 'name': '첫 레슨', 'condition': '레슨을 처음 완료'},
+    {'code': 'chapter_1', 'group': '레슨', 'name': '1장 완료', 'condition': '1장 레슨을 모두 완료'},
+    {'code': 'chapter_2', 'group': '레슨', 'name': '2장 완료', 'condition': '2장 레슨을 모두 완료'},
+    {'code': 'chapter_3', 'group': '레슨', 'name': '3장 완료', 'condition': '3장 레슨을 모두 완료'},
+    {'code': 'course', 'group': '레슨', 'name': '수료', 'condition': '1~3장 레슨을 모두 완료'},
+    {'code': 'lessons_10', 'group': '레슨', 'name': '레슨 10개', 'condition': '레슨 10개 완료'},
+    {'code': 'level_5', 'group': '레슨', 'name': '레벨 5', 'condition': '레벨 5 도달'},
+    {'code': 'first_week_goal', 'group': '주간 목표', 'name': '첫 주간 목표', 'condition': '한 주(월~일)에 오늘의 레슨 5일 완료'},
+    {'code': 'streak_2', 'group': '주간 목표', 'name': '2주 연속', 'condition': '주간 목표 2주 연속 달성'},
+    {'code': 'streak_4', 'group': '주간 목표', 'name': '4주 연속', 'condition': '주간 목표 4주 연속 달성'},
+    {'code': 'perfect_week', 'group': '주간 목표', 'name': '일주일 개근', 'condition': '한 주(월~일) 7일 모두 오늘의 레슨 완료'},
+    {'code': 'words_50', 'group': '단어장', 'name': '단어 50개', 'condition': '단어 50개 맞힘'},
+    {'code': 'retry_10', 'group': '단어장', 'name': '다시 도전', 'condition': '틀렸던 단어 10개를 다시 맞힘'},
+    {'code': 'first_challenge', 'group': '도전', 'name': '첫 도전', 'condition': '도전 문항을 처음 풀이'},
+    {'code': 'challenge_20', 'group': '도전', 'name': '도전 20문항', 'condition': '서로 다른 도전 문항 20개 맞힘'},
+    {'code': 'first_news', 'group': '오늘의 뉴스', 'name': '첫 뉴스 문제', 'condition': '오늘의 문제를 처음 맞힘'},
+    {'code': 'news_7', 'group': '오늘의 뉴스', 'name': '뉴스 7일', 'condition': '오늘의 문제를 맞힌 날 7일'},
+    {'code': 'weekly_top3', 'group': '리더보드', 'name': '이번 주 3등 안', 'condition': '주간 학습 순위 1~3등'},
+    {'code': 'first_item', 'group': '냥이 꾸미기', 'name': '첫 꾸미기', 'condition': '냥이 꾸미기 아이템을 처음 구매'},
 ]
 NAMES = {b['code']: b['name'] for b in BADGES}
 COMMUNITY_BADGES = {'streak_2', 'streak_4'}  # 커뮤니티를 여는 배지
@@ -53,6 +54,7 @@ class Badge(BaseModel):
 
 
 class BadgeStatus(Badge):
+    group: str      # 묶음 (레슨, 주간 목표, 단어장, 도전, 오늘의 뉴스, 리더보드, 냥이 꾸미기)
     condition: str  # 받는 조건 (받지 못한 배지에 표시)
 
 

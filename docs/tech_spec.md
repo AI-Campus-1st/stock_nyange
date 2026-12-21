@@ -1068,7 +1068,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 - `month`(YYYY-MM, 기본 이번 달), `offset`(기본 0), `limit`(1~50, 기본 10)
 - `calendar.done_dates`는 그 달의 오늘의 레슨 완료일, `weeks`는 그 달에 걸친 주(월~일)별 완료일 수와 목표 달성(5일 이상) 여부
 - `lessons`는 완료한 레슨 최근 순. `correct`는 그 레슨 문제 중 시작일에 정답으로 기록된 수, `total`은 출제한 문제 수, `retry_words`는 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수 (`user_word_answers` 기준). 더 오래된 기록이 있으면 `has_more = true`
-- `badges`는 전체 배지 19개. 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
+- `badges`는 전체 배지 19개(묶음 `group` 포함, 같은 묶음끼리 이어서 정렬). 받은 배지는 `earned_on`, 받지 못한 배지는 `earned_on = null`과 받는 조건(`condition`)
 
 ```json
 {

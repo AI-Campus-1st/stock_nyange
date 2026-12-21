@@ -91,7 +91,7 @@ class Learning(BaseModel):
     calendar: Calendar
     lessons: list[LessonLog]
     has_more: bool  # 더 오래된 레슨 기록이 있으면 true ([더 보기])
-    badges: list[BadgeStatus]  # 전체 배지 7개와 받은 날(받지 못했으면 null), 조건
+    badges: list[BadgeStatus]  # 전체 배지 19개와 묶음, 받은 날(받지 못했으면 null), 조건
 
 
 def learning_row(db: Session, user_id: int) -> UserLearning | None:

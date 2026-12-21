@@ -243,7 +243,20 @@ export function LearnPage() {
 
 // 받은 배지는 받은 날, 받지 못한 배지는 조건 표시 (예시 데이터에는 목록 없음)
 // - 처음에는 접힌 상태. 제목 줄 전체가 접기·펼치기 버튼이고, 목록은 펼쳤을 때만 그림
+// - 펼치면 묶음(group)별 소제목 + 묶음 안 받은 수 / 전체 수. 묶음 순서는 API 목록에 처음 나온 순서
 // - 목록이 없으면(예시 데이터) 버튼 없이 개수만 표시
+
+// [{ group, items }] 형태로 묶음. Map은 넣은 순서를 지키므로 API 목록 순서가 그대로 유지됨
+function groupBadges(list) {
+  const groups = new Map()
+  for (const b of list) {
+    const key = b.group ?? '기타'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(b)
+  }
+  return [...groups].map(([group, items]) => ({ group, items }))
+}
+
 function BadgePanel({ badges }) {
   const [open, setOpen] = useState(false)
   const count = (
@@ -280,14 +293,26 @@ function BadgePanel({ badges }) {
         </span>
       </button>
       {open && (
-        <ul id="profile-badge-list" className="badge-grid">
-          {badges.list.map((b) => (
-            <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
-              <strong className="small">{b.name}</strong>
-              <span className="small muted">{b.earned_on ?? b.condition}</span>
-            </li>
+        <div id="profile-badge-list">
+          {groupBadges(badges.list).map(({ group, items }) => (
+            <section key={group} className="badge-group" aria-label={`${group} 배지`}>
+              <p className="badge-group-title small">
+                <strong>{group}</strong>
+                <span className="muted">
+                  {items.filter((b) => b.earned_on).length} / {items.length}
+                </span>
+              </p>
+              <ul className="badge-grid">
+                {items.map((b) => (
+                  <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
+                    <strong className="small">{b.name}</strong>
+                    <span className="small muted">{b.earned_on ?? b.condition}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </article>
   )

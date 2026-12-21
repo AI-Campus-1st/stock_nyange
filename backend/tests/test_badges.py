@@ -229,3 +229,12 @@ def test_weekly_rank_settle_grants_badge(user, db_session):
         assert 'weekly_top3' in earned(db, user)
         assert settle(db, week) == []  # 같은 주 두 번 실행해도 중복 없음
 
+
+
+def test_badges_have_groups_in_display_order():
+    '''모든 배지에 묶음이 있고, 같은 묶음끼리 붙어 있음 (화면은 목록 순서대로 묶음을 나눠 표시)'''
+    groups = [b['group'] for b in BADGES]
+    order = list(dict.fromkeys(groups))
+    assert order == ['레슨', '주간 목표', '단어장', '도전', '오늘의 뉴스', '리더보드', '냥이 꾸미기']
+    assert groups == sorted(groups, key=order.index)
+    assert {s.group for s in catalog_of(None)} == set(order)
