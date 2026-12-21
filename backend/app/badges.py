@@ -1,7 +1,9 @@
 '''배지 (F-38, docs/tech_spec.md 6-6)
 
-- 종류 8개 (BADGES). 레슨 완료 API가 레슨을 완료할 때마다 조건을 모두 확인해 아직 없는 배지를 지급
-  - 조건을 매번 전부 확인하므로 배지 기능 전에 조건을 채운 회원도 다음 레슨 완료 때 받음
+- 종류 19개 (BADGES): 레슨·주간 목표 11개, 단어장 2개, 도전 2개, 오늘의 뉴스 2개, 리더보드 1개, 냥이 꾸미기 1개
+- 배지가 바뀔 수 있는 API가 끝날 때마다 조건을 모두 확인해 아직 없는 배지를 지급 (award_badges)
+  - 레슨 완료, 단어 답안, 도전 답안, 오늘의 문제 답안, 아이템 구매, 주간 순위 보상(cron)
+  - 조건을 매번 전부 확인하므로 배지 기능 전에 조건을 채운 회원도 다음 확인 때 받음
 - 받은 배지는 user_learning.badges에 [{"code": ..., "earned_on": "YYYY-MM-DD"}]로 저장. 한 번 받으면 유지
 - 같은 회원의 레슨 완료가 동시에 와도 배지가 빠지지 않도록 user_learning 행을 잠그고(SELECT ... FOR UPDATE) 다시 읽은 뒤 지급
   - 뒤에 온 요청은 앞 요청이 커밋할 때까지 기다렸다가 앞 요청이 넣은 배지를 포함해 읽음
@@ -15,8 +17,9 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import LearnChapter, LearnLesson, UserLearning, UserLessonProgress
-from app.xp import ensure_learning
+from app.models import (CoinLedger, LearnChapter, LearnLesson, UserChallengeAttempt, UserLearning, UserLessonProgress,
+                        UserNewsAnswer, UserWord, WeeklyPoint)
+from app.xp import XP_PER_LEVEL, ensure_learning
 
 BADGES = [
     {'code': 'first_lesson', 'name': '첫 레슨', 'condition': '레슨을 처음 완료'},
@@ -27,6 +30,17 @@ BADGES = [
     {'code': 'first_week_goal', 'name': '첫 주간 목표', 'condition': '한 주(월~일)에 오늘의 레슨 5일 완료'},
     {'code': 'streak_2', 'name': '2주 연속', 'condition': '주간 목표 2주 연속 달성'},
     {'code': 'streak_4', 'name': '4주 연속', 'condition': '주간 목표 4주 연속 달성'},
+    {'code': 'lessons_10', 'name': '레슨 10개', 'condition': '레슨 10개 완료'},
+    {'code': 'level_5', 'name': '레벨 5', 'condition': '레벨 5 도달'},
+    {'code': 'perfect_week', 'name': '일주일 개근', 'condition': '한 주(월~일) 7일 모두 오늘의 레슨 완료'},
+    {'code': 'words_50', 'name': '단어 50개', 'condition': '단어 50개 맞힘'},
+    {'code': 'retry_10', 'name': '다시 도전', 'condition': '틀렸던 단어 10개를 다시 맞힘'},
+    {'code': 'first_challenge', 'name': '첫 도전', 'condition': '도전 문항을 처음 풀이'},
+    {'code': 'challenge_20', 'name': '도전 20문항', 'condition': '서로 다른 도전 문항 20개 맞힘'},
+    {'code': 'first_news', 'name': '첫 뉴스 문제', 'condition': '오늘의 문제를 처음 맞힘'},
+    {'code': 'news_7', 'name': '뉴스 7일', 'condition': '오늘의 문제를 맞힌 날 7일'},
+    {'code': 'weekly_top3', 'name': '이번 주 3등 안', 'condition': '주간 학습 순위 1~3등'},
+    {'code': 'first_item', 'name': '첫 꾸미기', 'condition': '냥이 꾸미기 아이템을 처음 구매'},
 ]
 NAMES = {b['code']: b['name'] for b in BADGES}
 COMMUNITY_BADGES = {'streak_2', 'streak_4'}  # 커뮤니티를 여는 배지
@@ -70,8 +84,50 @@ def done_chapters(db: Session, user_id: int) -> set[int]:
     return {no for no, total, finished in db.execute(done).all() if total == finished}
 
 
+def _count(db: Session, stmt) -> int:
+    return db.scalar(stmt) or 0
+
+
+def _exists(db: Session, stmt) -> bool:
+    return db.scalar(stmt.limit(1)) is not None
+
+
+def activity_met(db: Session, user_id: int, row: UserLearning) -> dict[str, bool]:
+    '''레슨 완료 밖에서도 채울 수 있는 배지 조건 (레슨 수·레벨·단어장·도전·오늘의 뉴스·리더보드·꾸미기)'''
+    lessons = _count(db, select(func.count(func.distinct(UserLessonProgress.lesson_id))).where(
+        UserLessonProgress.user_id == user_id, UserLessonProgress.completed_at.is_not(None)))
+    words = _count(db, select(func.count()).select_from(UserWord).where(
+        UserWord.user_id == user_id, UserWord.status == 'correct'))
+    retried = _count(db, select(func.count()).select_from(UserWord).where(
+        UserWord.user_id == user_id, UserWord.status == 'correct', UserWord.wrong_count > 0))
+    challenge_correct = _count(db, select(func.count(func.distinct(UserChallengeAttempt.question_id))).where(
+        UserChallengeAttempt.user_id == user_id, UserChallengeAttempt.correct.is_(True)))
+    news_days = _count(db, select(func.count(func.distinct(UserNewsAnswer.answered_on))).where(
+        UserNewsAnswer.user_id == user_id, UserNewsAnswer.correct.is_(True)))
+    return {
+        'first_lesson': lessons >= 1,
+        'lessons_10': lessons >= 10,
+        'level_5': (row.xp or 0) // XP_PER_LEVEL + 1 >= 5,
+        # 7일 모두 오늘의 레슨을 마치면 주간 리더보드 보너스(week7)가 기록됨
+        'perfect_week': _exists(db, select(WeeklyPoint.user_id).where(
+            WeeklyPoint.user_id == user_id, WeeklyPoint.board == 'learn', WeeklyPoint.ref_key == 'week7')),
+        'words_50': words >= 50,
+        'retry_10': retried >= 10,
+        'first_challenge': _exists(db, select(UserChallengeAttempt.attempt_id).where(
+            UserChallengeAttempt.user_id == user_id)),
+        'challenge_20': challenge_correct >= 20,
+        'first_news': news_days >= 1,
+        'news_7': news_days >= 7,
+        'weekly_top3': _exists(db, select(CoinLedger.ledger_id).where(
+            CoinLedger.user_id == user_id, CoinLedger.reason == 'weekly_rank')),
+        # 장 완료로 받은 아이템은 구매가 아니므로 구매 원장 기록으로 판단
+        'first_item': _exists(db, select(CoinLedger.ledger_id).where(
+            CoinLedger.user_id == user_id, CoinLedger.reason == 'item_purchase')),
+    }
+
+
 def award_badges(db: Session, user_id: int, today: date) -> list[Badge]:
-    '''레슨 완료 직후 호출. 새로 받은 배지 반환 (커밋은 호출한 쪽에서, 커밋할 때 행 잠금 해제)'''
+    '''배지가 바뀔 수 있는 API의 기록을 커밋한 뒤 호출. 새로 받은 배지 반환 (커밋은 호출한 쪽에서, 커밋할 때 행 잠금 해제)'''
     ensure_learning(db, user_id)
     db.flush()  # 아래에서 행을 DB 값으로 다시 채우므로 이 세션의 바뀐 값을 먼저 반영
     # populate_existing: 세션에 이미 불러온 행이 있어도 DB에서 다시 읽음 (다른 요청이 넣은 배지 반영)
@@ -80,7 +136,7 @@ def award_badges(db: Session, user_id: int, today: date) -> list[Badge]:
     chapters = done_chapters(db, user_id)
     required = set(db.scalars(select(LearnChapter.chapter_no).where(LearnChapter.required_for_completion.is_(True))))
     met = {
-        'first_lesson': True,
+        **activity_met(db, user_id, row),
         'chapter_1': 1 in chapters,
         'chapter_2': 2 in chapters,
         'chapter_3': 3 in chapters,

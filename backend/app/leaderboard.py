@@ -30,7 +30,7 @@ from app.auth import get_current_user_id
 from app.db import get_db
 from app.models import User, WeeklyPoint
 from app.store import catalog
-from app.store.service import award_coins
+from app.store.service import award_coins, grant_badges
 from app.xp import monday_of
 
 router = APIRouter(prefix='/api')
@@ -70,6 +70,7 @@ def settle(db: Session, week: date) -> list[int]:
     for (user_id, _, _), amount in zip(ranking(db, 'learn', week), load_rewards()):
         if award_coins(db, user_id, 'weekly_rank', f'learn:{week.isoformat()}', amount):
             paid.append(user_id)
+            grant_badges(db, user_id, datetime.now(KST).date(), f'rank:{week.isoformat()}')  # 이번 주 3등 안
     return paid
 
 

@@ -48,6 +48,7 @@ from app.learn import today_kst
 from app.lessons import Progress
 from app.models import Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, RawPrice, UserChallengeAttempt
 from app.rewards import stock_info
+from app.store.service import grant_badges
 
 router = APIRouter(prefix='/api/challenge')
 
@@ -336,6 +337,7 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
     if correct:
         add_point(db, user_id, 'challenge', f'q:{q.question_id}', today_kst())
     db.commit()
+    grant_badges(db, user_id, today_kst(), f'challenge:{q.question_id}')  # 첫 도전, 도전 20문항
     if q.set_id is not None:
         last_seq = db.scalar(select(func.max(LearnQuestion.set_seq))
                              .where(LearnQuestion.set_id == q.set_id, LearnQuestion.reviewed.is_(True),

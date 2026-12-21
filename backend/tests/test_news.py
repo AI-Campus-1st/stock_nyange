@@ -120,6 +120,10 @@ def test_member_reward_once_per_day(client, news, db_session):
         ledger = db.scalars(select(CoinLedger).where(CoinLedger.user_id == uid, CoinLedger.reason == 'news_quiz')).all()
         assert [(c.amount, c.ref_key) for c in ledger] == [(10, f'news:{TODAY.isoformat()}')]
         assert db.get(UserLearning, uid).xp == 10
+        # 첫 정답에서 첫 뉴스 문제 배지와 배지 코인 (오답만 낸 첫 제출에서는 없음)
+        assert [b['code'] for b in db.get(UserLearning, uid).badges] == ['first_news']
+        badge = db.scalars(select(CoinLedger).where(CoinLedger.user_id == uid, CoinLedger.reason == 'badge')).all()
+        assert [(c.amount, c.ref_key) for c in badge] == [(20, f'badge:first_news:news:{ids[1]}')]
     assert client.get('/api/news/today').json()['market']['answered_count'] == 3
 
 

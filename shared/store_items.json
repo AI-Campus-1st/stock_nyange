@@ -26,7 +26,18 @@
     "course": 100,
     "first_week_goal": 30,
     "streak_2": 50,
-    "streak_4": 100
+    "streak_4": 100,
+    "lessons_10": 30,
+    "level_5": 30,
+    "perfect_week": 50,
+    "words_50": 30,
+    "retry_10": 30,
+    "first_challenge": 20,
+    "challenge_20": 50,
+    "first_news": 20,
+    "news_7": 50,
+    "weekly_top3": 50,
+    "first_item": 20
   },
   "coin_packages": [
     {"package_id": "coins_100", "coins": 100, "price_krw": 1000},

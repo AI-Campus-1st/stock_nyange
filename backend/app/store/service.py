@@ -9,17 +9,20 @@
 '''
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.badges import done_chapters
+from app.badges import Badge, award_badges, done_chapters
 from app.errors import AppError
 from app.models import CoinLedger, CoinOrder, StoreItem, UserEquipped, UserItem, UserWallet
 from app.payments import PaymentProvider
 from app.store import catalog
+
+
+KST = timezone(timedelta(hours=9))  # 배지를 받은 날은 한국 날짜
 
 
 # --- 지갑 -------------------------------------------------------------------
@@ -73,11 +76,12 @@ def award_coins(db: Session, user_id: int, reason: str, ref_key: str, amount: in
     return True
 
 
-def award_badge_coins(db: Session, user_id: int, codes: list[str], lesson_id: int) -> None:
-    '''새로 받은 배지마다 배지별 코인 적립 (사유 badge, 참조 badge:배지 코드:lesson:레슨 번호). 배지마다 1번만 지급
+def award_badge_coins(db: Session, user_id: int, codes: list[str], ref: str) -> None:
+    '''새로 받은 배지마다 배지별 코인 적립 (사유 badge, 참조 badge:배지 코드:ref). 배지마다 1번만 지급
 
-    - 레슨 완료 API가 배지를 지급하고 커밋한 뒤 호출 (award_coins가 배지마다 커밋)
-    - 참조 키에 배지를 받은 레슨 번호를 넣어 레슨 완료 응답의 코인 내역이 시각 대신 참조 키로 찾음
+    - 배지를 지급하고 커밋한 뒤 호출 (award_coins가 배지마다 커밋)
+    - ref는 배지를 받은 곳: lesson:레슨 번호 / word:문항 ID / challenge:문항 ID / news:문항 ID / item:아이템 ID / rank:주 월요일
+      - 레슨 완료 응답의 코인 내역은 시각 대신 참조 키(badge:%:lesson:레슨 번호)로 찾음
     - 참조 키가 레슨마다 달라 원장 UNIQUE로는 중복을 못 막으므로, 같은 배지의 기록이 있으면 건너뜀
     - 기능 추가 전에 받은 배지는 새로 받은 배지가 아니므로 지급하지 않음
     '''
@@ -86,7 +90,18 @@ def award_badge_coins(db: Session, user_id: int, codes: list[str], lesson_id: in
             CoinLedger.user_id == user_id, CoinLedger.reason == 'badge',
             CoinLedger.ref_key.like(f'badge:{code}:%'), CoinLedger.coin_type == 'free'))
         if paid is None:
-            award_coins(db, user_id, 'badge', f'badge:{code}:lesson:{lesson_id}', catalog.badge_amount(code))
+            award_coins(db, user_id, 'badge', f'badge:{code}:{ref}', catalog.badge_amount(code))
+
+
+def grant_badges(db: Session, user_id: int, today, ref: str) -> list[Badge]:
+    '''레슨 완료 밖의 API(단어·도전·오늘의 문제 답안, 아이템 구매, 주간 순위 보상)가 기록을 커밋한 뒤 호출
+
+    - 조건을 채운 새 배지를 저장·커밋(행 잠금 해제)한 뒤 배지 코인 지급. 새로 받은 배지 반환
+    '''
+    new = award_badges(db, user_id, today)
+    db.commit()
+    award_badge_coins(db, user_id, [b.code for b in new], ref)
+    return new
 
 
 def coin_history(db: Session, user_id: int, limit: int = 50) -> list[dict]:
@@ -165,6 +180,9 @@ def purchase_item(db: Session, user_id: int, item_id: str) -> dict:
     except IntegrityError:
         db.rollback()  # 같은 아이템 동시 구매
         raise AppError(409, 'ALREADY_OWNED', '이미 가지고 있는 아이템이에요')
+    # 첫 꾸미기 배지: 배지 코인이 지갑에 더해지므로 응답 잔액은 다시 읽음
+    grant_badges(db, user_id, datetime.now(KST).date(), f'item:{item_id}')
+    db.refresh(wallet)
     return {'item_id': item_id, 'spent_free': use_free, 'spent_paid': use_paid,
             'wallet': {'free_coins': wallet.free_coins, 'paid_coins': wallet.paid_coins,
                        'total_coins': wallet.free_coins + wallet.paid_coins}}

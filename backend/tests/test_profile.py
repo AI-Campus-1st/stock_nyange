@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 
+from app.badges import BADGES
 from app.lessons import AnswerIn, grade
 from app.models import UserLearning
 from app.profile import learning, profile
@@ -39,7 +40,7 @@ def test_profile_after_two_days(user, db_session):
     # 경험치: 정답 (3 + 4) × 10 = 70 (finish는 완료 API를 거치지 않아 레슨 완료 경험치 없음)
     assert (p.level, p.xp, p.level_xp, p.level_xp_total) == (1, 70, 70, 100)
     assert p.study_days == 2  # 이틀에 걸쳐 레슨 1개씩 완료
-    assert (p.badges_earned, p.badges_total, p.recent_badge.code, p.recent_badge.name) == (2, 8, 'chapter_1', '1장 완료')
+    assert (p.badges_earned, p.badges_total, p.recent_badge.code, p.recent_badge.name) == (2, len(BADGES), 'chapter_1', '1장 완료')
     assert (p.week.done_days, p.week.days[2:4]) == (2, [True, True])  # 수·목
     ch1, ch2 = p.chapters
     assert (ch1.status, ch1.correct, ch1.lessons_done) == ('done', 7, 2)  # 종가는 문항이 없어 맞힐 수 없음
@@ -59,7 +60,9 @@ def test_learning_calendar_and_logs(user, db_session):
         assert (second.seq, second.kind, second.correct, second.total, second.retry_words) == (2, 'today', 4, 4, 2)
         assert (first.seq, first.correct, first.total, first.retry_words) == (1, 3, 5, 0)
         assert not rec.has_more
-        assert len(rec.badges) == 8 and all(b.earned_on is None for b in rec.badges)  # 전체 목록, 아직 못 받음
+        # 전체 목록. 레슨 1을 마친 뒤 NEXT 단어 정답 때 배지를 확인해 첫 레슨만 받음 (finish는 완료 API를 거치지 않음)
+        assert len(rec.badges) == len(BADGES)
+        assert [(b.code, b.earned_on) for b in rec.badges if b.earned_on] == [('first_lesson', NEXT)]
 
         page = learning(db, user, NEXT, offset=0, limit=1)
         assert [x.seq for x in page.lessons] == [2] and page.has_more

@@ -65,9 +65,10 @@ def test_purchase_uses_free_coins_first(client, db_session):
     assert res.status_code == 200
     body = res.json()
     assert (body['spent_free'], body['spent_paid']) == (50, 60)
-    assert body['wallet'] == {'free_coins': 0, 'paid_coins': 40, 'total_coins': 40}
+    # 첫 구매라 첫 꾸미기 배지 코인 20이 무료 코인으로 들어오고, 응답 잔액에 반영됨
+    assert body['wallet'] == {'free_coins': 20, 'paid_coins': 40, 'total_coins': 60}
     history = client.get('/api/me/coin-history').json()
-    assert sorted(h['amount'] for h in history) == [-60, -50]
+    assert sorted(h['amount'] for h in history) == [-60, -50, 20]
 
 
 def test_purchase_twice_rejected(client, db_session):
@@ -77,7 +78,7 @@ def test_purchase_twice_rejected(client, db_session):
     res = client.post('/api/store/items/neck_medal/purchase')
     assert res.status_code == 409
     assert res.json()['error']['code'] == 'ALREADY_OWNED'
-    assert client.get('/api/me/wallet').json()['free_coins'] == 400
+    assert client.get('/api/me/wallet').json()['free_coins'] == 420  # 500 - 100 + 첫 꾸미기 배지 20
 
 
 def test_unknown_item(client):
