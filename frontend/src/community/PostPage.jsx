@@ -55,7 +55,7 @@ function Comment({ comment, onChange, onRemove, onReport }) {
 
   return (
     <li className="comment">
-      <p className="small muted">
+      <p className="author-line small muted">
         <Author item={comment} /> · {relativeTime(comment.created_at)}
         {edited(comment) && ' · 수정됨'} <StatusTag item={comment} />
       </p>
@@ -225,7 +225,7 @@ function PostBody({ postId }) {
           )}
           {post.title} <StatusTag item={post} />
         </p>
-        <p className="small muted">
+        <p className="author-line small muted">
           <Author item={post} /> · {relativeTime(post.created_at)}
           {edited(post) && ` · ${relativeTime(post.updated_at)} 수정`}
         </p>
