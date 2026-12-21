@@ -717,3 +717,34 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .rank-row.mine { background: var(--surface-soft); font-weight: 600; }
 .rank-no { font-weight: 700; }
 .rank-score { font-variant-numeric: tabular-nums; }
+
+/* 오늘의 뉴스 (SCR-01-E08·E09, POP-13, SCR-13) */
+button.news-card { width: 100%; min-height: 0; text-align: left; justify-content: stretch; justify-items: stretch; align-items: start; font-weight: 400; } /* 기본 버튼 모양(가운데 정렬, 굵은 글씨) 대신 카드 모양 */
+button.news-card:hover { background: var(--surface-soft); }
+button.news-card.block-lime:hover { background: var(--block-lime); filter: brightness(0.97); }
+button.news-card.block-lilac:hover { background: var(--block-lilac); filter: brightness(0.97); }
+.news-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); }
+.news-headline { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* 헤드라인은 1줄 */
+.news-summary { display: grid; gap: 2px; }
+.news-summary p { margin: 0; }
+/* 요약 줄마다 앞에 점. 줄이 넘어가도 둘째 줄이 점 아래가 아니라 글자 시작에 맞도록 왼쪽 여백을 두고 점은 그 여백에 배치 */
+.news-summary > * { position: relative; padding-left: 1em; }
+.news-summary > *::before { content: '\2022'; position: absolute; left: 0.2em; }
+/* 오늘의 문제 상태 표시: 버튼처럼 보이지만 누르는 대상이 아닌 작은 글자 상자 (그림자·눌림 효과 없음, 카드 전체가 눌림) */
+.news-quiz-badge { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--canvas); border: 1px solid var(--hairline); font-weight: 600; }
+.news-quiz-dot { width: 8px; height: 8px; border-radius: 50%; background: #e0574f; } /* 안 푼 문제가 있다는 빨간 점 */
+.news-quiz-badge.is-done .news-quiz-dot { background: #3c9a5f; } /* 모두 풀었으면 초록 점 */
+.news-quiz-badge.is-none { color: #6b6b6b; } /* 문제가 없으면 회색 글자와 회색 점 */
+.news-quiz-badge.is-none .news-quiz-dot { background: #a8a8a8; }
+/* 상세 팝업: 헤드라인과 요약, 요약과 심화 내용 사이 간격 */
+.news-modal .panel-title { margin: var(--space-xs) 0 var(--space-md); }
+.news-modal .news-summary { margin-bottom: var(--space-md); }
+.news-modal .news-body p { margin: 0 0 var(--space-xs); line-height: 1.6; }
+.news-sources ul { margin: 4px 0 0; padding-left: 1.2em; }
+.news-sources a { word-break: break-all; }
+.news-quiz-action { display: flex; justify-content: center; margin-top: var(--space-lg); } /* 문제 풀기 버튼: 가운데, 출처와 간격 */
+.news-guest-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.news-result-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+
+/* 관심 업종 선택 (POP-12) */
+.sector-chips { max-height: 50vh; overflow-y: auto; }

@@ -25,6 +25,7 @@
 - 비로그인 사용자가 체험 레슨을 시작하면 user_id 없는 세션을 만들고 기록은 세션 데이터(data.trial)에 보관
 - 쿠키는 만료 시각 없이 보냄 (창을 닫으면 브라우저가 지움). 서버의 만료 시각은 마지막 요청 후 24시간
 - 로그인·가입하면 start_session이 체험 세션을 지우므로 data.trial은 새 로그인 세션으로 옮김 (이관 여부는 POP-02에서 결정)
+- 비로그인 오늘의 문제 풀이(data.news)는 로그인·가입 때 바로 계정 기록(user_news_answers)으로 옮김 (app/news.py, 보상 없음)
 
 - 사용자를 확인할 때마다 활동일 기록 (app/activity.py)
 '''
@@ -94,6 +95,9 @@ def start_session(db: Session, request: Request, response: Response, user_id: in
     if old is not None:
         if old.user_id is None and aware(old.expires_at) > now_utc() and 'trial' in (old.data or {}):
             data = {'trial': old.data['trial']}  # 체험 기록은 새 세션으로 옮김 (POP-02에서 이관 여부 결정)
+        if old.user_id is None and aware(old.expires_at) > now_utc() and (old.data or {}).get('news'):
+            from app.news import import_guest_answers  # app.news가 이 모듈을 가져다 쓰므로 함수 안에서 가져옴 (순환 import 방지)
+            import_guest_answers(db, user_id, old.data['news'])
         db.delete(old)
     token = secrets.token_urlsafe(32)
     now = now_utc()

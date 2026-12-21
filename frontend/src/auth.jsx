@@ -3,6 +3,7 @@
 // - 첫 확인이 끝나기 전에는 화면을 그리지 않음 (체험 모드 화면이 잠깐 보였다 바뀌지 않도록)
 // - 계정 정보를 불러오지 못하면(백엔드 꺼짐 등) 비로그인(체험 모드)으로 표시
 // - mustChangePassword: 임시 비밀번호로 로그인해 새 비밀번호(POP-08)를 정해야 하는 상태
+// - sectorRequired: 관심 업종을 아직 고르지 않은 회원 (가입 직후 등). 고를 때까지 POP-12를 닫을 수 없게 표시
 // - user.joinedOn: 가입일 ('YYYY-MM-DD', 한국 시간 기준). 로그인·가입 직후에는 계정 정보를 다시 받아 채움
 // - 체험 기록(trialRecord): 체험 모드에서 마친 레슨 기록 (GET /api/learn/trial, 서버 세션에 보관)
 //   - 로그인하면 서버가 기록을 새 로그인 세션으로 옮기므로 로그인 직후 POP-02에서도 같은 기록 사용
@@ -10,7 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { AUTH_EVENT, api } from './api.js'
 
 const AuthContext = createContext(null)
-const GUEST = { nickname: null, joinedOn: null, mustChangePassword: false }
+const GUEST = { nickname: null, joinedOn: null, mustChangePassword: false, sectorRequired: false }
 
 // 서버 체험 기록 → POP-02·결과 화면에서 쓰는 모양
 function toTrialRecord(t) {
@@ -38,7 +39,12 @@ export function AuthProvider({ children }) {
       setTrialState(toTrialRecord(t))
       setAccount(
         a.logged_in
-          ? { nickname: a.nickname, joinedOn: a.joined_on, mustChangePassword: a.must_change_password }
+          ? {
+              nickname: a.nickname,
+              joinedOn: a.joined_on,
+              mustChangePassword: a.must_change_password,
+              sectorRequired: Boolean(a.sector_required),
+            }
           : GUEST,
       )
     })
@@ -53,12 +59,14 @@ export function AuthProvider({ children }) {
   const nickname = account?.nickname ?? null
   const joinedOn = account?.joinedOn ?? null
   const mustChangePassword = Boolean(account?.mustChangePassword)
+  const sectorRequired = Boolean(account?.sectorRequired)
 
   const value = useMemo(() => {
     return {
       user: nickname ? { nickname, joinedOn } : null,
       isLoggedIn: Boolean(nickname),
       mustChangePassword,
+      sectorRequired,
       trialRecord: trial,
       // 체험 레슨을 마친 뒤 다시 조회
       reloadTrial,
@@ -67,13 +75,18 @@ export function AuthProvider({ children }) {
         setTrialState(null)
       },
       // 로그인·가입 성공 후 호출 (세션 쿠키는 서버 응답으로 이미 저장됨)
-      // - 로그인 응답에는 가입일이 없어 계정 정보를 한 번 더 받아 채움 (실패하면 가입일만 비워 둠)
+      // - 로그인 응답에는 가입일·업종 선택 여부가 없어 계정 정보를 한 번 더 받아 채움 (실패하면 비워 둠)
       logIn(name, mustChange = false) {
-        setAccount({ nickname: name, joinedOn: null, mustChangePassword: mustChange })
+        setAccount({ nickname: name, joinedOn: null, mustChangePassword: mustChange, sectorRequired: false })
         api
           .account()
           .then((a) => {
-            if (a.logged_in) setAccount((prev) => (prev?.nickname === a.nickname ? { ...prev, joinedOn: a.joined_on } : prev))
+            if (a.logged_in)
+              setAccount((prev) =>
+                prev?.nickname === a.nickname
+                  ? { ...prev, joinedOn: a.joined_on, sectorRequired: Boolean(a.sector_required) }
+                  : prev,
+              )
           })
           .catch(() => {})
       },
@@ -81,13 +94,17 @@ export function AuthProvider({ children }) {
       passwordChanged() {
         setAccount((a) => (a ? { ...a, mustChangePassword: false } : a))
       },
+      // 관심 업종(POP-12)을 고른 뒤 호출
+      sectorChosen() {
+        setAccount((a) => (a ? { ...a, sectorRequired: false } : a))
+      },
       // 로그아웃·탈퇴 후 체험 모드로 전환. 체험 기록도 함께 비움
       logOut() {
         setTrialState(null)
         setAccount(GUEST)
       },
     }
-  }, [nickname, joinedOn, mustChangePassword, trial, reloadTrial])
+  }, [nickname, joinedOn, mustChangePassword, sectorRequired, trial, reloadTrial])
 
   if (account === null) return null
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

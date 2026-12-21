@@ -6,7 +6,7 @@
 // - E03 보기와 [확인]. skippable이면 [건너뛰기]와 안내 (단어 테스트만)
 // - E04 정답·해설: 응답 또는 [건너뛰기] 직후. 정답은 서버 채점 응답으로만 알 수 있음
 //   결과 문구 왼쪽에 마스코트 얼굴 (맞힘은 웃는 얼굴, 틀림은 슬픈 얼굴, 건너뛰기는 없음)
-// - E05 이의 신고: "문제가 이상해요" → ReportModal
+// - E05 이의 신고: "문제가 이상해요" → ReportModal. reportable이 false면 숨김 (오늘의 문제 비로그인)
 // - 도전 자료 세트 문항(qtype 'set'): 자료는 세트 화면 위쪽에 따로 고정되어 있어 이 카드에는 질문문과 보기만
 //   정답 공개 후 정답 근거(자료 속 문장)를 함께 표시
 // - 실데이터 문항: 차트·표 자료는 풀이 화면(challenge/DataQuestionPages.jsx)이 카드 위에 따로 그림. 카드에는 질문문과 보기만
@@ -33,6 +33,7 @@ export default function QuestionCard({
   total,
   showNumber = true,
   skippable,
+  reportable = true,
   saved,
   onSubmit,
   onAnswered,
@@ -176,9 +177,13 @@ export default function QuestionCard({
 
       {answered && (
         <div className="row-between">
-          <button type="button" className="link small" onClick={() => setReporting(true)}>
-            문제가 이상해요
-          </button>
+          {reportable ? (
+            <button type="button" className="link small" onClick={() => setReporting(true)}>
+              문제가 이상해요
+            </button>
+          ) : (
+            <span />
+          )}
           <button type="button" className="primary" onClick={onNext}>
             {nextLabel}
           </button>

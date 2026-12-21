@@ -16,6 +16,9 @@
 6. 큰 수 읽기 보조: 100만 이상 금액·주식 수 앞에 만·억·조 단위 표기를 붙임 (예: 1,500,000,000원 → 15억 원(1,500,000,000원))
    냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
+8. 업종 관심 신호 (F-58): 답변이 인용한 근거 문서(public_docs)의 회사(corp_code) → 종목코드 → 업종을 user_sector_signals에 적립 (app/sectors.py)
+   - 참조 키는 답변 시각(chat:<ISO 시각>). 회사가 없는 출처(학습 자료, 종목을 언급하지 않은 보도자료)는 적립하지 않음
+   - 신호 적립이 실패해도 답변은 그대로 응답
 '''
 
 import re
@@ -23,6 +26,7 @@ from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
+from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
@@ -35,6 +39,7 @@ from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, SEARCH_L
 from app.config import get_settings
 from app.errors import AppError
 from app.learn import today_kst
+from app.sectors import add_signals, sectors_of_stocks
 
 ROUTER_TOKENS = 300
 LEARNING_PUBLISHER = '스톡냥이 학습 자료'  # 파이프라인 rag_docs와 같은 값
@@ -48,6 +53,7 @@ class ChatResult:
     sources: list[dict] = field(default_factory=list)
     remaining_today: int = 0
     term_notes: list[dict] = field(default_factory=list)  # 사전 직접 답변의 영어 이름·분류 (화면에서 회색 글씨)
+    cited_keys: list[str] = field(default_factory=list)  # 인용한 근거의 source_key (업종 신호용, 응답에는 넣지 않음)
 
 
 def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClient, retriever: Retriever,
@@ -82,10 +88,25 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
     result.answer = apply_nyang(korean_amounts(result.answer))
     result.remaining_today = remaining
+    answered_at = state.now_utc().isoformat()
     state.append_turn(session_row, {'question': question, 'answer': result.answer, 'answer_type': result.answer_type,
-                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': state.now_utc().isoformat()})
+                                    'sources': result.sources, 'term_notes': result.term_notes, 'at': answered_at})
     db.commit()
+    if result.cited_keys:
+        record_chat_signals(db, user_id, f'chat:{answered_at}', result.cited_keys)
     return result
+
+
+def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: list[str]) -> None:
+    '''인용한 근거 문서의 회사 → 종목코드 → 업종 신호 적립. 실패해도 답변에 영향 없음'''
+    try:
+        stocks = set(db.execute(text(
+            'SELECT DISTINCT c.stock_code FROM public_docs d JOIN raw_corp_codes c ON c.corp_code = d.corp_code '
+            'WHERE d.source_key IN :keys AND c.stock_code IS NOT NULL'
+        ).bindparams(bindparam('keys', expanding=True)), {'keys': list(source_keys)}).scalars())
+        add_signals(db, user_id, 'chat', ref_key, sectors_of_stocks(db, stocks))
+    except Exception:  # noqa: BLE001 - 신호는 부가 기능이라 어떤 오류도 답변을 막지 않게 함
+        db.rollback()
 
 
 def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, retriever: Retriever,
@@ -150,7 +171,7 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         if route.kind == 'fact':
             grounded = grounded and any(is_official(chunks[n - 1]) for n in citations)
         if grounded:
-            return ChatResult(answer.strip(), 'answer', source_cards(chunks, citations))
+            return ChatResult(answer.strip(), 'answer', source_cards(chunks, citations), cited_keys=cited_keys(chunks, citations))
 
     if route.kind == 'fact':
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
@@ -251,7 +272,13 @@ def _advice(question: str, search_query: str, chunks, llm: LLMClient) -> ChatRes
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     if not answer.strip() or not citations:
         return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
-    return ChatResult(f'{prompts.ADVICE_NOTICE}\n{answer.strip()}', 'advice', source_cards(chunks, citations))
+    return ChatResult(f'{prompts.ADVICE_NOTICE}\n{answer.strip()}', 'advice', source_cards(chunks, citations),
+                      cited_keys=cited_keys(chunks, citations))
+
+
+def cited_keys(chunks, citations: list[int]) -> list[str]:
+    '''인용한 근거의 source_key (학습 자료 제외. 회사가 없는 문서는 신호 적립 때 걸러짐)'''
+    return list(dict.fromkeys(chunks[n - 1].source_key for n in citations if chunks[n - 1].source_type != 'lesson'))
 
 
 def _user_prompt(question: str, search_query: str, chunks) -> str:

@@ -5,7 +5,8 @@
   - 응답의 must_change_password가 true면 임시 비밀번호 로그인 (화면이 POP-08 새 비밀번호 설정을 띄움)
   - 새 비밀번호를 정하기 전에는 다른 API가 403 PASSWORD_CHANGE_REQUIRED (app/auth.py)
 - POST /api/auth/logout: 세션 삭제, 쿠키 삭제 (로그인하지 않았어도 204)
-- GET /api/me/account: 로그인 여부, 닉네임, 가입일, 새 비밀번호 설정 필요 여부 (비로그인도 호출 가능)
+- GET /api/me/account: 로그인 여부, 닉네임, 가입일, 새 비밀번호 설정 필요 여부, 업종 선택 필요 여부 (비로그인도 호출 가능)
+  - sector_required: 관심 업종(user_sector_prefs)을 아직 고르지 않은 회원이면 true (화면이 POP-12 업종 선택을 띄움, F-58)
 - PUT /api/me/password: 현재 비밀번호 확인 → 새 비밀번호 저장 (계정 화면 POP-11, 임시 비밀번호 로그인 후 POP-08)
   - 새 비밀번호는 가입 규칙과 같고 현재 비밀번호와 같으면 422. 현재 비밀번호가 틀리면 400 WRONG_PASSWORD
   - 현재 비밀번호 실패도 로그인 시도 제한과 같이 셈 (같은 login_attempts, 같은 기준)
@@ -45,7 +46,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import AppError
 from app.models import (LearnLesson, LoginAttempt, ServerSession, User, UserLearning, UserLessonProgress,
-                        WithdrawalSurvey)
+                        UserSectorPref, WithdrawalSurvey)
 from app.passwords import (burn_verify_time, check_nickname, check_password, hash_password, needs_rehash,
                            verify_password)
 
@@ -72,6 +73,7 @@ class Account(BaseModel):
     nickname: str | None
     joined_on: date | None  # 가입일 (한국 시간 기준)
     must_change_password: bool  # 임시 비밀번호로 로그인해 새 비밀번호를 정해야 하면 true (POP-08)
+    sector_required: bool = False  # 관심 업종을 아직 고르지 않은 회원이면 true (POP-12)
 
 
 WithdrawReason = Literal['too_hard', 'too_easy', 'no_time', 'not_useful', 'bugs', 'other_service', 'privacy', 'other']
@@ -209,7 +211,8 @@ def account(user_id: int | None = Depends(get_optional_user_id), db: Session = D
     if user is None:
         return Account(logged_in=False, nickname=None, joined_on=None, must_change_password=False)
     return Account(logged_in=True, nickname=user.nickname, joined_on=aware(user.created_at).astimezone(KST).date(),
-                   must_change_password=user.must_change_password)
+                   must_change_password=user.must_change_password,
+                   sector_required=db.get(UserSectorPref, user.user_id) is None)
 
 
 @router.put('/me/password', status_code=204)

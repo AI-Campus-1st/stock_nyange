@@ -16,6 +16,8 @@ from app.bug_reports import router as bug_reports_router
 from app.challenge import router as challenge_router
 from app.community import router as community_router
 from app.leaderboard import router as leaderboard_router
+from app.news import router as news_router
+from app.sectors import router as sectors_router
 from app.chat.router import router as chat_router
 from app.config import get_settings
 from app.data_status import router as data_status_router
@@ -70,6 +72,8 @@ app.include_router(trial_router)
 app.include_router(challenge_router)
 app.include_router(community_router)
 app.include_router(leaderboard_router)
+app.include_router(news_router)
+app.include_router(sectors_router)
 
 
 @app.get('/api/health')

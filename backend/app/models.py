@@ -185,7 +185,7 @@ class PipelineRun(Base):
 
     __tablename__ = 'pipeline_runs'
     __table_args__ = (
-        CheckConstraint("schedule IN ('daily', 'weekly', 'community', 'local')", name='ck_pipeline_runs_schedule'),
+        CheckConstraint("schedule IN ('daily', 'weekly', 'community', 'news', 'local')", name='ck_pipeline_runs_schedule'),
         CheckConstraint("status IN ('running', 'success', 'failed')", name='ck_pipeline_runs_status'),
     )
 
@@ -499,7 +499,7 @@ class LearnQuestion(Base):
     __tablename__ = 'learn_questions'
 
     question_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
-    purpose: Mapped[str] = mapped_column(String(10), nullable=False)  # word / challenge
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False)  # word / challenge / news(오늘의 문제)
     chapter_no: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     term: Mapped[str | None] = mapped_column(Text)
     term_category: Mapped[str | None] = mapped_column(String(20))
@@ -717,4 +717,77 @@ class CommunityRestriction(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class NewsBrief(Base):
+    '''오늘의 뉴스 카드 (파이프라인 news_brief 적재, 백엔드는 조회만). 일반 시황(market)은 sector_name NULL'''
+
+    __tablename__ = 'news_briefs'
+    __table_args__ = (UniqueConstraint('brief_date', 'kind', 'sector_name', name='uq_news_briefs_day'),)
+
+    brief_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    brief_date: Mapped[date] = mapped_column(Date, nullable=False)  # 카드 날짜 = 배치 실행일 (한국 시간)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # market / sector
+    sector_name: Mapped[str | None] = mapped_column(Text)
+    headline: Mapped[str] = mapped_column(String(60), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)  # 1~3줄 (줄바꿈 구분)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    sources: Mapped[list] = mapped_column(JsonData, nullable=False)  # [{title, url, publisher, published_at}]
+    llm_model: Mapped[str] = mapped_column(String(50), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class NewsBriefQuestion(Base):
+    '''카드와 오늘의 문제 연결 (seq = 카드 안 문항 순서)'''
+
+    __tablename__ = 'news_brief_questions'
+
+    brief_id: Mapped[int] = mapped_column(BigId, ForeignKey('news_briefs.brief_id', ondelete='CASCADE'), primary_key=True)
+    seq: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             nullable=False, unique=True)
+
+
+class UserNewsAnswer(Base):
+    '''오늘의 문제 풀이 (문항별 첫 제출만). rewarded = 그날 첫 정답이라 보상을 받은 답안'''
+
+    __tablename__ = 'user_news_answers'
+    __table_args__ = (Index('idx_user_news_answers_day', 'user_id', 'answered_on'),)
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             primary_key=True)
+    answered_on: Mapped[date] = mapped_column(Date, nullable=False)  # 한국 시간
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    rewarded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSectorPref(Base):
+    '''가입 직후 고른 관심 업종 1개 (프로필 탭에서 변경)'''
+
+    __tablename__ = 'user_sector_prefs'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    chosen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSectorSignal(Base):
+    '''업종 관심 신호 1건 (챗봇 답변 출처 종목, 커뮤니티 글 종목). 같은 출처·참조·업종은 한 번만'''
+
+    __tablename__ = 'user_sector_signals'
+    __table_args__ = (UniqueConstraint('user_id', 'source', 'ref_key', 'sector_name', name='uq_user_sector_signals'),
+                      CheckConstraint("source IN ('chat', 'community')", name='ck_user_sector_signals_source'),
+                      Index('idx_user_sector_signals_recent', 'user_id', 'created_at'))
+
+    signal_id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), nullable=False)
+    sector_name: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # chat / community
+    ref_key: Mapped[str] = mapped_column(String(80), nullable=False)  # 챗봇 답변 식별자 / 커뮤니티 글 ID
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)

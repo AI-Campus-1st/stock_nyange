@@ -3,6 +3,8 @@
 // - variant="tabs": 하단 탭 바·챗봇 버튼 표시 / variant="flow": 레슨처럼 한 흐름을 끝까지 진행하는 화면, 탭 바·챗봇 버튼 없이 [닫기]
 // - 오프라인이면 헤더·탭은 유지하고 본문에 UI-OFFLINE 안내
 // - 새 비밀번호 설정(POP-08)이 필요하면 계정 화면으로 이동 (다른 API가 403 PASSWORD_CHANGE_REQUIRED라 다른 화면은 쓸 수 없음)
+// - 관심 업종을 고르지 않은 회원은 닫기 없는 POP-12를 화면 위에 표시 (가입·로그인 직후)
+//   - 계정 화면에서는 표시하지 않음: 로그인 직후 체험 기록 저장(POP-02)을 먼저 마치고 홈 탭으로 이동한 뒤 표시
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
 import { IconClose, IconSettings } from '../components/icons.jsx'
@@ -11,12 +13,13 @@ import useDataStatus from '../hooks/useDataStatus.js'
 import useOnline from '../hooks/useOnline.js'
 import ChatbotButton from './ChatbotButton.jsx'
 import CoinChip from './CoinChip.jsx'
+import SectorPickModal from '../news/SectorPickModal.jsx'
 import TabBar from './TabBar.jsx'
 
 export const DISCLAIMER = '주식 공부를 돕는 서비스이며 매수·매도나 종목을 권하지 않아요. 최종 판단은 본인에게 있어요.'
 
 export default function AppLayout({ variant = 'tabs' }) {
-  const { isLoggedIn, mustChangePassword } = useAuth()
+  const { isLoggedIn, mustChangePassword, sectorRequired, sectorChosen } = useAuth()
   const online = useOnline()
   const dataStatus = useDataStatus()
   const navigate = useNavigate()
@@ -76,6 +79,8 @@ export default function AppLayout({ variant = 'tabs' }) {
         )}
         <p>{DISCLAIMER}</p>
       </footer>
+
+      {sectorRequired && location.pathname !== '/account' && <SectorPickModal onDone={sectorChosen} />}
 
       {/* 레슨 같은 흐름 화면에서는 챗봇 버튼을 숨김 (탭 화면에서만 표시) */}
       {variant === 'tabs' && (

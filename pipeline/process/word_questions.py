@@ -5,6 +5,8 @@
   - 하수: 질문문 없이 지문만 제시. 뜻 맞추기(meaning)는 물을 단어에 밑줄(`underline`), 빈 칸 채우기(blank)는 빈칸 `(   )`
   - 중수: 질문문(`prompt`) + 지문
 - 검사(check): 형식, 작성자 표기, 질문문·밑줄, 용어 연결, 수준 일치, 정답 노출, 선택지, 출처, 문체, 용어당 개수
+  - 오늘의 문제(F-57, `pipeline/llm/news_brief.py`)도 문항 1개 검사(`check_one`)를 `purpose='news'`로 같이 사용
+    - 다른 점: 문항 키 `N<카드 날짜 YYYYMMDD>-<카드 ID>-<번호>`, 출처는 오늘의 뉴스 카드(`source.type = 'news_brief'`)라 출처 검사 제외
   - 비율 문항(선택지가 모두 % 값): 10% 단위, -100~100% 범위, 오답은 정답 ±20% 범위 밖, + 값 2개와 - 값 2개(0% 없음)
     - 예외(SMALL_RATIO_TERMS, 예: 배당수익률·금리): 1% 단위, 1~10% 범위, 오답은 정답 ±1% 범위 밖
     - 예외(NEGATIVE_RATIO_TERMS, 예: 최대낙폭): 10% 단위, -90~-10% 범위(모두 - 값), 오답은 정답 ±20% 범위 밖
@@ -46,6 +48,7 @@ BLANK = '(   )'
 MIN_PER_LEVEL = 3          # 용어당 하수 문항 수, 최고 수준이 중수 이상인 용어의 중수 문항 수
 LONG_ANSWER_RATIO = 1.5    # 정답 길이가 오답 평균 길이의 이 배수를 넘으면 경고
 KEY_PATTERN = re.compile(r'^W(\d)-(.+)-(\d+)$')
+NEWS_KEY_PATTERN = re.compile(r'^N(\d{8})-(\d+)-(\d+)$')  # 오늘의 문제 키 (카드 날짜, 카드 ID, 번호)
 PERCENT = re.compile(r'^([+-]?\d+)%$')  # 비율 문항 선택지 (예: +30%, -20%, 0%)
 SMALL_RATIO_TERMS = {'배당수익률', '금리'}  # 음수가 없고 값이 작은 비율 용어 (선택지 예외)
 NEGATIVE_RATIO_TERMS = {'최대낙폭'}  # 값이 항상 - 인 비율 용어 (선택지 예외)
@@ -102,19 +105,23 @@ def read_glossary(path=GLOSSARY_PATH):
                 for r in csv.DictReader(f)}
 
 
-def check_one(q, glossary):
-    '''문항 1개 검사 → (errors, warnings)'''
+def check_one(q, glossary, purpose='word'):
+    '''문항 1개 검사 → (errors, warnings). purpose='news'는 오늘의 문제 (문항 키 형식, 출처 검사만 다름)'''
     errors, warnings = [], []
     missing = [k for k in REQUIRED if k not in q]
     if missing:
         return [f'필수 필드 없음: {missing}'], warnings
 
     # 형식
-    m = KEY_PATTERN.match(q['question_key'])
-    if not m:
-        errors.append('question_key 형식은 W<챕터>-<용어>-<번호>')
-    elif int(m.group(1)) != q['chapter'] or m.group(2) != q['term']:
-        errors.append('question_key의 챕터·용어가 문항 값과 다름')
+    if purpose == 'news':
+        if not NEWS_KEY_PATTERN.match(q['question_key']):
+            errors.append('question_key 형식은 N<카드 날짜 YYYYMMDD>-<카드 ID>-<번호>')
+    else:
+        m = KEY_PATTERN.match(q['question_key'])
+        if not m:
+            errors.append('question_key 형식은 W<챕터>-<용어>-<번호>')
+        elif int(m.group(1)) != q['chapter'] or m.group(2) != q['term']:
+            errors.append('question_key의 챕터·용어가 문항 값과 다름')
     if CATEGORY_BY_CHAPTER.get(q['chapter']) != q['category']:
         errors.append(f'{q["chapter"]}장의 분류는 {CATEGORY_BY_CHAPTER.get(q["chapter"])}')
     if generator_error(q['generator']):
@@ -217,9 +224,12 @@ def check_one(q, glossary):
     if len(correct) > LONG_ANSWER_RATIO * (sum(wrong_lengths) / 3):
         warnings.append('정답 선택지가 오답보다 눈에 띄게 김')
 
-    # 출처
+    # 출처 (오늘의 문제는 지문이 카드 문장으로 만든 예문이라 카드 번호만 확인)
     src = q['source'] if isinstance(q['source'], dict) else {}
-    if src.get('type') not in SOURCE_TYPES:
+    if purpose == 'news':
+        if src.get('type') != 'news_brief' or not src.get('key'):
+            errors.append("오늘의 문제 출처는 {'type': 'news_brief', 'key': 'brief:<카드 ID>'}")
+    elif src.get('type') not in SOURCE_TYPES:
         errors.append(f'출처 종류는 {sorted(SOURCE_TYPES)}')
     elif src['type'] == 'example':
         if src.get('url'):
