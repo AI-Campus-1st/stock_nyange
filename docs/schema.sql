@@ -266,7 +266,7 @@ CREATE TABLE news_briefs (
     headline        VARCHAR(60)  NOT NULL,            -- 큰 제목 1줄
     summary         TEXT         NOT NULL,            -- 요약 3줄 이하 (줄바꿈 구분)
     body            TEXT         NOT NULL,            -- 줄글 심화 내용
-    sources         JSONB        NOT NULL,            -- 웹 검색 출처 목록 (제목, URL, 발행처, 일자). 화면 표시 방식 미정
+    sources         JSONB        NOT NULL,            -- 웹 검색 출처 목록 (제목, URL, 발행처, 일자). 화면에 링크 목록으로 표시
     llm_model       VARCHAR(50)  NOT NULL,
     prompt_version  VARCHAR(20)  NOT NULL,
     generated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
