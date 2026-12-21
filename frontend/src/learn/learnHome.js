@@ -1,4 +1,4 @@
-// 학습 탭(SCR-01)과 프로필 탭(SCR-08) 데이터
+// 홈 탭(SCR-01)과 프로필 탭(SCR-08) 데이터
 // - 학습 탭: 학습 홈 API(GET /api/learn/today)
 // - 프로필 탭: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
 // - 응답을 화면이 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌

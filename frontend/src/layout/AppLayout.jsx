@@ -25,7 +25,7 @@ export default function AppLayout({ variant = 'tabs' }) {
   const navigate = useNavigate()
   const location = useLocation()
 
-  // 앱 안에서 이동해 왔으면 이전 화면으로, 주소로 바로 들어왔으면 학습 탭으로
+  // 앱 안에서 이동해 왔으면 이전 화면으로, 주소로 바로 들어왔으면 홈 탭으로
   // (react-router가 history.state.idx에 앱 안 이동 횟수를 기록)
   function close() {
     if (window.history.state?.idx > 0) navigate(-1)

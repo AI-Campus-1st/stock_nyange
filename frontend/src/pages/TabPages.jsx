@@ -589,10 +589,10 @@ function ProfileSections({ data, user }) {
             </li>
           ))}
         </ol>
-        {/* 레슨 목록과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
+        {/* 레슨 목록과 다시 보기는 홈 탭(SCR-01-E07)에 있음 */}
         <div className="panel-foot">
           <Link to="/learn" className="button small-button">
-            학습으로
+            홈으로
           </Link>
         </div>
       </article>
@@ -728,7 +728,7 @@ export function NotFoundPage() {
         title="찾는 화면이 없어요"
         action={
           <Link to="/learn" className="button primary">
-            학습으로 가기
+            홈으로 가기
           </Link>
         }
       />
