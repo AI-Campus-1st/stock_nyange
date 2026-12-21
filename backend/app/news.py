@@ -36,7 +36,7 @@ from app.learn import today_kst
 from app.models import LearnQuestion, NewsBrief, NewsBriefQuestion, ServerSession, UserNewsAnswer
 from app.sectors import personal_sector
 from app.store.catalog import earn_amount
-from app.store.service import award_coins
+from app.store.service import award_coins, grant_badges
 from app.xp import XP_CORRECT, add_xp
 
 REWARD_REASON = 'news_quiz'
@@ -214,6 +214,8 @@ def grade_member(db: Session, user_id: int, body: AnswerIn, today: date) -> Answ
                 add_xp(db, user_id, XP_CORRECT)
                 db.commit()
                 reward = Reward(xp=XP_CORRECT, coins=earn_amount(REWARD_REASON))
+            if result == 'correct':
+                grant_badges(db, user_id, today, f'news:{q.question_id}')  # 첫 뉴스 문제, 뉴스 7일, 레벨 5
     return AnswerOut(question_id=q.question_id, result=result, answer=q.answer, explanation=q.explanation, reward=reward)
 
 

@@ -54,7 +54,7 @@ from app.leaderboard import add_point
 from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
                         UserLessonProgress, UserWord, UserWordAnswer)
-from app.store.service import award_coins
+from app.store.service import award_coins, grant_badges
 from app.xp import WEEK_GOAL, XP_CORRECT, add_xp, current_streak
 
 LESSON_QUESTIONS = 5
@@ -383,6 +383,7 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
         else:
             if result == 'correct':
                 award_coins(db, user_id, 'word_correct', f'word:{q.term_category}:{q.term}')
+                grant_badges(db, user_id, today, f'word:{q.question_id}')  # 단어 50개, 다시 도전, 레벨 5
     return AnswerOut(question_id=q.question_id, result=result, answer=q.answer, explanation=q.explanation,
                      source_url=q.source_url)
 

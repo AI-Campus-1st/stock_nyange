@@ -388,6 +388,10 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .badge-grid { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-xs); }
 .badge-grid li { display: grid; gap: 2px; padding: var(--space-xs); border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .badge-grid .is-earned { background: var(--block-mint); border-color: var(--block-mint); }
+/* SCR-08-E05 배지 묶음: 소제목(묶음 이름 + 받은 수 / 전체 수) 아래 그리드 */
+.badge-group { margin-top: var(--space-md); }
+.badge-group-title { display: flex; justify-content: space-between; margin: 0; }
+.badge-group .badge-grid { margin-top: var(--space-xs); }
 
 /* SCR-02-E04 개발용 결과 미리보기: 받은 코인 줄이 차례로 나타남 */
 .result-card { text-align: center; }

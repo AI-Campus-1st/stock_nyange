@@ -220,7 +220,7 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     completed_on = update_completion(db, user_id, today)
     new_badges = award_badges(db, user_id, today)
     db.commit()  # 배지 저장과 user_learning 행 잠금 해제를 먼저 끝낸 뒤 코인 지급
-    award_badge_coins(db, user_id, [b.code for b in new_badges], lesson_id)
+    award_badge_coins(db, user_id, [b.code for b in new_badges], f'lesson:{lesson_id}')
     correct = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
         UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct'))

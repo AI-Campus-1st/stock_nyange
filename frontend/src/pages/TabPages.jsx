@@ -239,6 +239,85 @@ export function LearnPage() {
   )
 }
 
+/* ---------- SCR-08-E05 배지 ---------- */
+
+// 받은 배지는 받은 날, 받지 못한 배지는 조건 표시 (예시 데이터에는 목록 없음)
+// - 처음에는 접힌 상태. 제목 줄 전체가 접기·펼치기 버튼이고, 목록은 펼쳤을 때만 그림
+// - 펼치면 묶음(group)별 소제목 + 묶음 안 받은 수 / 전체 수. 묶음 순서는 API 목록에 처음 나온 순서
+// - 목록이 없으면(예시 데이터) 버튼 없이 개수만 표시
+
+// [{ group, items }] 형태로 묶음. Map은 넣은 순서를 지키므로 API 목록 순서가 그대로 유지됨
+function groupBadges(list) {
+  const groups = new Map()
+  for (const b of list) {
+    const key = b.group ?? '기타'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(b)
+  }
+  return [...groups].map(([group, items]) => ({ group, items }))
+}
+
+function BadgePanel({ badges }) {
+  const [open, setOpen] = useState(false)
+  const count = (
+    <span className="small">
+      받은 배지 {badges.earned}
+      {badges.total != null && ` / ${badges.total}`}
+    </span>
+  )
+  if (!badges.list) {
+    return (
+      <article className="panel">
+        <div className="row-between">
+          <strong>배지</strong>
+          {count}
+        </div>
+      </article>
+    )
+  }
+  return (
+    <article className="panel">
+      <button
+        type="button"
+        className="chapter-toggle"
+        aria-expanded={open}
+        aria-controls="profile-badge-list"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <strong>배지</strong>
+        <span className="chapter-toggle-meta">
+          {count}
+          <span className={`chevron chapter-chevron${open ? ' is-open' : ''}`} aria-hidden="true">
+            ›
+          </span>
+        </span>
+      </button>
+      {open && (
+        <div id="profile-badge-list">
+          {groupBadges(badges.list).map(({ group, items }) => (
+            <section key={group} className="badge-group" aria-label={`${group} 배지`}>
+              <p className="badge-group-title small">
+                <strong>{group}</strong>
+                <span className="muted">
+                  {items.filter((b) => b.earned_on).length} / {items.length}
+                </span>
+              </p>
+              <ul className="badge-grid">
+                {items.map((b) => (
+                  <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
+                    <strong className="small">{b.name}</strong>
+                    <span className="small muted">{b.earned_on ?? b.condition}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </article>
+  )
+}
+
 /* ---------- SCR-04 도전 탭 ---------- */
 
 // 순서: E01 안내 → E02 챕터별 목록형 (장 제목을 눌러 접고 펼침, 처음에는 모두 접힘)
@@ -372,7 +451,10 @@ const ALWAYS_HIGHLIGHT = ['store', 'sector', 'account', 'watchlist']
 // SCR-08-E04 레슨 기록: 첫 쪽(최근 10개)은 학습 기록 API 응답, [더 보기]는 다음 10개를 이어 붙임
 // - 한 줄: 학습일, 레슨, 구분, 다시 나온 단어 수(있을 때만), 맞힌 수 / 문제 수
 // - hasMore: 더 오래된 기록이 있는지 (예시 데이터에서는 없음)
+// - 처음에는 접힌 상태. 제목 줄 전체가 접기·펼치기 버튼이고, 목록은 펼쳤을 때만 그림 (배지 카드와 같은 방식)
+//   - 접어도 [더 보기]로 불러온 기록은 유지
 function LessonLogPanel({ first, hasMore }) {
+  const [open, setOpen] = useState(false)
   const [more, setMore] = useState({ items: [], hasMore, loading: false, error: null })
   const logs = [...first, ...more.items]
 
@@ -393,26 +475,41 @@ function LessonLogPanel({ first, hasMore }) {
 
   return (
     <article className="panel">
-      <strong>레슨 기록</strong>
-      {logs.length === 0 && <p className="small muted">아직 마친 레슨이 없어요</p>}
-      <ul className="log">
-        {logs.map((l, i) => (
-          <li key={i} className="row-between small">
-            <span>
-              {l.date} · {l.lesson} · {l.kind}
-              {l.retry > 0 && ` · 다시 나온 단어 ${l.retry}`}
-            </span>
-            <span>
-              {l.score} / {l.total ?? 5}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {more.error && <p className="small">{more.error}</p>}
-      {more.hasMore && (
-        <button type="button" className="button" onClick={loadMore} disabled={more.loading}>
-          {more.loading ? '불러오는 중' : '더 보기'}
-        </button>
+      <button
+        type="button"
+        className="chapter-toggle"
+        aria-expanded={open}
+        aria-controls="profile-lesson-log"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <strong>레슨 기록</strong>
+        <span className={`chevron chapter-chevron${open ? ' is-open' : ''}`} aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {open && (
+        <div id="profile-lesson-log">
+          {logs.length === 0 && <p className="small muted">아직 마친 레슨이 없어요</p>}
+          <ul className="log">
+            {logs.map((l, i) => (
+              <li key={i} className="row-between small">
+                <span>
+                  {l.date} · {l.lesson} · {l.kind}
+                  {l.retry > 0 && ` · 다시 나온 단어 ${l.retry}`}
+                </span>
+                <span>
+                  {l.score} / {l.total ?? 5}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {more.error && <p className="small">{more.error}</p>}
+          {more.hasMore && (
+            <button type="button" className="button" onClick={loadMore} disabled={more.loading}>
+              {more.loading ? '불러오는 중' : '더 보기'}
+            </button>
+          )}
+        </div>
       )}
     </article>
   )
@@ -616,28 +713,7 @@ function ProfileSections({ data, user }) {
         </ol>
       </article>
     ),
-    badges: (
-      <article className="panel">
-        <div className="row-between">
-          <strong>배지</strong>
-          <span className="small">
-            받은 배지 {p.badges.earned}
-            {p.badges.total != null && ` / ${p.badges.total}`}
-          </span>
-        </div>
-        {/* SCR-08-E05: 받은 배지는 받은 날, 받지 못한 배지는 조건 (예시 데이터에는 목록 없음) */}
-        {p.badges.list && (
-          <ul className="badge-grid">
-            {p.badges.list.map((b) => (
-              <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
-                <strong className="small">{b.name}</strong>
-                <span className="small muted">{b.earned_on ?? b.condition}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </article>
-    ),
+    badges: <BadgePanel badges={p.badges} />,
     log: <LessonLogPanel first={p.lessonLog} hasMore={p.lessonLogMore} />,
     account: graduated ? (
       <AccountPanel account={p.account} />
