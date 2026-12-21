@@ -83,7 +83,7 @@ function PostCard({ post }) {
           {post.title} <StatusTag item={post} />
         </p>
         <p className="post-body small">{post.body}</p>
-        <p className="post-meta small muted">
+        <p className="post-meta author-line small muted">
           <Author item={post} /> · {relativeTime(post.created_at)} · 좋아요 {post.like_count} · 댓글 {post.comment_count}
         </p>
       </Link>
