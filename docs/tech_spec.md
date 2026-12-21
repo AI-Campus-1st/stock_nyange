@@ -47,7 +47,7 @@ Nov 30, 2026 · @안현우
 
 ## 2. 시스템 개요
 
-스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 학습 탭에서 도전 문제를 추천하고 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 레슨·도전 문제 풀이 화면을 제외한 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
+스톡냥이는 주식을 거의 해 본 적 없는 초보 투자자가 오늘의 레슨으로 챕터별(1장 주식, 2장 금융, 3장 공시) 주식·금융 단어를 5개씩 배우고 하루 5문제 단어 테스트(틀린 단어는 맞힐 때까지 다음 날 재출제)로 익히며, 배운 단어는 단어장에서 다시 보고, 실제 과거 데이터로 자동 생성·검수한 문제를 도전 탭에서 푸는 서비스임. 1~3장 레슨을 모두 완료하면 수료 보상으로 모의 계좌에 주식을 지급하고, 수료 후에는 홈 탭에서 도전 문제를 추천하고 관심 종목의 업종 대장주 비교(F-33)를 제공함. 학습 자료·공시·보도자료 기반 RAG 챗봇을 레슨·도전 문제 풀이 화면을 제외한 화면에서 사용함. 매수·매도·종목 추천은 하지 않음
 
 | 항목 | 내용 |
 | --- | --- |
@@ -96,6 +96,8 @@ Nov 30, 2026 · @안현우
 | F-52 | 코인 충전 (유료, 개발 단계 모의 결제) | 선택 | backend, frontend |
 | F-53 | 관리자 웹 (사용자 통계, 매출, 버그 제보, 용어 사전, 회원 계정·임시 비밀번호, 커뮤니티 선동 의심 점수·조치) | 선택 | admin |
 | F-54 | 애널리스트 의견 (관심 종목 5단계 막대그래프, 커뮤니티 탭 업계 분석 LLM 요약본과 비중확대/중립/비중축소 카드) | 심화 | pipeline/collect, pipeline/llm, backend, frontend |
+| F-57 | 오늘의 뉴스 (홈 탭 맨 위 일반 시황 카드, 상세 팝업 심화 내용, 오늘의 문제 자동 생성·출제) | 필수 | pipeline/llm, backend, frontend |
+| F-58 | 업종 관심 시작과 개인화 추천 (가입 직후 업종 선택, 챗봇·커뮤니티 신호, 업종별 뉴스 카드) | 필수 | pipeline/llm, backend, frontend |
 
 ## 3. 시스템 아키텍처
 
@@ -228,6 +230,7 @@ Nov 30, 2026 · @안현우
 | 5 | `build_corp_master` | `pipeline/process` | 주 (`run_all.py` 미등록: 모듈 없음) | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 (`run_all.py` 미등록: LLM 분류 모듈 없음. 보고서명 규칙 1차 판정 `disclosure_rule_labels.py`는 파일 결과만) | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
+| 7-1 | `build_news_briefs` | `pipeline/llm` (`news_brief.py`) | 일 | LLM 웹 검색, `user_sector_prefs`·`user_sector_signals`(그날 생성할 업종), `glossary`, `stock_sectors` | 일반 시황 카드 1개와 사용자 관심 업종별 카드 생성, 카드마다 오늘의 문제(하수 2 + 중수 1) LLM 초안 생성과 자동 검사 (6-13) | `news_briefs`, `learn_questions`(`purpose = 'news'`), `news_brief_questions` |
 | 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 일 (`run_all.py` daily `sector_trend`. 업종 구성은 KRICS 파일을 새로 받기 전까지 고정) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 8-1 | `reward_options` | `pipeline/process` (`reward_options.py`) | 일 (`sector_trend` 뒤) | `mart_sector_leaders` (최신 기준일) | 수료 보상 지급 종목 갱신: 업종별 시가총액 1위만 사용, 나머지는 사용 안 함으로 표시(지급 기록이 참조해 삭제하지 않음). 업종 대장주가 없으면 변경 없음 | `reward_stock_options` |
 | 9 | `price_jumps` | `pipeline/process` | 주 (`run_all.py` 미등록: `price_jumps.py`가 파일 결과를 만들고 `load_realdata_inputs.py jumps`가 `mart_price_jumps`에 수동 적재) | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
@@ -375,11 +378,11 @@ Nov 30, 2026 · @안현우
 | 도전 (F-44) | 완료한 챕터의 ① 자료 세트(`learn_challenge_sets` + 세트 문항 3~5개, 1~3장) ② 실데이터 문항 유형(1장·3장)을 출제. 모두 `purpose = 'challenge'`, `reviewed = TRUE`. 자료 세트 작성 기준(선택지 합계 150자 미만, 수치는 대소·증감·유무만, 사칙연산 초과 금지)은 `docs/quiz/quiz.md`. 횟수 제한 없음, 풀이는 `user_challenge_attempts`에 기록. 같은 `case_key`는 같은 사용자에게 재출제 간격 30일. 실데이터 문항은 유형별로 1문항씩 출제: 최근 30일 안에 푼 문항과 같은 사례 문항을 빼고 안 푼 문항 먼저, 같으면 최신 문항. 유형에 문항이 없으면 `data_status = not_available` |
 | 보상 | 경험치: 기록에 반영한 정답 1문제 10(오답·건너뜀 0, 같은 단어는 하루 1번), 레슨을 처음 완료하면 20(문제 없는 레슨 포함). 레벨 = 경험치 // 100 + 1, 경험치 막대는 현재 레벨 안에서 쌓인 양(경험치 % 100). 주 5회 학습 목표: 오늘의 레슨 완료로 이번 주(월~일) 완료일이 5일이 되면 연속 달성 주 갱신(지난주도 달성했으면 +1, 아니면 1), 마지막 달성 주가 지난주보다 오래되면 0으로 표시(경험치·배지 유지). 배지 8개: 첫 레슨(레슨 처음 완료), 1장·2장·3장 완료(그 장 검수 완료 레슨 모두 완료), 수료(1~3장 레슨 모두 완료), 첫 주간 목표(한 주 오늘의 레슨 5일 완료), 2주 연속(주간 목표 2주 연속 달성, 커뮤니티 해금), 4주 연속(주간 목표 4주 연속 달성). 레슨 완료 때마다 조건을 모두 확인해 아직 없는 배지를 지급하고 한 번 받으면 유지. 새로 받은 배지마다 배지별 코인 1번(첫 레슨 20, 1·2·3장 완료 각 50, 수료 100, 첫 주간 목표 30, 2주 연속 50, 4주 연속 100, `shared/store_items.json`의 `badge_rewards`). 챕터 완료·수료 코인과 별도, 기능 추가 전에 받은 배지는 지급 안 함 → `user_learning` |
 | 주 5회 목표 | 월~일(Asia/Seoul) 한 주에 오늘의 레슨(`session_kind = 'today'`)을 완료한 날이 5일 이상이면 그 주 달성. 달성한 주가 이어진 수를 `streak_weeks`로 기록하고, 4일 이하로 끝난 주가 생기면 다음 주부터 0에서 다시 셈. 이번 주 완료 일수는 `user_lesson_progress`에서 계산 |
-| 주간 리더보드 | 학습 탭(활동 점수, `board = 'learn'`)과 도전 탭(`board = 'challenge'`)에 이번 주 순위 표시. 점수는 `weekly_points`에 1건마다 1행(기본 키 `user_id`·`board`·`week_start`·`ref_key`로 같은 문항은 한 주에 1번만). 학습: 기록에 반영한 단어 테스트 정답 1문제 1점(`ref_key = 'q:문항 ID'`), 월~일 7일 모두 오늘의 레슨을 완료하면 +10점(`week7`, 일요일 레슨 완료 때). 도전: 정답 1문제 1점(오답 0, 같은 문항을 다시 맞혀도 1번). 주는 월요일 0시~일요일 24시(Asia/Seoul)이고 주가 바뀌면 `week_start`가 달라져 0점부터 시작. 순위는 점수 합 내림차순, 같으면 마지막 점수를 먼저 얻은 사람(`earned_at` 최댓값이 이른 순), 정지 회원 제외. 응답은 상위 10명과 내 순위. 학습 보상: 매주 월요일 0시(KST) cron이 `python -m app.leaderboard`(backend 컨테이너)로 지난주 1·2·3등에게 `shared/store_items.json`의 `rank_rewards`(50·30·15코인) 지급, `coin_ledger` 사유 `weekly_rank`·참조 `learn:그 주 월요일`로 한 번만 |
+| 주간 리더보드 | 홈 탭(활동 점수, `board = 'learn'`)과 도전 탭(`board = 'challenge'`)에 이번 주 순위 표시. 점수는 `weekly_points`에 1건마다 1행(기본 키 `user_id`·`board`·`week_start`·`ref_key`로 같은 문항은 한 주에 1번만). 학습: 기록에 반영한 단어 테스트 정답 1문제 1점(`ref_key = 'q:문항 ID'`), 월~일 7일 모두 오늘의 레슨을 완료하면 +10점(`week7`, 일요일 레슨 완료 때). 도전: 정답 1문제 1점(오답 0, 같은 문항을 다시 맞혀도 1번). 주는 월요일 0시~일요일 24시(Asia/Seoul)이고 주가 바뀌면 `week_start`가 달라져 0점부터 시작. 순위는 점수 합 내림차순, 같으면 마지막 점수를 먼저 얻은 사람(`earned_at` 최댓값이 이른 순), 정지 회원 제외. 응답은 상위 10명과 내 순위. 학습 보상: 매주 월요일 0시(KST) cron이 `python -m app.leaderboard`(backend 컨테이너)로 지난주 1·2·3등에게 `shared/store_items.json`의 `rank_rewards`(50·30·15코인) 지급, `coin_ledger` 사유 `weekly_rank`·참조 `learn:그 주 월요일`로 한 번만 |
 | 레슨 완료 | `POST /api/learn/lessons/{id}/complete`가 레슨 시작 API가 만든 `user_lesson_progress`에 `completed_at` 기록. 시작 기록이 없으면 `409 LESSON_NOT_STARTED`, 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 `409 QUESTIONS_REMAINING`(답한 문제 = 문항 단어의 마지막 답안일이 레슨 시작일 이후, 삭제된 문항 제외. 체험 레슨도 같음), 이미 완료한 레슨은 기록을 바꾸지 않고 현재 상태만 응답. 레슨 완료·챕터 완료 코인 지급(같은 레슨·챕터는 1회) |
 | 수료 | 수료 조건 챕터(`learn_chapters.required_for_completion`, 1~3장)의 검수 완료 레슨을 모두 완료하면 `user_learning.completed_on` 기록. 레슨 완료 API에서 판정. 수료 후 기능은 수료 전 `403 COURSE_NOT_COMPLETED` |
 | 모의 계좌 지급 | 외부 증권사·은행 연동 없이 DB의 가상 보유 기록과 수집한 종가로 계산. 지급 종목(`reward_stock_options`)은 업종별 시가총액 1위(6-1의 8-1단계). 수료 사용자가 1개 선택 → 가상 지급 금액 1,000,000원 ÷ 지급일 종가(지급일 이전 가장 최근 거래일, KRX 일별 시세)로 `shares`(소수 6자리, 아래 버림) 계산해 `user_mock_holdings` 저장. 평가금액(원 단위 반올림)·수익률(%, 소수 2자리)은 조회 시 최신 종가로 계산. 1인 1회, 지급 후 변경 불가. 수정주가가 아니어서 지급 후 액면분할·병합 종목은 수익률이 틀어지는 한계 |
-| 수료 후 추천 | 학습 탭 수료 후 카드(SCR-01-E03)가 도전 목록 API(`GET /api/challenge/types`)에서 도전 문제 1개를 골라 추천. 열린 챕터의 자료 세트·실데이터 유형(문항이 있는 것) 중 아직 한 문항도 풀지 않은 문제에서 예상 정답 확률(`expected_rate`)이 0.75에 가장 가까운 문제(같으면 장 순서, 목록 순서), 모두 풀었으면 정답률이 가장 낮은 문제. 별도 API 없이 화면이 도전 목록 응답으로 계산하고, 고를 문제가 없거나 불러오지 못하면 도전 탭으로 안내 |
+| 수료 후 추천 | 홈 탭 수료 후 카드(SCR-01-E03)가 도전 목록 API(`GET /api/challenge/types`)에서 도전 문제 1개를 골라 추천. 열린 챕터의 자료 세트·실데이터 유형(문항이 있는 것) 중 아직 한 문항도 풀지 않은 문제에서 예상 정답 확률(`expected_rate`)이 0.75에 가장 가까운 문제(같으면 장 순서, 목록 순서), 모두 풀었으면 정답률이 가장 낮은 문제. 별도 API 없이 화면이 도전 목록 응답으로 계산하고, 고를 문제가 없거나 불러오지 못하면 도전 탭으로 안내 |
 | 문항 자료 | 실데이터 문항 응답에 풀이용 표(`table`, `materials.table` 그대로)와 차트(`chart`) 포함. 차트는 `materials.chart`가 있을 때 `materials.stock`(1종목) 또는 `stocks`(여러 종목)의 기준일(`base_date`)까지 `period_days`(기본 120) 거래일 KRX 종가로 계산: 1종목은 종가(원), 여러 종목은 첫날 0% 누적 수익률(%), 시세 없는 날은 null. `materials.mark_date`가 있으면 그날 표시(급변일 문항) |
 | 저장 | 로그인 사용자만 DB 저장. 체험 모드는 1장 첫 레슨을 맨 처음 1번만 제공(다시 하기·추가 학습·단어장·도전 없음)하고 세션에 보관. 체험 완료 후 레슨 시작 요청은 `403 TRIAL_ALREADY_USED` |
 | 체험 레슨 처리 | 레슨 시작(`today`)·답안 채점·레슨 완료 API는 비로그인이면 체험 레슨으로 처리(`app/trial.py`). 첫 시작 때 `user_id` 없는 세션을 만들고 만료 시각 없는 쿠키로 전달(서버 만료는 마지막 요청 후 24시간). 기록은 `sessions.data.trial`(레슨 ID, 시작일, 문항 ID, 문항별 처음 제출 결과, 완료 여부)에만 보관하고 학습 테이블에는 쓰지 않음. 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 중 기본 사용자 점수(1000)로 계산한 예상 정답 확률이 0.75에 가장 가까운 1개. 체험 완료 응답은 경험치·코인·배지 0. 추가 학습·다시 보기는 비로그인이면 `401`. 로그인·가입하면 체험 기록을 새 로그인 세션으로 옮김(세션 ID는 새로 발급). 옮긴 첫 레슨 평가 결과로 초기 사용자 점수 설정(`docs/quiz/term_difficulty.md` 5-2) |
@@ -549,6 +552,29 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 한국 태양광 | 에너지 | 한화솔루션, HD현대에너지솔루션 |
 | AI인프라 | 배터리 및 전기 장비 | HD현대일렉트릭, LS ELECTRIC, 효성중공업, 산일전기 |
 
+### 6-13. 오늘의 뉴스와 업종 개인화 (F-57, F-58)
+
+홈 탭(SCR-01) 맨 위에 그날 시황 카드를 두고, 카드를 누르면 팝업에서 심화 내용을 보여 주고 버튼으로 오늘의 문제 풀이 화면에 들어감. 업종 1개 선택으로 시작해 챗봇·커뮤니티 활동으로 업종 관심 신호를 쌓아 업종별 카드를 함께 보여 줌
+
+| 항목 | 명세 |
+| --- | --- |
+| 생성 방식 | 매일 배치(`build_news_briefs`)가 LLM 웹 검색으로 카드 내용을 작성. 헤드라인(1줄, 60자 이하), 요약(3줄 이하), 줄글 심화 내용은 LLM이 새로 쓴 문장. 검색 결과 출처(제목, URL, 발행처, 일자)는 `news_briefs.sources`에 보관하고 화면 표시 방식은 미정. LLM 모델과 웹 검색 도구는 미정(11-2) |
+| 일반 시황 카드 | 하루 1개(`news_briefs.kind = 'market'`). 국내 주식시장 전반의 그날 시황 |
+| 업종별 카드 | 그날 생성 대상 업종마다 1개(`kind = 'sector'`). 대상 = 로그인 사용자의 선택 업종(`user_sector_prefs`)과 개인화 업종(아래)의 합집합. 아무도 고르지 않은 업종은 만들지 않음 |
+| 생성 검사 | 형식(JSON 항목, 헤드라인 길이, 요약 3줄 이하), 매수·매도 권유·미래 단정 표현 금지(F-18과 같은 기준). 실패하면 1회 다시 생성하고, 그래도 실패하면 그 카드는 만들지 않음 |
+| 오늘의 문제 생성 | 카드마다(일반 시황·업종) 요약·심화 내용에 나온 출제 대상 용어(`glossary.quiz_target`)를 용어 난이도 낮은 순으로 골라 하수 2개 + 중수 1개 초안을 LLM이 작성. 중수에 쓸 용어(최고 수준 중수 이상)가 없으면 하수 3개. 형식은 단어 문항과 같음(하수 `meaning`·`blank`, 중수 `result`, `docs/quiz/quiz.md`). 지문은 카드 문장으로 만든 예문 |
+| 자동 검사·적재 | `pipeline/process/word_questions.py`의 검사 규칙을 문항 1개 단위로 적용(형식, 정답 노출, 선택지, 비율·가격 문항 규칙, 문체). 오류가 있으면 그 문항만 1회 다시 생성하고, 그래도 오류면 버림. 경고는 `auto_check`에 기록. 통과한 문항을 `learn_questions`에 `purpose = 'news'`, 문항 키 `N<카드 날짜 YYYYMMDD>-<카드 ID>-<번호>`, 챕터는 용어 분류의 챕터로 적재하고 `news_brief_questions`로 카드에 연결. 사람 검수 없이 출제(`reviewed`는 FALSE 유지), 관리자 출제 중지(`paused`)와 문항 신고(F-53)는 단어 문항과 같음. 통과 문항이 없으면 카드만 표시 |
+| 카드 날짜 | 배치 실행일(KST)이 `brief_date`. 화면은 `brief_date`가 오늘 이하인 가장 최근 카드를 보여 주고 카드 날짜를 함께 표시. 같은 날 다시 실행하면 카드를 덮어쓰고, 이미 풀이 기록이 있는 문항은 지우지 않음 |
+| 화면 흐름 | 카드를 누르면 상세 팝업(POP-13: 헤드라인, 요약, 심화 내용, \[오늘의 문제 풀기\]) → 풀이 화면(SCR-13: 레슨 테스트처럼 한 문제씩 풀고 결과 표시). 풀이 화면에서는 하단 탭과 플로팅 챗봇 버튼을 숨김 |
+| 오늘의 문제 풀이 | 문항마다 서버 채점, 정답·해설은 제출 후에만 응답. 로그인 사용자는 `user_news_answers`에 문항별 첫 제출만 기록하고 다시 제출하면 채점 결과만 응답. 비로그인은 체험 세션(`sessions.data.news`)에 문항별 첫 결과를 보관하고, 로그인·가입하면 계정의 `user_news_answers`로 옮김(계정에 같은 문항 기록이 있으면 계정 기록 유지, 옮긴 답안은 보상 없음). 단어장·레슨 진도·주간 목표·사용자 점수(`user_skill`)에는 반영하지 않음 |
+| 보상 | 로그인 사용자가 그날(KST) 처음 맞힌 오늘의 문제 1개(카드 종류 무관)에 경험치 10(6-6 정답 경험치와 같음)과 학습 코인 10(카탈로그 `earn_rules.news_quiz`, 사유 `news_quiz`, 참조 날짜). 하루 1회, `coin_ledger` UNIQUE 키로 중복 방지. 비로그인은 보상 없음 |
+| 업종 선택 (cold start) | 업종 목록은 `stock_sectors` 최신 기준일의 KRICS 중분류. 가입 직후 1개 선택 필수, 선택 전 기존 회원은 다음 로그인 때 1번 표시. 선택하면 `user_sector_prefs`에 저장하고 프로필 탭에서 변경. 선택 전이면 계정 API가 `sector_required = true`를 응답하고 화면이 선택 창을 띄움 |
+| 신호 적립 (챗봇) | 답변 출처 문서(`public_docs`)의 `corp_code` → 종목코드(`raw_corp_codes`) → 업종(`stock_sectors` 최신 기준일). 학습 자료처럼 종목이 없는 출처는 적립하지 않음. 답변 1개에서 같은 업종은 1건, 참조 키는 답변 식별자 |
+| 신호 적립 (커뮤니티) | 글 등록 때 지정한 종목의 업종 1건(참조 키 글 ID). 종목을 지정하지 않았거나 업종이 없는 종목(KRICS 미포함)이면 적립하지 않음. 수정·삭제는 신호를 바꾸지 않음 |
+| 개인화 업종 | 최근 30일(KST 기준, 오늘 포함) 신호 수가 가장 많은 업종. 같으면 마지막 신호가 최근인 업종. 신호가 없으면 선택한 업종. 배치가 생성 대상 업종을 정할 때와 화면이 카드를 고를 때 같은 규칙을 씀. 그날 그 업종 카드가 없으면(당일 업종 변경, 생성 실패) 개인화 카드 미표시 |
+| 이용 조건 | 일반 시황 카드·팝업·오늘의 문제는 비로그인 포함 전체. 업종별 카드·업종 선택·보상은 로그인 사용자 |
+| 회원탈퇴 | `user_news_answers`, `user_sector_prefs`, `user_sector_signals`는 `user_id` 외래 키 `ON DELETE CASCADE`로 함께 삭제 |
+
 ## 7. 데이터 명세
 
 데이터는 raw·mart·학습 콘텐츠·사용자·VectorDB 5계층으로 저장함. 컬럼 정의의 기준은 `docs/schema.sql`이며, 아래 표는 요약임
@@ -610,6 +636,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | raw | `raw_news` | 빅카인즈 뉴스 식별자, 일자, 언론사, 제목, 본문 첫 200자, 통합 분류, 기관, 키워드, URL, 분석제외 여부, 검색어, 원본 파일명 | 뉴스 식별자 |
 | raw | `raw_analyst_opinions` | 증권사, 게시글 번호, 게시일(= 발표일), 제목 원문, 대상 구분(stock / sector), 종목코드(종목일 때), 업종명(업종일 때), 의견 원문, 표시 단계(바이·홀드·셀 / 비중확대·중립·비중축소), 수집 시각. 목표주가 미저장 (심화 F-54, 6-11) | (증권사, 게시글 번호) |
 | mart | `corp_master` | `corp_code`, 종목코드, 회사명, 시장, 업종, 금융업 여부, 상장·폐지일 (서비스 계층의 종목 기준 키) | `corp_code` |
+| mart | `news_briefs` | 카드 ID, 카드 날짜, 종류(market / sector), 업종, 헤드라인, 요약, 심화 내용, 웹 검색 출처 목록, 모델·프롬프트 버전, 생성 시각 (F-57, F-58, 6-13) | 카드 ID ((카드 날짜, 종류, 업종) UNIQUE) |
 | mart | `mart_analyst_summaries` | 요약일, 요약본 본문, 한 줄 요약, 포함 업종 목록, 입력 의견 기준일, 모델·프롬프트 버전, 생성 시각. 구현 때 마이그레이션과 `docs/schema.sql`에 추가 (심화 F-54, 6-11) | 요약일 |
 | mart | `mart_sector_leaders` | 결산 기준일, 시장, 거래소 업종명, 순위, 종목코드, 시가총액, 1·6개월 수익률 | (기준일, 시장, 업종, 순위) |
 | mart | `stock_sectors` | 기준일, 종목코드, 종목명, 시장, 거래소 업종명, 시가총액 (관심 종목의 업종 찾기용 대응표) | (기준일, 종목코드) |
@@ -621,7 +648,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 학습 콘텐츠 | `learn_chapters` | 챕터 번호, 제목, 수료 조건 포함 여부. `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 추출해 `load_raw.py chapters`로 적재 | 챕터 번호 |
 | 학습 콘텐츠 | `learn_lessons` | 레슨 ID, 챕터, 순서, 제목, 작성 주체, 검수 여부 | 레슨 ID (챕터·순서 UNIQUE) |
 | 학습 콘텐츠 | `learn_lesson_words` | 레슨 ID, 단어 순서(1~5), 단어, 분류 (한 (단어, 분류)는 한 레슨에서만) | (레슨 ID, 단어 순서) |
-| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부, 관리자 출제 중지 여부 | 문항 ID |
+| 학습 콘텐츠 | `learn_questions` | 문항 키(원본 문항 파일 키, 재적재 시 문항 ID 유지), 용도(word / challenge / news), 챕터, 연결 단어·분류, 하위 분류, 자료 세트·세트 안 순서, 난이도(하수 / 중수 / 고수), 단계(인식 / 이해 / 적용 / 해석, 난이도와 대응), 선수 용어, 용례 출처 링크, 유형, 제시 자료, 보기, 정답, 해설, 정답 근거, 사례 키, 생성 주체·규칙 버전, 자동 검사 결과, 검수 여부, 관리자 출제 중지 여부 | 문항 ID |
+| 학습 콘텐츠 | `news_brief_questions` | 카드 ID, 표시 순서, 문항 ID (오늘의 문제 연결, 문항 본체는 `learn_questions`의 `purpose = 'news'`) | (카드 ID, 표시 순서) |
 | 학습 콘텐츠 | `learn_term_examples` | 단어 문항 용례 후보: 용어·분류, 출처 종류(news / disclosure / press)·출처 키, 문장, 원문 링크·제목·발행처·날짜, 상태(candidate / used / rejected), 사용한 문항 키, 탈락 사유. 문항은 유효기간 없이 유지 | 후보 번호 ((용어, 분류, 출처 종류, 출처 키, 문장) UNIQUE) |
 | 학습 콘텐츠 | `learn_example_scans` | 용례 증분 추출 기록: 용어·분류, 출처 종류, 검색한 마지막 날짜 | (용어, 분류, 출처 종류) |
 | 학습 콘텐츠 | `reward_stock_options` | 지급 종목, 선정 기준, 사용 여부 | 종목코드 |
@@ -634,6 +662,9 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 사용자 | `user_word_answers` | `user_id`, 단어, 분류, 풀이일, 출제 문항, 결과(correct / wrong / skipped) | (`user_id`, 단어, 분류, 풀이일) |
 | 사용자 | `user_challenge_attempts` | 풀이 ID, `user_id`, 문항 ID, 응답, 정답 여부, 풀이 시각 | 풀이 ID |
 | 사용자 | `weekly_points` | `user_id`, 리더보드(learn / challenge), 그 주 월요일, 참조(문항 ID 또는 7일 보너스), 점수, 얻은 시각 | (`user_id`, 리더보드, 주, 참조) |
+| 사용자 | `user_news_answers` | `user_id`, 문항 ID, 풀이일, 응답, 정답 여부, 보상 여부, 풀이 시각 (오늘의 문제, 문항별 첫 제출, 비로그인 풀이는 로그인 때 이관) | (`user_id`, 문항 ID) |
+| 사용자 | `user_sector_prefs` | `user_id`, 선택 업종(KRICS 중분류), 선택·변경 시각 | `user_id` |
+| 사용자 | `user_sector_signals` | 신호 ID, `user_id`, 업종, 출처(chat / community), 참조 키, 시각 | 신호 ID ((`user_id`, 출처, 참조 키, 업종) UNIQUE) |
 | 사용자 | `user_mock_holdings` | `user_id`, 지급 종목, 지급일, 지급 금액, 지급일 종가, 수량 | `user_id` |
 | 사용자 | `user_wallets` | `user_id`, 학습 코인, 충전 코인, 갱신 시각 | `user_id` |
 | 사용자 | `coin_ledger` | 원장 ID, `user_id`, 코인 종류(free / paid), 증감, 사유, 참조 키, 시각 | 원장 ID (`user_id`·사유·참조 키·코인 종류 UNIQUE) |
@@ -728,10 +759,10 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 메서드 | 경로 | 기능 | 인증 | 요구사항 |
 | --- | --- | --- | --- | --- |
-| GET | `/api/learn/today` | 학습 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부. 수료 후 카드의 추천 도전 문제는 `/api/challenge/types`, 모의 계좌 수익률은 `/api/me/mock-account`로 화면이 따로 조회. 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-44 |
+| GET | `/api/learn/today` | 홈 탭: 오늘의 레슨(단어 5개 미리보기), 다시 나오는 단어 수, 남은 추가 학습 횟수, 수료 여부. 수료 후 카드의 추천 도전 문제는 `/api/challenge/types`, 모의 계좌 수익률은 `/api/me/mock-account`로 화면이 따로 조회. 로그인 시 이번 주 목표(완료일 수 / 5, 연속 달성 주)와 현재 챕터 진도(맞힌 단어 수 / 그 장 레슨 단어 수) | 세션 | F-34, F-37, F-38, F-39, F-44 |
 | GET | `/api/me/words/summary` | 단어장 탭 요약 (배운 단어 수, 다시 나올 예정 단어 수, 맞힌·테스트 전 단어 수) | 로그인 | F-43 |
 | GET | `/api/me/profile` | 프로필 탭: 학습 현황(레벨·경험치·이번 주 목표·연속 달성 주·최근 배지), 챕터별 진도(맞힌 단어 수 / 그 장 레슨 단어 수)와 레슨 완료 목록, 수료 여부, 커뮤니티 이용 가능 여부 | 로그인 | F-38, F-34 |
-| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
+| GET | `/api/me/account` | 계정 화면: 로그인 여부(`logged_in`), 닉네임, 가입일(`joined_on`, 한국 시간), 새 비밀번호 설정 필요 여부(`must_change_password`, POP-08), 업종 선택 필요 여부(`sector_required`, POP-12). 비로그인·만료·정지면 `logged_in = false`. 새 비밀번호 설정 전에도 호출 가능 | 불필요 | F-03 |
 | GET | `/api/learn/chapters` | 챕터·레슨 목록과 잠금 상태 | 세션 | F-34 |
 | POST | `/api/learn/lessons/{id}/start` | `kind`(today / extra)로 레슨 시작 → 단어 카드 5장과 테스트 5문제(정답 제외, 다시 나온 단어 표시) 고정. `403 LESSON_LOCKED`, `403 TRIAL_ALREADY_USED`, `409 TODAY_LESSON_REQUIRED`, `409 EXTRA_LIMIT_REACHED` | 세션 | F-34, F-37 |
 | GET | `/api/learn/lessons/{id}` | 완료한 레슨 다시 보기 (단어 카드만, 기록 없음) | 세션 | F-34 |
@@ -744,7 +775,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/challenge/questions?type=` | 열린 실데이터 유형의 다음 문항 1개(정답 제외, 풀이용 표·차트 포함). 조회하면 챗봇 잠금. 잠긴 유형은 `403 LESSON_LOCKED`, 모르는 유형은 `404 TYPE_NOT_FOUND`, 남은 문항이 없으면 `404 QUESTION_NOT_FOUND` | 로그인 | F-44, F-36 |
 | POST | `/api/challenge/answers` | 도전 문항 답안 제출 → 채점, 정답·해설·근거. 세트 마지막 문항, 실데이터 문항이면 챗봇 잠금 해제. 보기 번호가 아니면 `422 INVALID_ANSWER` | 로그인 | F-44 |
 | POST | `/api/learn/lessons/{id}/complete` | 레슨 완료 기록 → 남은 추가 학습 횟수, 챕터 열림, 수료 여부, 얻은 경험치·레벨 (연속 달성 주 갱신). 비로그인이면 체험 완료 표시 | 세션 | F-34, F-38, F-39 |
-| POST | `/api/questions/{id}/report` | 문항 이의 신고 (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53 |
+| POST | `/api/questions/{id}/report` | 문항 이의 신고 (오늘의 문제 포함) (사유 코드 `wrong_answer` / `ambiguous_choices` / `data_mismatch` / `other`, 선택 의견 200자 이하). `question_reports`에 저장, 같은 회원이 같은 문항을 다시 신고하면 `409 ALREADY_REPORTED` | 로그인 | F-36, F-53, F-57 |
 | GET | `/api/rewards/options` | 수료 보상 지급 종목 목록 (가상 지급 금액, 종목명·시장·업종·선정 기준, 업종명순) | 로그인 (수료) | F-39 |
 | POST | `/api/rewards/claim` | 지급 종목 선택 → 모의 계좌 지급 (1회). 목록에 없는 종목 `404 STOCK_NOT_FOUND`, 중복 `409 REWARD_ALREADY_CLAIMED` | 로그인 (수료) | F-39 |
 | GET | `/api/me/mock-account` | 모의 계좌 평가금액·수익률·가격 추이 (지급 전 `404 REWARD_NOT_CLAIMED`) | 로그인 (수료) | F-39 |
@@ -756,6 +787,12 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/analyst/sectors` | 업계 분석: 기준일(`as_of`, 조회일 KST), 업종별 증권사별 최신 의견(`broker`, `opinion`, `published_at`)과 의견 수(`counts`: 비중확대·중립·비중축소). 조회일로부터 최근 1개월(경계일 포함, 월말 보정) 안의 의견만, 비중확대 업종 먼저·같은 쪽끼리 발표일 최신순. 의견이 없으면 `sectors` 빈 목록. 최신 LLM 요약본 `summary`(`text`, 한 줄 요약 `headline`(없으면 `null`), 생성일 `generated_on`), 없으면 `null`. 심화 | 로그인 (수료 또는 2주 연속 배지) | F-54 |
 | GET | `/api/analyst/stocks/{code}` | 관심 종목 의견: 기준일(`as_of`), 증권사별 최신 의견(`broker`, 5단계 `level`, `published_at`), 단계별 증권사 수(`counts`: 매우부정·부정·중립·긍정·매우긍정), 1주일 안의 의견이 없어 가장 최신 의견 1건을 보냈는지(`latest_only`). 관심 종목이 아니면 `404`. 심화 | 로그인 (수료) | F-54, F-02 |
 | GET | `/api/community/interest` | 업종 관심도: 시가총액 기준 거래일(`price_date`), 뉴스 기간(`news_from`, `news_to`), 애널리스트 기간(`analyst_from`, `analyst_to`), 업종별 종목 수(`stock_count`)·시가총액(`market_cap`, 원)·시가총액 변화율(`cap_change`: `1m`·`3m`, 비율, 비교할 시세가 없으면 null)·뉴스 수(`news_count`)·애널리스트 글 수(`analyst_count`), 시가총액 큰 순 | 로그인 | F-55 |
+| GET | `/api/news/today` | 홈 탭 뉴스 카드: 일반 시황 카드(`market`: `brief_id`, `headline`, `summary`, 카드 날짜 `brief_date`, 오늘의 문제 수와 푼 수)와 로그인 사용자의 개인화 카드(`sector`: 같은 항목 + 업종명, 없으면 `null`). 카드가 없으면 `market = null` | 세션 | F-57, F-58 |
+| GET | `/api/news/{brief_id}` | 카드 상세(팝업과 풀이 화면): 헤드라인, 요약, 심화 내용, 카드 날짜, 오늘의 문제(정답 제외, 이미 푼 문항은 결과와 해설 포함). 없는 카드는 `404 BRIEF_NOT_FOUND`, 개인화 카드는 비로그인이면 `401` | 세션 | F-57, F-58 |
+| POST | `/api/news/answers` | 오늘의 문제 답안 제출(`question_id`, `answer`) → 채점, 정답, 해설. 로그인 사용자는 그날 첫 정답에 경험치·학습 코인(`reward`: 경험치, 코인, 없으면 `null`). 오늘의 문제가 아니거나 출제 중지 문항이면 `404 QUESTION_NOT_FOUND`, 보기 번호가 아니면 `422 INVALID_ANSWER` | 세션 | F-57 |
+| GET | `/api/sectors` | 업종 선택 목록 (`stock_sectors` 최신 기준일 KRICS 중분류, 업종명순) | 불필요 | F-58 |
+| GET | `/api/me/sector` | 선택한 업종(`sector_name`, 선택 전 `null`)과 현재 개인화 업종(`personal_sector`) | 로그인 | F-58 |
+| PUT | `/api/me/sector` | 업종 선택·변경 (`sector_name`). 목록에 없는 업종은 `404 SECTOR_NOT_FOUND` | 로그인 | F-58 |
 | GET | `/api/data-status` | 데이터 기준 시점: KRX 시세 마지막 거래일(`base_date`), 시세 수집 마지막 성공 시각(`last_success_at`), 갱신 지연 여부(`stale`, 마지막 성공이 36시간 초과 또는 기록 없음) | 불필요 | F-22, F-23 |
 | GET | `/api/me/wallet` | 코인 잔액 (학습 코인, 충전 코인, 합계) | 로그인 | F-51, F-52 |
 | GET | `/api/me/coin-history?limit=` | 코인 적립·사용 기록 (API만 있고 현재 화면에서는 사용하지 않음) | 로그인 | F-51 |
@@ -1375,7 +1412,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | T-11 | 정상 | 단어장 조회 | 상태와 관계없이 배운 단어 전부, `status`·`chapter`·`q` 필터 동작 | F-43 | 통합 |
 | T-12 | 정상 | 챕터 마지막 레슨 완료 | 챕터 완료 배지, 다음 챕터와 그 챕터 도전 유형 열림 | F-34, F-38, F-44 | 단위 |
 | T-13 | 예외 | 완료하지 않은 챕터의 도전 유형 요청 | `403 LESSON_LOCKED` | F-44 | 단위 |
-| T-14 | 정상 | 수료 사용자의 학습 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39 | 단위 |
+| T-14 | 정상 | 수료 사용자의 홈 탭 요청 | `/api/learn/today`가 수료 후 카드 데이터만 반환, 오늘의 레슨·추가 학습 정보 없음 | F-39 | 단위 |
 | T-15 | 정상 | 3장 원인 공시 문항 | 정답이 `mart_price_jumps.cause_rcept_no`, 해설에 인과 단정 표현 없음 | F-36 | 단위 |
 | T-16 | 예외 | 검수 미완료 문항 | 도전·단어 테스트에 출제되지 않음 | F-36 | 단위 |
 | T-17 | 예외 | 도전 유형에 검수 완료 문항 없음 | `data_status = not_available`, 다른 유형 정상 | F-44, F-22 | 단위 |
@@ -1502,6 +1539,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | LLM 모델·프롬프트 버전 관리 | OpenAI 키만 정의, 모델과 버전 관리 방식 미정 | 분류 재처리 기준, 품질 재현성, 비용 |
 | EC2 인스턴스 사양 | 6주차 제공 예정, 사양 미확인 (권장 t3.medium 이상) | 벡터 인덱스 메모리, 파이프라인 실행 위치 |
 | 배포 도메인 이름 | 방식은 nginx + Let's Encrypt 인증서, 80에서 443으로 전환으로 확정(9-3). 도메인 이름은 EC2 배포 시점에 결정 | F-45, nginx 설정 |
+| 오늘의 뉴스 운영 기준 | 팝업의 출처 표시 방식, 웹 검색에 쓸 LLM 모델·검색 도구와 하루 호출 비용(업종별 카드 수에 비례), 배치 실행 시각 | F-57, F-58 |
 | 커뮤니티 운영 기준 (심화) | DB 스캔 주기(제안 30분)와 1회 처리 한도(제안 500건), 작성 횟수 제한(초안 1분 1건·하루 20건), LLM 판별 시간 초과 기준(제안 5초), 숨김 글 운영자 검토 방법(관리 화면 여부) 미정 | F-46\~F-49 |
 
 ### 11-3. 알려진 한계와 대응

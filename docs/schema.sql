@@ -254,6 +254,26 @@ CREATE TABLE mart_analyst_summaries (
 -- 2. mart: 가공·산출
 -- =========================================================
 
+-- 오늘의 뉴스 카드 (F-57, F-58). 매일 배치가 LLM 웹 검색으로 생성, 같은 카드는 모든 사용자에게 같은 저장본 표시
+-- - kind = 'market': 일반 시황 카드 (하루 1행, sector_name NULL)
+-- - kind = 'sector': 업종별 카드 (그날 사용자의 선택 업종·개인화 업종인 KRICS 업종만)
+-- - 헤드라인·요약·심화 내용은 LLM이 새로 쓴 문장
+CREATE TABLE news_briefs (
+    brief_id        BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    brief_date      DATE         NOT NULL,            -- 카드 날짜 (생성일, KST)
+    kind            VARCHAR(10)  NOT NULL CHECK (kind IN ('market', 'sector')),
+    sector_name     TEXT,                             -- KRICS 중분류 (kind = 'sector'만)
+    headline        VARCHAR(60)  NOT NULL,            -- 큰 제목 1줄
+    summary         TEXT         NOT NULL,            -- 요약 3줄 이하 (줄바꿈 구분)
+    body            TEXT         NOT NULL,            -- 줄글 심화 내용
+    sources         JSONB        NOT NULL,            -- 웹 검색 출처 목록 (제목, URL, 발행처, 일자). 화면 표시 방식 미정
+    llm_model       VARCHAR(50)  NOT NULL,
+    prompt_version  VARCHAR(20)  NOT NULL,
+    generated_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CONSTRAINT ck_news_briefs_sector CHECK ((kind = 'market') = (sector_name IS NULL)),
+    UNIQUE NULLS NOT DISTINCT (brief_date, kind, sector_name)
+);
+
 -- 종목 기준 정보 (식별자 매핑): 서비스 계층의 기준 키
 CREATE TABLE corp_master (
     corp_code       CHAR(8)      PRIMARY KEY,
@@ -449,7 +469,9 @@ CREATE TABLE learn_challenge_sets (
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 문항 (F-34 단어 문항, F-36·F-44 도전 문항): 검수 완료 문항만 출제, 작성 기준은 docs/quiz/quiz.md
+-- 문항 (F-34 단어 문항, F-36·F-44 도전 문항, F-57 오늘의 문제): 작성 기준은 docs/quiz/quiz.md
+-- - 단어·도전 문항은 검수 완료(reviewed = TRUE) 문항만 출제
+-- - 오늘의 문제(purpose = 'news')는 배치가 LLM 초안을 자동 검사해 오류 없는 문항만 적재하고 사람 검수 없이 출제 (reviewed = FALSE 유지, paused = TRUE면 출제 안 함)
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
 --   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 중 예상 정답 확률이 목표에 가장 가까운 1개 출제 (docs/quiz/term_difficulty.md)
@@ -459,7 +481,7 @@ CREATE TABLE learn_challenge_sets (
 CREATE TABLE learn_questions (
     question_id     BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     question_key    VARCHAR(60)  CONSTRAINT uq_learn_questions_key UNIQUE, -- 원본 문항 파일의 문항 키 (단어 문항: W<챕터>-<용어>-<번호>, 예: W1-상한가-1)
-    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge')), -- 단어 문제 / 도전
+    purpose         VARCHAR(10)  NOT NULL CHECK (purpose IN ('word', 'challenge', 'news')), -- 단어 문제 / 도전 / 오늘의 문제(F-57)
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
     term            TEXT,                             -- 단어 문항의 연결 단어 (purpose = 'word'만)
     term_category   VARCHAR(20),                      -- 연결 단어의 분류 (glossary 기본 키의 두 번째 열)
@@ -502,10 +524,26 @@ CREATE TABLE learn_questions (
             (level = '하수' AND qtype IN ('meaning', 'blank'))
             OR (level = '중수' AND qtype = 'result')
         ))
+    ),
+    CONSTRAINT ck_learn_questions_news CHECK (  -- 오늘의 문제: 단어 문항과 같은 수준별 유형 (하수 meaning / blank, 중수 result)
+        purpose <> 'news'
+        OR (question_key IS NOT NULL AND term IS NOT NULL AND level IS NOT NULL AND stage IS NOT NULL AND (
+            (level = '하수' AND qtype IN ('meaning', 'blank'))
+            OR (level = '중수' AND qtype = 'result')
+        ))
     )
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
+
+-- 오늘의 뉴스 카드의 오늘의 문제 (F-57, F-58): 카드마다 하수 2 + 중수 1. 문항 본체는 learn_questions (purpose = 'news')
+CREATE TABLE news_brief_questions (
+    brief_id        BIGINT       NOT NULL REFERENCES news_briefs (brief_id) ON DELETE CASCADE,
+    seq             SMALLINT     NOT NULL,            -- 표시 순서 (하수 먼저)
+    question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
+    PRIMARY KEY (brief_id, seq),
+    UNIQUE (question_id)
+);
 
 -- 단어 문항 용례 후보 풀: 뉴스·공시·보도자료에서 용어가 들어간 문장을 후보로 쌓고 사용·탈락 이력 유지 (docs/quiz/quiz_prod_plan.md ②)
 -- - 추출: pipeline/process/extract_term_examples.py scan (증분, learn_example_scans 기준). 같은 (용어, 분류, 출처, 문장)은 1행만
@@ -708,6 +746,43 @@ CREATE TABLE user_challenge_attempts (
     answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_user_challenge_attempts_user ON user_challenge_attempts (user_id, answered_at DESC);
+
+-- 오늘의 문제 풀이 (F-57): 로그인 사용자. 비로그인 풀이는 sessions.data에 보관했다가 로그인 때 옮김(보상 없음)
+-- - 문항마다 첫 제출만 기록 (다시 제출하면 채점 결과만 응답)
+-- - 보상(경험치·학습 코인)은 카드 종류와 관계없이 그날 처음 맞힌 문항 1개에만 지급. 코인은 coin_ledger (reason = 'news_quiz', ref_key = 날짜)로 중복 방지
+CREATE TABLE user_news_answers (
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
+    answered_on     DATE         NOT NULL,            -- 풀이일 (KST)
+    answer          TEXT         NOT NULL,
+    correct         BOOLEAN      NOT NULL,
+    rewarded        BOOLEAN      NOT NULL DEFAULT FALSE, -- 이 답안으로 그날 보상을 받았는지 (로그인 때 옮긴 답안은 FALSE)
+    answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, question_id)
+);
+CREATE INDEX idx_user_news_answers_day ON user_news_answers (user_id, answered_on);
+
+-- 업종 관심 시작 선택 (F-58): 가입 직후 1개 선택, 프로필 탭에서 변경. 행이 없으면 선택 전
+CREATE TABLE user_sector_prefs (
+    user_id         BIGINT       PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
+    sector_name     TEXT         NOT NULL,            -- KRICS 중분류 (stock_sectors.sector_name)
+    chosen_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 업종 관심 신호 (F-58): 개인화 카드 업종 = 최근 30일 신호가 가장 많은 업종 (없으면 user_sector_prefs)
+-- - chat: 챗봇 답변 출처 문서(public_docs.corp_code → 종목 → 업종). 답변 1개에서 같은 업종은 1건
+-- - community: 글 작성 때 지정한 종목의 업종. 글 1개에 1건 (수정으로 종목이 바뀌어도 추가 적립 없음)
+CREATE TABLE user_sector_signals (
+    signal_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    sector_name     TEXT         NOT NULL,
+    source          VARCHAR(10)  NOT NULL CHECK (source IN ('chat', 'community')),
+    ref_key         VARCHAR(80)  NOT NULL,            -- chat: 답변 식별자, community: 글 ID
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    UNIQUE (user_id, source, ref_key, sector_name)
+);
+CREATE INDEX idx_user_sector_signals_recent ON user_sector_signals (user_id, created_at DESC);
 
 -- 사용자별 일일 LLM 요청 수 (LLM_DAILY_REQUEST_LIMIT)
 CREATE TABLE llm_usage (
