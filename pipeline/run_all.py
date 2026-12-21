@@ -6,6 +6,7 @@
     챗봇 검색 자료 증분 임베딩)
   - weekly: 매주 cron 실행 (고유번호, 기업기본정보, 재무제표·감사의견과 그 적재, 단어 문항 용례 후보 증분 추출)
   - community: 30분 간격 cron 실행 (커뮤니티 글·댓글 DB 스캔 재판별). 잠금이 schedule별이라 daily와 겹쳐도 함께 실행
+  - news: 매일 08:00 KST cron 실행 (오늘의 뉴스 카드와 오늘의 문제 LLM 생성). daily보다 먼저 실행해 장 시작 전에 카드 준비
   - local: KIND·한국거래소 홈페이지가 클라우드 IP를 차단하므로 팀원 PC에서 수동 실행
     (관리종목 지정 공시, 관리종목 현재 목록, 상장폐지사유 감사의견, 한국거래소 보도자료)
   - 보류: pykrx KOSPI 투자지표(PER·PBR·배당수익률, `pykrx_collect.py fundamental`, `load_raw.py pykrx_indicators`)는
@@ -59,6 +60,7 @@ import pykrx_collect  # noqa: E402
 import rag_index  # noqa: E402
 import reward_options  # noqa: E402
 import scan_community  # noqa: E402
+import news_brief  # noqa: E402
 import sector_trend  # noqa: E402
 
 # (단계 이름, 실행 함수). cron 실행은 한도에 닿으면 대기하지 않고 종료해 다음 실행과 겹치지 않게 함
@@ -94,6 +96,9 @@ STEPS = {
     ],
     'community': [
         ('scan_community', scan_community.run),  # 심화 F-48·F-49. 커뮤니티 글·댓글 재판별 (30분 간격)
+    ],
+    'news': [
+        ('build_news_briefs', news_brief.run),  # 필수 F-57. 오늘의 뉴스 카드·오늘의 문제 (매일 08:00 KST)
     ],
     'local': [
         ('collect_kind', kind_managed_disclosures.run),

@@ -164,4 +164,15 @@ export const api = {
   chatAsk: (question, webSearch = false) =>
     request('/api/chat', { method: 'POST', body: JSON.stringify({ question, web_search: webSearch }) }),
   chatHistory: () => request('/api/chat/history'),
+
+  // 오늘의 뉴스 (F-57): 홈 탭 카드, 상세 팝업(POP-13), 오늘의 문제 채점(SCR-13)
+  newsToday: () => request('/api/news/today'),
+  newsDetail: (briefId) => request(`/api/news/${encodeURIComponent(briefId)}`),
+  newsAnswer: (questionId, answer) =>
+    request('/api/news/answers', { method: 'POST', body: JSON.stringify({ question_id: questionId, answer }) }),
+  // 관심 업종 (F-58): 업종 목록, 선택한 업종 조회·변경 (POP-12, SCR-08-E09)
+  sectors: () => request('/api/sectors'),
+  mySector: () => request('/api/me/sector'),
+  setMySector: (sectorName) =>
+    request('/api/me/sector', { method: 'PUT', body: JSON.stringify({ sector_name: sectorName }) }),
 }

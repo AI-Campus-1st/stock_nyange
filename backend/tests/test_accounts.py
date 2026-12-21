@@ -91,7 +91,7 @@ def test_login_logout(web, db_session):
     signup(web)
     web.post('/api/auth/logout')
     assert web.get('/api/me/account').json() == {'logged_in': False, 'nickname': None, 'joined_on': None,
-                                                 'must_change_password': False}
+                                                 'must_change_password': False, 'sector_required': False}
     assert web.get('/api/me/wallet').status_code == 401
 
     wrong = login(web, password='wrong-pass')

@@ -14,7 +14,8 @@
     "word_correct": 2,
     "chapter_complete": 100,
     "streak_7": 50,
-    "course_complete": 300
+    "course_complete": 300,
+    "news_quiz": 10
   },
   "rank_rewards": [50, 30, 15],
   "badge_rewards": {

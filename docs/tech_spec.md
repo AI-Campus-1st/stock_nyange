@@ -230,7 +230,7 @@ Nov 30, 2026 · @안현우
 | 5 | `build_corp_master` | `pipeline/process` | 주 (`run_all.py` 미등록: 모듈 없음) | `raw_corp_codes`, `raw_corp_info`, `raw_delisting` | 종목 기준 정보(종목코드·업종·금융업 여부·상장·폐지일) 정리 | `corp_master` |
 | 6 | `classify_disclosures` | `pipeline/llm` | 일 (`run_all.py` 미등록: LLM 분류 모듈 없음. 보고서명 규칙 1차 판정 `disclosure_rule_labels.py`는 파일 결과만) | `raw_disclosures`, 소비자경보 | 공시 위험 유형 분류·3줄 요약. 소비자경보 대상 여부 분류도 이 단계에 배치 (제안) | `mart_disclosure_labels` |
 | 7 | `load_bigkinds` | `pipeline/collect` | 1회 | `data/raw/bigkinds/` 엑셀 파일 (빅카인즈 `코스피` 과거 3년치) | 엑셀 읽기, 기고자 컬럼 삭제, 뉴스 식별자 문자열 처리, 분석제외 기사 표시, 식별자 기준 upsert. 레슨 단어 선정의 용어 출현 빈도 계산에 사용 | `raw_news` |
-| 7-1 | `build_news_briefs` | `pipeline/llm` (`news_brief.py`) | 일 | LLM 웹 검색, `user_sector_prefs`·`user_sector_signals`(그날 생성할 업종), `glossary`, `stock_sectors` | 일반 시황 카드 1개와 사용자 관심 업종별 카드 생성, 카드마다 오늘의 문제(하수 2 + 중수 1) LLM 초안 생성과 자동 검사 (6-13) | `news_briefs`, `learn_questions`(`purpose = 'news'`), `news_brief_questions` |
+| 7-1 | `build_news_briefs` | `pipeline/llm` (`news_brief.py`) | 일 08:00 KST (`run_all.py --schedule news`) | LLM 웹 검색, `user_sector_prefs`·`user_sector_signals`(그날 생성할 업종), `glossary`, `stock_sectors` | 일반 시황 카드 1개와 사용자 관심 업종별 카드 생성, 카드마다 오늘의 문제(하수 2 + 중수 1) LLM 초안 생성과 자동 검사 (6-13) | `news_briefs`, `learn_questions`(`purpose = 'news'`), `news_brief_questions` |
 | 8 | `sector_leaders` | `pipeline/process` (`sector_trend.py`) | 일 (`run_all.py` daily `sector_trend`. 업종 구성은 KRICS 파일을 새로 받기 전까지 고정) | 거래소 KRICS 중분류 .xls(수동 다운로드), KRX 일별 시세, `raw_financials` | 업종별 시가총액 상위 3개(대장주) 선정, 대장주 1·3·6개월 수익률과 시장 대비 초과 수익률(업종 트렌드), 재무비율 | `mart_sector_leaders`, `mart_sector_trend` |
 | 8-1 | `reward_options` | `pipeline/process` (`reward_options.py`) | 일 (`sector_trend` 뒤) | `mart_sector_leaders` (최신 기준일) | 수료 보상 지급 종목 갱신: 업종별 시가총액 1위만 사용, 나머지는 사용 안 함으로 표시(지급 기록이 참조해 삭제하지 않음). 업종 대장주가 없으면 변경 없음 | `reward_stock_options` |
 | 9 | `price_jumps` | `pipeline/process` | 주 (`run_all.py` 미등록: `price_jumps.py`가 파일 결과를 만들고 `load_realdata_inputs.py jumps`가 `mart_price_jumps`에 수동 적재) | `raw_prices`, KOSPI 지수, `mart_disclosure_labels` | 급변일 탐지(일 수익률 절댓값 ≥ 120거래일 변동성 × 3), 시장 전체 급변일·분할·병합일 제외, 원인 후보 위험 공시 연결 (6-7) | `mart_price_jumps` |
@@ -558,7 +558,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 항목 | 명세 |
 | --- | --- |
-| 생성 방식 | 매일 배치(`build_news_briefs`)가 LLM 웹 검색으로 카드 내용을 작성. 헤드라인(1줄, 60자 이하), 요약(3줄 이하), 줄글 심화 내용은 LLM이 새로 쓴 문장. 검색 결과 출처(제목, URL, 발행처, 일자)는 `news_briefs.sources`에 보관하고 화면 표시 방식은 미정. LLM 모델과 웹 검색 도구는 미정(11-2) |
+| 생성 방식 | 매일 배치(`build_news_briefs`)가 LLM 웹 검색으로 카드 내용을 작성. 헤드라인(1줄, 60자 이하), 요약(3줄 이하), 줄글 심화 내용은 LLM이 새로 쓴 문장. 검색 결과 출처(제목, URL, 발행처, 일자)는 `news_briefs.sources`에 보관하고 화면 표시 방식은 미정(11-2). 웹 검색은 OpenAI Responses API의 `web_search` 도구, 모델은 `.env`의 `LLM_NEWS_MODEL`(없으면 `LLM_CHAT_MODEL`)이며 오늘의 문제 초안도 같은 모델(웹 검색 없음). 매일 08:00 KST에 실행(`run_all.py --schedule news`, 실행 기록 `pipeline_runs.schedule = 'news'`)해 장 시작 전에 카드를 준비. 오늘의 문제는 카드 문장에 나온 사전 용어로만 만들 수 있어 카드 작성 요청에 출제 대상 용어 목록을 참고용으로 붙임. 사실에 맞고 자연스러운 곳에만 최대 4개, 용어를 넣으려고 문장을 늘리지 않고, 맞는 용어가 없으면 쓰지 않음 |
 | 일반 시황 카드 | 하루 1개(`news_briefs.kind = 'market'`). 국내 주식시장 전반의 그날 시황 |
 | 업종별 카드 | 그날 생성 대상 업종마다 1개(`kind = 'sector'`). 대상 = 로그인 사용자의 선택 업종(`user_sector_prefs`)과 개인화 업종(아래)의 합집합. 아무도 고르지 않은 업종은 만들지 않음 |
 | 생성 검사 | 형식(JSON 항목, 헤드라인 길이, 요약 3줄 이하), 매수·매도 권유·미래 단정 표현 금지(F-18과 같은 기준). 실패하면 1회 다시 생성하고, 그래도 실패하면 그 카드는 만들지 않음 |
@@ -1539,7 +1539,7 @@ docker compose --profile admin run --rm admin python create_admin.py   # 관리�
 | LLM 모델·프롬프트 버전 관리 | OpenAI 키만 정의, 모델과 버전 관리 방식 미정 | 분류 재처리 기준, 품질 재현성, 비용 |
 | EC2 인스턴스 사양 | 6주차 제공 예정, 사양 미확인 (권장 t3.medium 이상) | 벡터 인덱스 메모리, 파이프라인 실행 위치 |
 | 배포 도메인 이름 | 방식은 nginx + Let's Encrypt 인증서, 80에서 443으로 전환으로 확정(9-3). 도메인 이름은 EC2 배포 시점에 결정 | F-45, nginx 설정 |
-| 오늘의 뉴스 운영 기준 | 팝업의 출처 표시 방식, 웹 검색에 쓸 LLM 모델·검색 도구와 하루 호출 비용(업종별 카드 수에 비례), 배치 실행 시각 | F-57, F-58 |
+| 오늘의 뉴스 운영 기준 | 팝업의 출처 표시 방식, 하루 호출 비용(업종별 카드 수에 비례) | F-57, F-58 |
 | 커뮤니티 운영 기준 (심화) | DB 스캔 주기(제안 30분)와 1회 처리 한도(제안 500건), 작성 횟수 제한(초안 1분 1건·하루 20건), LLM 판별 시간 초과 기준(제안 5초), 숨김 글 운영자 검토 방법(관리 화면 여부) 미정 | F-46\~F-49 |
 
 ### 11-3. 알려진 한계와 대응

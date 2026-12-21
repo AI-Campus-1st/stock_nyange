@@ -13,6 +13,10 @@
 - stock: 종목별 게시판. 최신 업종표(stock_sectors)에 없는 종목코드면 404 STOCK_NOT_FOUND
 - 내 글(GET /api/me/community/posts): 숨긴 글 포함 최신순, 숨김 사유 표시
 
+업종 관심 신호 (F-58, app/sectors.py)
+- 글을 등록할 때 지정한 종목이 있으면 그 종목의 업종 1건 적립 (참조 키 post:<글 ID>). 수정·삭제는 신호를 바꾸지 않음
+- 적립이 실패해도 글 등록은 그대로 응답
+
 작성 제한
 - 제목 1~50자, 본문 1~2,000자, 댓글 1~500자 (앞뒤 공백 제외). 넘으면 422
 - 글·댓글 합산 1분 1건, 하루(한국 날짜) 20건. 넘으면 429 RATE_LIMITED. 수정은 세지 않음
@@ -63,6 +67,7 @@ from app.models import (CommunityComment, CommunityLike, CommunityModeration, Co
                         CommunityRestriction, StockSector, User, UserEquipped, UserLearning)
 from app.moderation import Verdict, get_moderation_llm, keyword_match, moderate
 from app.watchlist import latest_base_date
+from app.sectors import add_signals, sectors_of_stocks
 
 PAGE_SIZE = 20
 DAILY_WRITE_LIMIT = 20
@@ -385,6 +390,11 @@ def create_post(db: Session, llm: LLMClient | None, user_id: int, body: PostIn) 
     db.add(post)
     apply_verdict(db, post, verdict, 'create')
     db.commit()
+    if post.stock_code:  # 업종 관심 신호 (F-58): 등록 때 지정한 종목의 업종 1건. 수정·삭제는 신호를 바꾸지 않음
+        try:
+            add_signals(db, user_id, 'community', f'post:{post.post_id}', sectors_of_stocks(db, {post.stock_code}))
+        except Exception:  # noqa: BLE001 - 신호는 부가 기능이라 글 등록 응답을 막지 않게 함
+            db.rollback()
     return post
 
 

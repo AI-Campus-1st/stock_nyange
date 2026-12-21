@@ -1,6 +1,6 @@
 // 앱 틀(F-45): 주소별 화면 연결 (react-router-dom)
 // - 탭 화면은 AppLayout(하단 탭 포함), 레슨 같은 흐름 화면은 AppLayout variant="flow"(탭 대신 [닫기])
-// - "/"로 들어오면 첫 화면인 학습 탭으로 이동
+// - "/"로 들어오면 첫 화면인 홈 탭으로 이동 (주소는 /learn 유지)
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
@@ -13,6 +13,7 @@ import GraduationPage from './graduation/GraduationPage.jsx'
 import { Loading } from './components/StatusView.jsx'
 import AccountPage from './pages/AccountPage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
+import NewsQuizPage from './news/NewsQuizPage.jsx'
 import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/TabPages.jsx'
 import StoreScreen from './store/StoreScreen.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
@@ -55,11 +56,12 @@ export default function App() {
               } />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
-          {/* 흐름 화면은 레슨(SCR-02)과 도전 문제 풀이(SCR-04-E04·E06)만 (screen_spec 4절) */}
+          {/* 흐름 화면은 레슨(SCR-02), 도전 문제 풀이(SCR-04-E04·E06), 오늘의 문제 풀이(SCR-13) */}
           <Route element={<AppLayout variant="flow" />}>
             <Route path="lesson/:lessonId" element={<LessonPage />} />
             <Route path="challenge/sets/:setId" element={<ChallengeSetPage />} />
             <Route path="challenge/types/:qtype" element={<RealDataPage />} />
+            <Route path="news/:briefId/quiz" element={<NewsQuizPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

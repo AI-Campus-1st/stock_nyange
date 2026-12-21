@@ -1,4 +1,4 @@
-// 하단 탭 페이지 (SCR-01 학습, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
+// 하단 탭 페이지 (SCR-01 홈, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
 // - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
 // - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
@@ -20,13 +20,15 @@ import LessonChapterList from '../learn/LessonChapterList.jsx'
 import LeaderboardCard from '../leaderboard/LeaderboardCard.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import MascotAvatar from '../store/MascotAvatar.jsx'
+import NewsCards from '../news/NewsCards.jsx'
+import SectorPickModal from '../news/SectorPickModal.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
 
 // 차트 라이브러리(recharts)는 수료 후 모의 계좌 카드에서만 쓰므로 따로 불러옴 (첫 화면 번들 크기 유지)
 const AccountChart = lazy(() => import('../graduation/AccountChart.jsx'))
 
-/* ---------- SCR-01 학습 탭 ---------- */
+/* ---------- SCR-01 홈 탭 ---------- */
 
 // SCR-01-E04 주간 목표: 냥이 인사 + "이번 주 학습 목표" + 큰 숫자 N/5일 + 5칸 막대
 function WeeklyGoalCard({ week, lessonDone }) {
@@ -191,24 +193,29 @@ export function LearnPage() {
   const { isLoggedIn, trialRecord } = useAuth()
   const { data, loading, error, reload } = useLearnHome(isLoggedIn)
 
-  if (loading) return <section className="page"><h1 className="page-title">학습</h1><Loading lines={4} /></section>
-  if (error) return <section className="page"><h1 className="page-title">학습</h1><ErrorState message={error} onRetry={reload} /></section>
+  // 맨 위 오늘의 뉴스 카드(E08·E09)는 학습 홈과 따로 불러오므로 학습 홈이 실패해도 표시
+  const news = <NewsCards isLoggedIn={isLoggedIn} />
+  if (loading) return <section className="page"><h1 className="page-title">홈</h1>{news}<Loading lines={4} /></section>
+  if (error) return <section className="page"><h1 className="page-title">홈</h1>{news}<ErrorState message={error} onRetry={reload} /></section>
 
   // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
   // - 체험을 마쳤으면(trialRecord) 첫 방문 카드 대신 체험 완료 카드 (screen_spec SCR-01 상태)
   if (!isLoggedIn) {
     return (
       <section className="page">
-        <h1 className="page-title">학습</h1>
+        <h1 className="page-title">홈</h1>
+        {news}
         {trialRecord ? <TrialDoneCard record={trialRecord} /> : <TodayLessonCard lesson={data.todayLesson} trial />}
       </section>
     )
   }
 
-  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도. 수료 후는 E03 → E06
+  // 순서: E08·E09 오늘의 뉴스 → E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도
+  // 수료 후는 뉴스 카드 → E03 → E06
   return (
     <section className="page">
-      <h1 className="page-title">학습</h1>
+      <h1 className="page-title">홈</h1>
+      {news}
       {data.graduated ? (
         <>
           <GraduatedCard info={data.afterGraduation} />
@@ -356,10 +363,11 @@ export function ChallengePage() {
 const STATUS_LABEL = { done: '완료', current: '진행 중', locked: '잠김' }
 
 // 섹션 순서 (screen_spec 12절). 수료 전: 잠긴 섹션(모의 계좌·관심 종목)은 맨 아래
-const ORDER_BEFORE = ['store', 'status', 'chapters', 'calendar', 'badges', 'log', 'account', 'watchlist']
+// 관심 업종(SCR-08-E09)은 수료 전후 모두 냥이 꾸미기 바로 아래
+const ORDER_BEFORE = ['store', 'sector', 'status', 'chapters', 'calendar', 'badges', 'log', 'account', 'watchlist']
 // 수료 후: 모의 계좌·관심 종목을 냥이 꾸미기 바로 아래로, 나머지는 연하게
-const ORDER_AFTER = ['store', 'account', 'watchlist', 'status', 'chapters', 'calendar', 'badges', 'log']
-const ALWAYS_HIGHLIGHT = ['store', 'account', 'watchlist']
+const ORDER_AFTER = ['store', 'sector', 'account', 'watchlist', 'status', 'chapters', 'calendar', 'badges', 'log']
+const ALWAYS_HIGHLIGHT = ['store', 'sector', 'account', 'watchlist']
 
 // SCR-08-E04 레슨 기록: 첫 쪽(최근 10개)은 학습 기록 API 응답, [더 보기]는 다음 10개를 이어 붙임
 // - 한 줄: 학습일, 레슨, 구분, 다시 나온 단어 수(있을 때만), 맞힌 수 / 문제 수
@@ -454,6 +462,57 @@ function AccountPanel({ account }) {
   )
 }
 
+// SCR-08-E09 관심 업종: 선택한 업종명과 [변경] → POP-12 (닫기 있음)
+// - 최근 활동으로 홈 탭에 보여 주는 업종(personal_sector)이 선택한 업종과 다르면 "최근 관심: 업종명" 함께 표시
+function SectorCard() {
+  const [mine, setMine] = useState({ loading: true, data: null, error: null })
+  const [picking, setPicking] = useState(false)
+
+  function load() {
+    setMine({ loading: true, data: null, error: null })
+    api
+      .mySector()
+      .then((data) => setMine({ loading: false, data, error: null }))
+      .catch((e) => setMine({ loading: false, data: null, error: e.message }))
+  }
+
+  useEffect(load, [])
+
+  const d = mine.data
+  return (
+    <article className="panel">
+      <div className="row-between">
+        <strong>관심 업종</strong>
+        {d && (
+          <button type="button" className="small-button" onClick={() => setPicking(true)}>
+            변경
+          </button>
+        )}
+      </div>
+      {mine.loading && <Loading lines={1} />}
+      {mine.error && <ErrorState message={mine.error} onRetry={load} />}
+      {d && (
+        <p className="small">
+          {d.sector_name ?? '아직 고르지 않았어요'}
+          {d.personal_sector && d.personal_sector !== d.sector_name && (
+            <span className="muted"> · 최근 관심: {d.personal_sector}</span>
+          )}
+        </p>
+      )}
+      {picking && (
+        <SectorPickModal
+          current={d.sector_name}
+          onClose={() => setPicking(false)}
+          onDone={(saved) => {
+            setMine({ loading: false, data: saved, error: null })
+            setPicking(false)
+          }}
+        />
+      )}
+    </article>
+  )
+}
+
 function ProfileBody() {
   const { user } = useAuth()
   const { data, loading, error, reload } = useProfileData(true)
@@ -477,6 +536,7 @@ function ProfileSections({ data, user }) {
 
   // 섹션 id → 화면 요소. 순서만 바꿔 같은 요소를 다시 사용
   const sections = {
+    sector: <SectorCard />,
     store: (
       <Link to="/store" className="panel block block-lilac panel-link store-card">
         <span aria-hidden="true">
