@@ -55,7 +55,7 @@ export default function AccountPage() {
 
   const close = () => setModal(null)
 
-  // 로그인 뒤 남은 단계로 진행: 체험 기록이 있으면 POP-02, 없으면 학습 탭(SCR-01)
+  // 로그인 뒤 남은 단계로 진행: 체험 기록이 있으면 POP-02, 없으면 홈 탭(SCR-01)
   function afterLogin(trial) {
     if (trial) setModal({ type: 'trial', record: trial })
     else navigate('/learn')
