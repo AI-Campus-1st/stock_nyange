@@ -716,9 +716,11 @@ input[type='radio'] { min-height: 0; width: 20px; height: 20px; accent-color: va
 .question-table td { white-space: normal; word-break: keep-all; } /* 공시 항목 문장 값이 표를 넓혀 다른 값이 잘리지 않게 줄바꿈 */
 
 /* 커뮤니티 작성자 (닉네임 옆 캐릭터·레벨) */
-.author { display: inline-flex; align-items: center; gap: 4px; }
+/* 작성자(냥이 + 닉네임 + 레벨): 글자 기준선(baseline)으로 맞춤
+   - center 정렬이면 묶음의 기준선이 냥이 그림 아래 끝이 되어, 닉네임·레벨이 같은 줄의 '· 3일 전' 글자보다 위로 뜸 */
+.author { display: inline-flex; align-items: baseline; gap: 4px; }
 .author .mascot { display: inline-block; margin: 0; border-radius: 50%; background: var(--surface-soft); }
-.author .tag { margin-right: 0; }
+.author .tag { margin-right: 0; transform: translateY(-1px); } /* flex 안에서는 .tag의 vertical-align: 1px이 무시되어 같은 높이로 보정 */
 
 /* 주간 리더보드 */
 .rank-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
