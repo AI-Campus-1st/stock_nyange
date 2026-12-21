@@ -305,8 +305,20 @@ function BadgePanel({ badges }) {
               <ul className="badge-grid">
                 {items.map((b) => (
                   <li key={b.code} className={b.earned_on ? 'is-earned' : undefined}>
-                    <strong className="small">{b.name}</strong>
-                    <span className="small muted">{b.earned_on ?? b.condition}</span>
+                    {/* 훈장 이미지 (public/badges). 받지 못한 배지는 CSS로 흑백 처리, 파일이 없으면 이미지만 숨김 */}
+                    <img
+                      className="badge-medal"
+                      src={`/badges/badge_${b.code}.webp`}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.hidden = true
+                      }}
+                    />
+                    <span className="badge-text">
+                      <strong className="small">{b.name}</strong>
+                      <span className="small muted">{b.earned_on ?? b.condition}</span>
+                    </span>
                   </li>
                 ))}
               </ul>
