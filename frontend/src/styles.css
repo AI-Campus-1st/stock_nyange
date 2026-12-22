@@ -764,6 +764,8 @@ button.news-card.block-lilac:hover { background: var(--block-lilac); filter: bri
 .news-headline { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } /* 헤드라인은 1줄 */
 .news-summary { display: grid; gap: 2px; }
 .news-summary p { margin: 0; }
+/* 카드는 버튼이라 줄 높이가 1.2로 좁음. 용어 점선이 아래 줄 글자와 겹치지 않게 줄 높이와 문장 사이 간격을 넓힘 */
+button.news-card .news-summary { gap: 4px; line-height: 1.5; }
 /* 요약 줄마다 앞에 점. 줄이 넘어가도 둘째 줄이 점 아래가 아니라 글자 시작에 맞도록 왼쪽 여백을 두고 점은 그 여백에 배치 */
 .news-summary > * { position: relative; padding-left: 1em; }
 .news-summary > *::before { content: '\2022'; position: absolute; left: 0.2em; }
