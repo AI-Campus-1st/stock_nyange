@@ -13,7 +13,7 @@
 ├── migrations/             # Alembic 마이그레이션 (versions/)
 ├── .github/                # Issue·PR 템플릿, CODEOWNERS, CI(workflows/ci.yml)
 ├── docs/                   # 요구사항, 아키텍처, 기술·데이터·화면 명세, 스키마, 테스트 케이스, 실험 기록
-│   ├── quiz/               #   문항 기준(quiz.md), 단어·고수 문항 제작 계획·요청서, 실데이터 문항 생성 명세, 용어 난이도·개인화 명세
+│   ├── quiz/               #   문항 기준(quiz.md), 단어·고수 문항 제작 계획·요청서, 실데이터 문항 생성 명세, 용어 난이도·개인화 명세와 구현 문서
 │   ├── guide/              #   과제 가이드, 평가 항목, 기획안, 제안서
 │   ├── mid-presentation/   #   AI 기능평가 발표 자료
 │   ├── assets/             #   마스코트 이미지
