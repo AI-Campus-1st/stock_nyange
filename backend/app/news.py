@@ -13,8 +13,9 @@
 답안 (POST /api/news/answers)
 - 서버 채점. 오늘의 문제가 아니거나 출제 중지 문항이면 404 QUESTION_NOT_FOUND, 보기 번호가 아니면 422 INVALID_ANSWER
 - 로그인 사용자: user_news_answers에 문항별 첫 제출만 기록. 다시 제출하면 채점 결과만 응답(보상 없음)
-  - 보상: 그날(한국 시간) 처음 맞힌 문항 1개에 경험치 10과 학습 코인(earn_rules.news_quiz, 사유 news_quiz, 참조 news:날짜)
-    - 코인 원장 UNIQUE가 하루 1번을 보장. 코인이 지급된 답안에만 경험치를 더하고 rewarded = TRUE
+  - 보상: 홈 탭의 두 카드(일반 시황, 개인화 업종) 문항을 모두 푼 순간 경험치 10과 학습 코인(earn_rules.news_quiz)을 1번 지급
+    - 맞힌 수와 관계없이 같은 양. 카드가 없거나 출제 중인 문항이 없는 카드는 푼 것으로 처리
+    - 코인 원장 UNIQUE(사유 news_quiz, 참조 news:카드 날짜)가 카드 날짜마다 1번을 보장. 코인이 지급된 답안에만 경험치를 더하고 rewarded = TRUE
   - 단어장·레슨 진도·주간 목표·사용자 점수에는 반영하지 않음
 - 비로그인: 체험 세션 data.news {문항 ID: {answer, result, answered_on}}에 첫 결과만 보관, 보상 없음
   - 로그인·가입하면 app.auth.start_session이 import_guest_answers로 계정에 옮김 (계정 기록이 있으면 계정 기록 유지, 보상 없음)
@@ -25,7 +26,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -37,7 +38,7 @@ from app.models import LearnQuestion, NewsBrief, NewsBriefQuestion, ServerSessio
 from app.sectors import personal_sector
 from app.store.catalog import earn_amount
 from app.store.service import award_coins, grant_badges
-from app.xp import XP_CORRECT, add_xp
+from app.xp import XP_NEWS, add_xp
 
 REWARD_REASON = 'news_quiz'
 
@@ -138,7 +139,8 @@ def card_of(db: Session, brief: NewsBrief, user_id: int | None, request: Request
                     question_count=len(ids), answered_count=len(my_answers(db, user_id, request, ids)))
 
 
-def news_today(db: Session, user_id: int | None, request: Request, today: date) -> NewsToday:
+def today_briefs(db: Session, user_id: int | None, today: date) -> tuple[NewsBrief | None, NewsBrief | None]:
+    '''홈 탭에 보여 줄 (일반 시황 카드, 개인화 업종 카드). 없는 카드는 None'''
     market = db.scalar(select(NewsBrief).where(NewsBrief.kind == 'market', NewsBrief.brief_date <= today)
                        .order_by(NewsBrief.brief_date.desc()).limit(1))
     sector = None
@@ -148,6 +150,11 @@ def news_today(db: Session, user_id: int | None, request: Request, today: date) 
         if name is not None:
             sector = db.scalar(select(NewsBrief).where(NewsBrief.kind == 'sector', NewsBrief.sector_name == name,
                                                        NewsBrief.brief_date == day))
+    return market, sector
+
+
+def news_today(db: Session, user_id: int | None, request: Request, today: date) -> NewsToday:
+    market, sector = today_briefs(db, user_id, today)
     return NewsToday(market=card_of(db, market, user_id, request) if market else None,
                      sector=card_of(db, sector, user_id, request) if sector else None)
 
@@ -195,6 +202,21 @@ def check_answer(q: LearnQuestion, answer: str) -> str:
     return 'correct' if answer == q.answer else 'wrong'
 
 
+def finished_day(db: Session, user_id: int, question_id: int, today: date) -> date | None:
+    '''방금 푼 문항으로 홈 탭 두 카드의 문제를 모두 풀었으면 카드 날짜, 아니면 None
+
+    - 두 카드의 출제 중인 문항을 한 목록으로 모아 푼 수와 비교. 카드가 없거나 문항이 없으면 목록에 더할 것이 없어 푼 것으로 처리됨
+    - 지난 카드의 문항처럼 목록에 없는 문항은 보상 대상이 아님
+    '''
+    briefs = [b for b in today_briefs(db, user_id, today) if b is not None]
+    ids = [q.question_id for b in briefs for q in live_questions(db, b.brief_id)]
+    if question_id not in ids:
+        return None
+    solved = db.scalar(select(func.count()).select_from(UserNewsAnswer)
+                       .where(UserNewsAnswer.user_id == user_id, UserNewsAnswer.question_id.in_(ids)))
+    return briefs[0].brief_date if solved == len(ids) else None
+
+
 def grade_member(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
     q = news_question(db, body.question_id, user_id)
     result = check_answer(q, body.answer)
@@ -208,13 +230,14 @@ def grade_member(db: Session, user_id: int, body: AnswerIn, today: date) -> Answ
         except IntegrityError:  # 같은 문항 답안이 동시에 들어와 먼저 기록된 경우. 채점 결과만 응답
             db.rollback()
         else:
-            # 그날 첫 정답: 코인 원장 UNIQUE(사유, 참조 날짜)가 하루 1번을 보장하므로 코인이 지급됐을 때만 경험치
-            if result == 'correct' and award_coins(db, user_id, REWARD_REASON, f'news:{today.isoformat()}'):
+            # 모두 풀었을 때: 코인 원장 UNIQUE(사유, 참조 카드 날짜)가 1번을 보장하므로 코인이 지급됐을 때만 경험치
+            day = finished_day(db, user_id, q.question_id, today)
+            if day is not None and award_coins(db, user_id, REWARD_REASON, f'news:{day.isoformat()}'):
                 row.rewarded = True
-                add_xp(db, user_id, XP_CORRECT)
+                add_xp(db, user_id, XP_NEWS)
                 db.commit()
-                reward = Reward(xp=XP_CORRECT, coins=earn_amount(REWARD_REASON))
-            if result == 'correct':
+                reward = Reward(xp=XP_NEWS, coins=earn_amount(REWARD_REASON))
+            if result == 'correct' or reward is not None:  # 마지막 답이 오답이어도 경험치로 레벨이 오를 수 있음
                 grant_badges(db, user_id, today, f'news:{q.question_id}')  # 첫 뉴스 문제, 뉴스 7일, 레벨 5
     return AnswerOut(question_id=q.question_id, result=result, answer=q.answer, explanation=q.explanation, reward=reward)
 

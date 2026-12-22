@@ -786,9 +786,7 @@ button.news-card .news-summary { gap: 4px; line-height: 1.5; }
 /* 오늘의 문제 상태 표시: 버튼처럼 보이지만 누르는 대상이 아닌 작은 글자 상자 (그림자·눌림 효과 없음, 카드 전체가 눌림) */
 .news-quiz-badge { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--canvas); border: 1px solid var(--hairline); font-weight: 600; }
 .news-quiz-dot { width: 8px; height: 8px; border-radius: 50%; background: #e0574f; } /* 안 푼 문제가 있다는 빨간 점 */
-.news-quiz-badge.is-done .news-quiz-dot { background: #3c9a5f; } /* 모두 풀었으면 초록 점 */
-.news-quiz-badge.is-none { color: #6b6b6b; } /* 문제가 없으면 회색 글자와 회색 점 */
-.news-quiz-badge.is-none .news-quiz-dot { background: #a8a8a8; }
+.news-quiz-badge.is-done .news-quiz-dot { background: #3c9a5f; } /* 모두 풀었거나 문제가 없으면 초록 점 */
 /* 상세 팝업: 헤드라인과 요약, 요약과 심화 내용 사이 간격 */
 .news-modal .panel-title { margin: var(--space-xs) 0 var(--space-md); }
 .news-modal .news-summary { margin-bottom: var(--space-md); }

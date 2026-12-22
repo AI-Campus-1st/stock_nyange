@@ -3,7 +3,7 @@
 // - 카드 상세(GET /api/news/{id})의 문항을 한 문제씩 CMP-03으로 풀이 → 결과(E05)
 //   - 이미 푼 문항은 처음 제출한 답과 해설로 보여 주고, 처음 들어올 때는 아직 풀지 않은 첫 문항부터 시작
 //   - 모두 풀었으면 바로 결과 화면 (POP-13 [결과 다시 보기])
-// - 채점: POST /api/news/answers. 로그인 사용자가 그날 처음 맞히면 응답의 reward로 토스트와 헤더 보유 코인 갱신
+// - 채점: POST /api/news/answers. 로그인 사용자가 두 카드의 문제를 모두 풀면 응답의 reward로 토스트와 헤더 보유 코인 갱신
 // - 비로그인: 안내 바(E02)로 로그인 유도. 푼 기록은 서버 세션에 보관했다가 로그인 때 계정으로 옮김 (보상 없음)
 //   - 업종 카드는 로그인 전용이라 401이면 로그인 안내
 import { useEffect, useState } from 'react'
@@ -138,7 +138,7 @@ export default function NewsQuizPage() {
 
         {!isLoggedIn && (
           <div className="notice small news-guest-bar">
-            <span>로그인하면 오늘의 문제로 경험치와 코인을 받아요</span>
+            <span>로그인하고 오늘의 문제를 모두 풀면 경험치와 코인을 받아요</span>
             <Link to="/account?auth=login" className="button small-button">
               로그인 / 가입
             </Link>
