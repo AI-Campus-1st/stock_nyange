@@ -16,7 +16,7 @@ CATEGORY = {'error': '오류', 'display': '화면 표시', 'content': '내용(�
 REASON = {'wrong_answer': '정답이 틀렸어요', 'ambiguous_choices': '보기가 헷갈려요',
           'data_mismatch': '자료가 맞지 않아요', 'other': '기타'}
 PURPOSE = {'word': '단어 문항', 'challenge': '도전'}
-SERVING = {'paused': '중지', 'reviewed': '중', 'waiting': '검수 대기'}
+SERVING = {'paused': '중지', 'serving': '중', 'waiting': '안 함'}
 
 
 def render():
@@ -126,10 +126,10 @@ def question_tab(admins):
         state = db.serving_state(r)
         if state == 'paused':
             st.warning('출제 중지 (재개 전까지 출제·재출제하지 않음)')
-        elif state == 'reviewed':
-            st.success('출제 중 (검수 완료)')
+        elif state == 'serving':
+            st.success('출제 중')
         else:
-            st.info('출제 안 함 (검수 대기)')
+            st.info('출제 안 함 (검수 결과가 통과가 아님)')
     ticket_form('question', r, admins)
     serving_form(r)
 
@@ -138,7 +138,7 @@ def serving_form(r):
     '''문항 출제 중지·재개 (learn_questions.paused 변경, 사유 필수, 감사 기록)'''
     serve = r['paused']
     label = '출제 재개' if serve else '출제 중지'
-    # 재개 후 상태: 재개는 중지만 풀고 검수 여부는 그대로라, 검수 전 문항은 재개해도 출제 안 함
+    # 재개 후 상태: 재개는 중지만 풀고 검수 결과는 그대로라, 검수 때문에 빠진 문항은 재개해도 출제 안 함
     after = db.serving_state({**r, 'paused': False})
     with st.form(f'serve_{r["question_id"]}_{r["report_id"]}', clear_on_submit=True):
         st.markdown(f'**{label}**')
@@ -146,7 +146,7 @@ def serving_form(r):
             st.caption('문항 내용 수정은 원본 문항 데이터에서 하고, 고친 뒤 여기서 출제를 재개해요. '
                        '재개는 중지 전 상태로 되돌리며 검수 기록은 바꾸지 않아요')
             if after == 'waiting':
-                st.warning('검수 전 문항이라 재개해도 출제되지 않아요. 검수를 마친 뒤 출제돼요')
+                st.warning('검수 결과가 통과가 아니라서 재개해도 출제되지 않아요. 통과로 기록하면 출제돼요')
         else:
             st.caption('중지하면 이 문항은 재개 전까지 오늘의 레슨·도전·다시 나올 문제에 나오지 않아요')
         reason = st.text_input('사유', max_chars=200)

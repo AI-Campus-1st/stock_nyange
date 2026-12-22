@@ -8,7 +8,7 @@
 | 원칙 | 내용 |
 |---|---|
 | 사전 처리 | 외부 데이터 수집, 업종 대장주 선정과 업종 트렌드 계산, 급변일 탐지, 실데이터 문항 생성, 오늘의 뉴스 생성, 애널리스트 요약, 임베딩은 배치 파이프라인에서 미리 수행 후 DB·VectorDB에 저장 |
-| 사람 검수 | 단어 카드·단어 문제와 실데이터 문항은 검수 완료 표시가 있는 것만 출제 |
+| 사람 검수 | 레슨과 도전 문항은 검수 완료 표시가 있는 것만 출제. 단어 문제는 검수 완료 여부와 관계없이 출제하고 검수 결과가 수정 필요·폐기인 것만 제외 |
 | 조회 중심 서비스 | 서비스는 저장된 결과를 조회. 실시간 LLM 호출은 챗봇 답변과 커뮤니티 글·댓글 판별(심화, 1건 단위)로 한정 |
 | 계층 독립성 | 수집·처리·서비스 계층을 독립 실행. 수집이 실패해도 서비스는 마지막으로 적재된 데이터로 동작 |
 | 재실행 안전성 | 파이프라인 각 단계는 upsert로 적재해 재실행 시 중복 적재 없음 (`pipeline/run_all.py`) |
@@ -130,13 +130,13 @@ sequenceDiagram
     U->>F: 학습 탭 진입
     F->>B: 진도 조회 (세션 또는 user_id)
     B->>DB: user_lesson_progress, user_words, user_learning 조회
-    B-->>F: 오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수 (수료 후에는 수료 후 카드)
+    B-->>F: 오늘의 레슨(모든 레슨을 마쳤으면 남은 단어의 반복 레슨), 다시 나올 단어 수, 남은 추가 학습 횟수
     U->>F: 레슨 시작
     F->>B: 레슨 요청 (오늘의 레슨 또는 추가 학습)
     B->>B: 추가 학습이면 오늘의 레슨 완료 여부와 오늘 추가 학습 횟수(4회 미만) 확인
-    B->>DB: 레슨 단어 5개 카드 조회, user_words에 '테스트 전'으로 추가
-    B->>DB: 테스트 5문제 구성: ① 어제까지 틀린 문항 그대로(틀린 날 오래된 순)<br/>② 아직 테스트하지 않은 단어(배운 순)의 검수 완료 문항 중 1개
-    B->>DB: user_lesson_progress 시작 기록 (출제 5문제 고정)
+    B->>DB: 레슨 단어 5개를 user_words에 '테스트 전'으로 추가
+    B->>DB: 테스트 5문제 구성: ① 어제까지 틀린 문항 그대로(틀린 날 오래된 순)<br/>② 복습할 날이 된 맞힌 단어(최대 2개)의 다른 문항<br/>③ 아직 테스트하지 않은 단어(배운 순)의 문항 중 예상 정답 확률이 목표에 가장 가까운 1개
+    B->>DB: user_lesson_progress 시작 기록 (출제 5문제 고정), 출제 문항의 단어 카드 조회
     B-->>F: 단어 카드 5장, 테스트 5문제 (정답 제외)
     U->>F: 응답 제출
     B->>B: 채점, 맞힌 단어는 '맞힘', 틀린 단어는 '다시 나올 예정'(다음 날부터 출제)<br/>경험치·주 5회 목표 계산
@@ -183,8 +183,8 @@ sequenceDiagram
 |---|---|---|
 | raw | PostgreSQL | `raw_corp_codes`, `raw_corp_info`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures`, `raw_kind_managed`, `raw_market_actions`, `raw_delisting`, `raw_prices`, `raw_indicators`, `raw_press_releases`, `raw_news`, `raw_analyst_opinions`(심화). 모두 `source`, `collected_at` 컬럼과 기본 키 |
 | mart | PostgreSQL | `corp_master`(미적재), `mart_disclosure_labels`, `mart_sector_leaders`, `mart_price_jumps`, `mart_price_adjust_events`, `mart_sector_trend`, `stock_sectors`(KRICS 업종 대응표), `mart_analyst_summaries`(심화), `news_briefs` |
-| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항, 정답·해설·정답 근거·검수 여부), `learn_challenge_sets`(자료 세트), `learn_term_examples`·`learn_example_scans`(용어 예문), `news_brief_questions`(오늘의 문제), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
-| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_word_answers`(답안 기록), `user_challenge_attempts`(도전 풀이), `user_learning`, `weekly_points`(리더보드), `user_news_answers`, `user_sector_prefs`·`user_sector_signals`(업종 개인화), `llm_usage`, `login_attempts`, `user_activity_days`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
+| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항, 정답·해설·정답 근거·검수 여부), `learn_question_stats`(문항 점수), `learn_challenge_sets`(자료 세트), `learn_term_examples`·`learn_example_scans`(용어 예문), `news_brief_questions`(오늘의 문제), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
+| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_word_answers`(답안 기록), `user_challenge_attempts`(도전 풀이), `user_skill`(사용자 점수), `user_learning`, `weekly_points`(리더보드), `user_news_answers`, `user_sector_prefs`·`user_sector_signals`(업종 개인화), `llm_usage`, `login_attempts`, `user_activity_days`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
 | 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 읽기·쓰기는 수료 또는 2주 연속 배지가 있는 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
 | 관리자·운영 | PostgreSQL | 관리자 계정·감사 기록, 버그 제보, 문항 신고, 탈퇴 설문, `pipeline_runs`(배치 실행 기록) |

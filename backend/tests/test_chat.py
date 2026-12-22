@@ -16,7 +16,7 @@ from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
 from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
-from app.models import ServerSession, User
+from app.models import ServerSession, User, UserSkill
 from tests.conftest import user_id_of
 from tests.test_accounts import login, signup, web  # noqa: F401 (web은 픽스처)
 
@@ -38,7 +38,7 @@ class FakeLLM:
         self.calls.append((system, messages))
         if system == prompts.ROUTER_SYSTEM:
             return self.route
-        if system == prompts.GENERAL_SYSTEM:
+        if system.startswith(prompts.GENERAL_SYSTEM):
             return self.general or {'answer': ''}
         return self.answer or {'answer': '', 'citations': []}
 
@@ -50,9 +50,10 @@ class FakeLLM:
         return self.web or ('', [])
 
     def kinds(self):
-        names = {prompts.ROUTER_SYSTEM: 'router', prompts.ANSWER_SYSTEM: 'answer', prompts.ADVICE_SYSTEM: 'advice',
+        # 설명 깊이가 뒤에 붙으므로 앞부분으로 구분. ADVICE_SYSTEM은 ANSWER_SYSTEM으로 시작해 먼저 확인
+        names = {prompts.ROUTER_SYSTEM: 'router', prompts.ADVICE_SYSTEM: 'advice', prompts.ANSWER_SYSTEM: 'answer',
                  prompts.GENERAL_SYSTEM: 'general', prompts.WEB_SYSTEM: 'web'}
-        return [names[s] for s, _ in self.calls]
+        return [next(name for prompt, name in names.items() if s.startswith(prompt)) for s, _ in self.calls]
 
 
 class FakeRetriever:
@@ -442,7 +443,7 @@ def test_fact_answer_context_includes_disclosure_head(client, use):
     llm, _ = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
                  FakeRetriever([chunk(21, 'disclosure', key='disclosure:B')], corp='00000001', heads=[head]))
     body = ask(client, '가나전자 사채 매도 내용 알려줘').json()
-    answer_messages = next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)
+    answer_messages = next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM))
     assert body['answer_type'] == 'answer' and '매도금액 19억 원 결정 요약' in str(answer_messages)
     assert len(body['sources']) == 1  # 같은 공시라 출처 카드는 하나
 
@@ -489,7 +490,7 @@ def test_question_without_company_adds_search_without_disclosures(client, use):
                          FakeRetriever(disclosures + [chunk(9, 'press', score=0.60)]))
     body = ask(client, '공매도 금지 기간 알려줘').json()
     assert 'no_disclosures' in retriever.searched and body['answer_type'] == 'answer'
-    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    prompt = str(next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM)))
     assert '문서 9' in prompt and '문서 1' not in prompt
     _, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...[1]', 'citations': [1]}),
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
@@ -511,7 +512,7 @@ def test_question_without_company_adds_keyword_search(client, use):
                          FakeRetriever([chunk(1, 'press', score=0.60)], by_keyword=[chunk(9, 'press', score=0.40)]))
     ask(client, '공매도 담보비율은 어떻게 바뀌었어?')
     assert retriever.keywords == ('공매도', '담보비율', '대주')  # 2글자 미만·문자 아닌 값·중복 제외, 최대 3개
-    assert '문서 9' in str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    assert '문서 9' in str(next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM)))
     _, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['공시']}, answer={'answer': '...', 'citations': [1]}),
                        FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
     ask(client, '가나전자 최근 공시 알려줘')
@@ -572,7 +573,7 @@ def test_question_without_company_adds_topic_press(client, use):
                                        by_title=[press(8, '공매도 전면 금지', date(2023, 11, 6), 0.45), press(9, '공매도 금지 무관', date(2023, 1, 1), 0.1)]))
     ask(client, '공매도 금지 기간 알려줘')
     assert retriever.title_words == ('공매도', '금지', '기간')
-    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    prompt = str(next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM)))
     assert '공매도 전면 금지' in prompt and '공매도 금지 무관' not in prompt
     assert retriever.followup_args is None  # '예정' 근거가 없으면 뒤 자료를 찾지 않음
 
@@ -597,7 +598,7 @@ def test_scheduled_press_adds_later_confirmation(client, use):
                                                     press(9, '다른 후속 자료', date(2025, 9, 4), 0.2)]))
     ask(client, '대체거래소는 언제 출범했어?')
     assert retriever.followup_args == (date(2025, 3, 4), ('3.4일', '3월 4일'))
-    prompt = str(next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM))
+    prompt = str(next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM)))
     assert '거래한도 규제 유예' in prompt and '다른 후속 자료' not in prompt
 
 
@@ -623,5 +624,33 @@ def test_answer_prompt_includes_today(client, use, monkeypatch):
     llm, _ = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
                  FakeRetriever([chunk(1, 'press', score=0.60)]))
     ask(client, 'KOSPI 200 정기변경은 언제 반영돼?')
-    assert next(m for s, m in llm.calls if s == prompts.ANSWER_SYSTEM)[-1]['content'].startswith('[오늘]\n2026-12-14')
+    assert next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM))[-1]['content'].startswith('[오늘]\n2026-12-14')
     assert '[오늘]' in prompts.ANSWER_SYSTEM
+
+
+@pytest.mark.parametrize('rating, depth', [(None, '기초'), (1099.99, '기초'), (1100, '보통'), (1299.99, '보통'), (1300, '심화')])
+def test_answer_depth_follows_user_rating(client, use, db_session, rating, depth):
+    '''답변을 만드는 프롬프트에만 점수 구간의 설명 깊이 1개를 붙임 (점수가 없으면 1000점)'''
+    user = user_id_of(client, db_session)
+    if rating is not None:
+        with db_session() as db:
+            db.add(UserSkill(user_id=user, rating=rating))
+            db.commit()
+
+    def systems(route, chunks, question):
+        llm, _ = use(FakeLLM(route, answer={'answer': '설명이다.', 'citations': [1]}, general={'answer': '설명이다.'},
+                             web=('설명이다.', [])), FakeRetriever(chunks))
+        ask(client, question)
+        return llm
+
+    general = systems(ROUTE_CONCEPT, [], '유상증자는 왜 해?')
+    answer = systems(ROUTE_CONCEPT, [chunk(1)], '유상증자는 왜 해?')
+    advice = systems(ROUTE_CONCEPT, [chunk(1)], '지금 사도 돼?')
+    web = systems(ROUTE_FACT, [], '가나전자 최근 공시')
+    client.post('/api/chat', json={'question': '가나전자 최근 공시', 'web_search': True})
+    assert [x.kinds() for x in (general, answer, advice, web)] == [
+        ['router', 'general'], ['router', 'answer'], ['router', 'advice'], ['router', 'web']]
+    for llm in (general, answer, advice, web):
+        router, prompt = (system for system, _ in llm.calls)
+        assert '설명 깊이' not in router
+        assert [d for d in ('기초', '보통', '심화') if f'설명 깊이: {d}' in prompt] == [depth]

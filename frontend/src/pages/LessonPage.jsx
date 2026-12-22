@@ -1,13 +1,14 @@
 // SCR-02 레슨 (흐름 화면: 하단 탭 대신 헤더 [닫기]). screen_spec 6절
 // - 주소: /lesson/today(오늘의 레슨), /lesson/extra(추가 학습), /lesson/{번호}?mode=review(다시 보기)
+// - 단어 카드는 테스트 문제의 단어 (서버가 문제와 1:1, 같은 순서로 줌. 다시 나온 문제도 포함)
 // - 단계: 단어 카드 5장(E02) → 단어 테스트 5문제(E03, CMP-03) → 결과(E04, 맞힌 수·얻은 경험치·새로 받은 배지·코인)
 //   - 코인 내역은 레슨 완료 응답의 coins(사유·금액·횟수)를 줄 이름으로 바꿔 표시. 합계가 나타날 때 헤더 보유 코인 다시 조회
-// - 다시 보기: 단어 카드 5장만 (테스트·기록·경험치·추가 학습 횟수 반영 없음)
+// - 다시 보기: 그 레슨에서 출제된 단어의 카드만 (테스트·기록·경험치·추가 학습 횟수 반영 없음). 반복 레슨은 주소의 round로 구분
 // - 체험 모드(비로그인): 1장 첫 레슨 1번만. 결과에 [로그인하고 저장], 다시 들어오면 "체험은 1번만 할 수 있어요"
 // - 레슨 API(시작·답안·다시 보기)가 없으면(개발 서버) 예시 레슨(lesson/sampleLesson.js)으로 대체
 //   - 예시 레슨으로 진행하면 레슨 완료 API도 부르지 않고 예시 결과를 사용 (서버에 시작 기록이 없으므로)
 // - 체험 모드도 같은 레슨 API(시작·답안·완료) 사용. 서버가 비로그인이면 1장 첫 레슨을 체험 세션에 기록 (app/trial.py)
-// - 테스트 문제가 없는 레슨(단어 문항이 아직 없는 단어만 있음)은 카드 다음에 바로 레슨 완료
+// - 테스트 문제가 없는 레슨(낼 수 있는 문항이 하나도 없음)은 카드 다음에 바로 레슨 완료
 // - 시작·다시 보기 오류는 코드별 안내와 갈 곳 버튼(START_ERRORS). 그 밖의 오류만 [다시 시도]
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
@@ -128,6 +129,8 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
   // 틀린 단어: 오답과 건너뛴 문항의 단어 (중복 제거)
   const wrongTerms = [...new Set(graded.filter((g) => g.result !== 'correct').map((g) => g.term))]
   const complete = done.data
+  // 수료한 레슨인지: 수료 코인은 수료할 때 1번만 지급. course_completed는 수료 뒤 반복 레슨에서도 true
+  const justGraduated = complete?.coins?.some((c) => c.reason === 'course_complete')
   // useMemo: 응답이 바뀔 때만 새 배열을 만듦. CoinRows의 useEffect가 다시 그릴 때마다 처음부터 다시 시작하지 않게 함
   const coins = useMemo(() => (complete?.coins ? toCoinRows(complete.coins) : []), [complete])
 
@@ -215,12 +218,12 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
         </article>
       ) : (
         <div className="actions">
-          {complete?.course_completed && (
+          {justGraduated && (
             <Link to="/graduation" className="button primary">
               수료 확인하기
             </Link>
           )}
-          {complete && complete.remaining_extra > 0 && !complete.course_completed && (
+          {complete?.remaining_extra > 0 && !justGraduated && (
             <Link to="/lesson/extra" className="button primary">
               추가 학습 (오늘 {complete.remaining_extra}회 남음)
             </Link>
@@ -273,7 +276,7 @@ function LessonStartError({ error, lessonKey, onRetry }) {
   )
 }
 
-function LessonFlow({ mode, lessonKey }) {
+function LessonFlow({ mode, lessonKey, round }) {
   const { reloadTrial } = useAuth()
   const { previewGain, reload } = useWallet()
   const { reload: reloadGraduated } = useGraduated()
@@ -290,7 +293,7 @@ function LessonFlow({ mode, lessonKey }) {
       mode === 'trial'
         ? withDevFallback(() => api.startLesson('today', 'today'), devLesson('today'))
         : mode === 'review'
-          ? withDevFallback(() => api.lessonReview(lessonKey), devLesson('today'))
+          ? withDevFallback(() => api.lessonReview(lessonKey, round), devLesson('today'))
           : withDevFallback(() => api.startLesson(lessonKey === 'extra' ? 'next' : lessonKey, kind), devLesson(kind))
     call
       .then((lesson) => setLoad({ loading: false, lesson, error: null }))
@@ -432,7 +435,14 @@ export default function LessonPage() {
   let body
 
   if (isLoggedIn) {
-    body = <LessonFlow key={location.pathname + location.search} mode={review ? 'review' : 'lesson'} lessonKey={lessonId} />
+    body = (
+      <LessonFlow
+        key={location.pathname + location.search}
+        mode={review ? 'review' : 'lesson'}
+        lessonKey={lessonId}
+        round={searchParams.get('round')}
+      />
+    )
   } else if (review || lessonId !== 'today') {
     // 체험 모드는 1장 첫 레슨만. 추가 학습·다시 보기는 로그인 필요
     body = (

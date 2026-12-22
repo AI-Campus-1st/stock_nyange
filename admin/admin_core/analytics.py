@@ -153,7 +153,9 @@ def churn_flags(life, lessons, words, learning):
     if life['span_days'] <= 3:
         flags.append('short_use')
     if lessons:
-        last_started = max(lessons, key=lambda x: (x['learned_on'], *lesson_order(x['chapter_no'], x['seq'])))
+        # 앞 레슨을 마쳐야 다음 레슨을 시작하므로, 같은 날에는 마치지 않은 레슨이 마지막
+        last_started = max(lessons, key=lambda x: (x['learned_on'], x['completed_at'] is None,
+                                                   *lesson_order(x['chapter_no'], x['seq'])))
         if last_started['completed_at'] is None:
             flags.append('stopped_mid_lesson')
     answered = words.get('correct', 0) + words.get('wrong', 0)

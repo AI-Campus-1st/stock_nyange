@@ -58,13 +58,16 @@ def plan(words: list[dict]) -> list[dict]:
 
 
 def completed_progress(conn) -> dict[int, list[dict]]:
-    '''회원별 진행 기록 (기존 레슨 순서). 일부만 완료한 회원이 있으면 오류'''
+    '''회원별 진행 기록 (회차, 기존 레슨 순서). 일부만 완료한 회원이 있으면 오류 (반복 레슨은 진행 중이어도 됨)'''
     total = conn.execute('SELECT count(*) AS n FROM learn_lessons').fetchone()['n']
     by_user = {}
     for r in conn.execute('''SELECT p.* FROM user_lesson_progress p JOIN learn_lessons l USING (lesson_id)
-                             ORDER BY p.user_id, l.chapter_no, l.seq'''):
+                             ORDER BY p.user_id, p.round_no, l.chapter_no, l.seq'''):
         by_user.setdefault(r['user_id'], []).append(r)
-    partial = sum(len(rows) != total or any(r['completed_at'] is None for r in rows) for rows in by_user.values())
+    partial = 0
+    for rows in by_user.values():
+        first = [r for r in rows if r['round_no'] == 1]
+        partial += len(first) != total or any(r['completed_at'] is None for r in first)
     if partial:
         raise ValueError(f'레슨을 일부만 완료한 회원 {partial}명이 있어 다시 만들 수 없음')
     return by_user
@@ -90,13 +93,21 @@ def restore_progress(conn, by_user: dict[int, list[dict]], lesson_ids: list[int]
     '''전체 완료 회원의 진행 기록을 새 레슨에 순서대로 옮기고, 새로 들어온 단어를 단어장에 추가
 
     - 레슨이 늘어난 만큼은 마지막 기록의 날짜로 문제 없는 추가 학습 완료 기록 생성
+    - 반복 레슨 기록은 첫 회차와 같은 새 레슨에 회차 그대로 옮김
     '''
-    for user_id, rows in by_user.items():
+    insert = '''INSERT INTO user_lesson_progress (user_id, lesson_id, round_no, session_kind, learned_on, question_ids,
+                                                  completed_at) VALUES (%s, %s, %s, %s, %s, %s, %s)'''
+    for user_id, all_rows in by_user.items():
+        rows = [r for r in all_rows if r['round_no'] == 1]
+        new_id = dict(zip((r['lesson_id'] for r in rows), lesson_ids))
+        for r in all_rows:
+            if r['round_no'] > 1 and r['lesson_id'] in new_id:
+                conn.execute(insert, (user_id, new_id[r['lesson_id']], r['round_no'], r['session_kind'],
+                                      r['learned_on'], r['question_ids'], r['completed_at']))
         for i, lesson_id in enumerate(lesson_ids):
             r = rows[i] if i < len(rows) else {**rows[-1], 'session_kind': 'extra', 'question_ids': []}
-            conn.execute('''INSERT INTO user_lesson_progress (user_id, lesson_id, session_kind, learned_on, question_ids,
-                                                              completed_at) VALUES (%s, %s, %s, %s, %s, %s)''',
-                         (user_id, lesson_id, r['session_kind'], r['learned_on'], r['question_ids'], r['completed_at']))
+            conn.execute(insert, (user_id, lesson_id, 1, r['session_kind'], r['learned_on'], r['question_ids'],
+                                  r['completed_at']))
             conn.execute('''INSERT INTO user_words (user_id, term, category, learned_on)
                             SELECT %s, term, category, %s FROM learn_lesson_words WHERE lesson_id = %s
                             ON CONFLICT DO NOTHING''', (user_id, r['learned_on'], lesson_id))

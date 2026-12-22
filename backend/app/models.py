@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·로그인 시도·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 사용자 점수·문항 점수, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -413,13 +413,17 @@ class UserLearning(Base):
 
 
 class UserLessonProgress(Base):
-    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API'''
+    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API
+
+    - 모든 레슨을 마친 뒤 반복하는 레슨은 회차(round_no)를 올린 새 행
+    '''
 
     __tablename__ = 'user_lesson_progress'
 
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
     lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'),
                                            primary_key=True)
+    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True, default=1)
     session_kind: Mapped[str] = mapped_column(String(10), nullable=False)  # today / extra
     learned_on: Mapped[date] = mapped_column(Date, nullable=False)
     question_ids: Mapped[list] = mapped_column(BigIntArray, nullable=False)
@@ -492,7 +496,8 @@ class BugReport(Base):
 class LearnQuestion(Base):
     '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 레슨 출제·채점과 문항 신고에 쓰는 열만 매핑
     - 단어 문항(purpose = 'word')은 term·term_category로 용어 사전(glossary)과 연결
-    - reviewed = FALSE면 출제하지 않음
+    - 도전 문항은 reviewed = FALSE면 출제하지 않음. 단어 문항은 reviewed와 관계없이 출제하고,
+      review_result가 revise·discard면 제외 (app.lessons.word_questions)
     - paused = TRUE면 검수 여부와 관계없이 출제하지 않음 (관리자 웹 출제 중지)
     '''
 
@@ -519,6 +524,7 @@ class LearnQuestion(Base):
     case_key: Mapped[str | None] = mapped_column(String(80))  # 같은 사례 재출제 간격 관리용
     auto_check: Mapped[dict | None] = mapped_column(JsonData)  # 자동 검사 결과 {'errors', 'warnings'}
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    review_result: Mapped[str | None] = mapped_column(String(10))  # 관리자 웹 검수 결과: pass / revise / discard
     paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 관리자 출제 중지
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 
@@ -569,6 +575,31 @@ class UserChallengeAttempt(Base):
     answer: Mapped[str] = mapped_column(Text, nullable=False)
     correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSkill(Base):
+    '''사용자 점수 (app/skill.py). 첫 레슨 평가를 마치거나 답안을 처음 반영할 때 추가'''
+
+    __tablename__ = 'user_skill'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    rating: Mapped[Decimal] = mapped_column(Numeric(7, 2), default=1000, nullable=False)
+    n_answers: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 첫 레슨 평가 이후 반영 답안 수
+    initialized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 첫 레슨 평가로 점수를 정한 시각
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class LearnQuestionStats(Base):
+    '''문항 점수와 반영 답안 수 (app/skill.py). 반영한 답안이 없는 문항은 행이 없고 초깃값을 계산해 사용'''
+
+    __tablename__ = 'learn_question_stats'
+
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             primary_key=True)
+    rating: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
+    n_answers: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    n_correct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 
 
 class QuestionReport(Base):

@@ -248,7 +248,7 @@ def survey_of(db: Session, user: User, body: Withdrawal) -> WithdrawalSurvey | N
     if not reasons and comment is None:
         return None
     done = (UserLessonProgress.user_id == user.user_id, UserLessonProgress.completed_at.is_not(None))
-    lessons = db.scalar(select(func.count()).select_from(UserLessonProgress).where(*done))
+    lessons = db.scalar(select(func.count(func.distinct(UserLessonProgress.lesson_id))).where(*done))
     last = db.scalar(select(LearnLesson.chapter_no)
                      .join(UserLessonProgress, UserLessonProgress.lesson_id == LearnLesson.lesson_id)
                      .where(*done).order_by(UserLessonProgress.completed_at.desc()).limit(1))

@@ -382,7 +382,6 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 /* 학습 탭 레슨 목록 (SCR-01-E07) */
 .lesson-list { display: grid; gap: var(--space-xs); margin-top: var(--space-md); }
 .lesson-list > p { margin: 0; }
-.lesson-row-meta { display: flex; align-items: center; gap: var(--space-xs); flex: none; }
 .panel-foot { display: flex; justify-content: flex-end; }
 /* 프로필 학습 달력 (SCR-08-E03) */
 .calendar { display: grid; gap: var(--space-xs); }

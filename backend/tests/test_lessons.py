@@ -7,10 +7,11 @@ import pytest
 from sqlalchemy import select
 
 from app.errors import AppError
-from app.learn import complete_lesson
-from app.lessons import AnswerIn, Progress, chapters, grade, learn_today, review_lesson, start_lesson
+from app.learn import complete_lesson, latest_progress
+from app.lessons import (AnswerIn, Progress, chapters, grade, learn_today, review_lesson, review_on, review_questions,
+                         start_lesson, word_queue)
 from app.models import (CoinLedger, Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion,
-                        UserLessonProgress, UserWord, WeeklyPoint)
+                        UserLessonProgress, UserWord, UserWordAnswer, WeeklyPoint)
 from tests.conftest import user_id_of
 
 DAY = date(2026, 12, 9)  # 수요일
@@ -66,9 +67,15 @@ def answer_all(db, user, lesson, day=DAY, answer='1'):
 
 def finish(db, user, lesson, day=DAY, answer='1'):
     answer_all(db, user, lesson, day, answer)
-    row = db.get(UserLessonProgress, (user, lesson.lesson_id))
+    row = latest_progress(db, user, lesson.lesson_id)
     row.completed_at = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)  # 완료 API는 오늘 날짜로 계산하므로 직접 기록
     db.commit()
+
+
+def finish_next(db, user, day, answer='1'):
+    lesson = start(db, user, day=day)
+    finish(db, user, lesson, day, answer)
+    return lesson
 
 
 def code_of(call):
@@ -123,11 +130,66 @@ def test_retry_questions_come_first_next_day_and_words_without_questions_skipped
         assert all(q.retry for q in lesson.questions)
 
         answer_all(db, user, lesson, nxt)  # 모두 맞힘
-        db.get(UserLessonProgress, (user, lesson.lesson_id)).completed_at = datetime(2026, 12, 10, tzinfo=timezone.utc)
+        latest_progress(db, user, lesson.lesson_id).completed_at = datetime(2026, 12, 10, tzinfo=timezone.utc)
         db.commit()
         third = start(db, user, key='next', kind='extra', day=nxt)  # 2장 첫 레슨, 남은 테스트 전 단어 출제
         assert third.chapter_no == 2
         assert [q.term for q in third.questions] == ['시가', '체결']  # 문항 없는 '종가'·'금리'는 건너뜀
+
+
+def terms(items):
+    return [x.term for x in items]
+
+
+def test_cards_match_questions(user, db_session):
+    '''카드는 출제 문항의 단어와 1:1. 다시 나온 문항의 카드도 나오고, 밀린 단어의 카드는 문항과 함께 다음 레슨에 나옴'''
+    with db_session() as db:
+        first = start(db, user)
+        wrong = {q.question_id for q in first.questions[:4]}  # 코스피·주식·지수·코스닥 틀림
+        for q in first.questions:
+            grade(db, user, AnswerIn(lesson_id=first.lesson_id, question_id=q.question_id,
+                                     answer='2' if q.question_id in wrong else '1'), DAY)
+        finish(db, user, first)
+        nxt = DAY + timedelta(days=1)
+
+        home = learn_today(db, user, nxt).today_lesson  # 시작 전 미리보기 = 시작하면 나올 단어
+        lesson = start(db, user, day=nxt)
+        expected = ['코스피', '주식', '지수', '코스닥', '시가']
+        assert terms(lesson.questions) == terms(lesson.words) == home.words == expected
+        assert lesson.title == home.title == '·'.join(expected) and lesson.seq == home.seq == 2
+        assert terms(start(db, user, day=nxt).words) == expected  # 이어서 해도 같은 카드
+        finish(db, user, lesson, nxt)
+        assert terms(review_lesson(db, user, lesson.lesson_id).words) == expected  # 다시 보기는 출제됐던 단어
+
+        extra = learn_today(db, user, nxt).next_extra
+        third = start(db, user, 'next', 'extra', nxt)
+        assert terms(third.words) == terms(third.questions) == ['체결']  # 문항 없는 '종가'·'금리'는 카드도 없음
+        assert extra.title == third.title == '체결'
+
+
+def test_lesson_without_questions_keeps_own_cards(user, db_session):
+    '''낼 문항이 하나도 없으면 레슨에 정해진 단어의 카드만 보여 줌 (이전 진행 기록의 빈 문항 목록도 같음)'''
+    with db_session() as db:
+        for q in db.scalars(select(LearnQuestion)):
+            q.paused = True
+        db.commit()
+        assert learn_today(db, user, DAY).today_lesson.words == WORDS[(1, 1)]
+        lesson = start(db, user)
+        assert lesson.questions == [] and terms(lesson.words) == WORDS[(1, 1)]
+        finish(db, user, lesson)
+        assert terms(review_lesson(db, user, lesson.lesson_id).words) == WORDS[(1, 1)]
+
+
+def test_unreviewed_served_but_rejected_excluded(user, db_session):
+    '''단어 문항은 검수 완료 여부와 관계없이 출제. 검수 결과가 수정 필요·폐기인 문항은 제외'''
+    with db_session() as db:
+        results = {'코스피': None, '주식': 'revise', '지수': 'discard'}
+        for q in db.scalars(select(LearnQuestion)):
+            q.reviewed = False
+            q.review_result = results.get(q.term)
+        db.commit()
+        lesson = start(db, user)
+        assert terms(lesson.questions) == terms(lesson.words) == ['코스피', '코스닥', '상장']
 
 
 def test_paused_retry_question_not_served(user, db_session):
@@ -144,6 +206,71 @@ def test_paused_retry_question_not_served(user, db_session):
         assert ids[1:5] == [q.question_id for q in first.questions[1:]]  # 나머지 틀린 문항은 그대로
 
 
+def test_correct_words_reviewed_with_another_question(user, db_session):
+    '''맞힌 단어는 5일 뒤 다른 문항으로 최대 2개. 틀리면 맞힐 때까지 다시 내고, 맞힌 뒤 다음 간격(15일)으로 넘어감'''
+    with db_session() as db:
+        first = start(db, user)
+        finish(db, user, first)  # 5개 모두 맞힘
+        assert learn_today(db, user, DAY + timedelta(days=4)).today_lesson.words == ['시가', '체결']
+
+        day5 = DAY + timedelta(days=5)
+        home = learn_today(db, user, day5).today_lesson
+        lesson = start(db, user, day=day5)
+        assert terms(lesson.questions) == terms(lesson.words) == home.words == ['코스피', '주식', '시가', '체결']
+        assert not {q.question_id for q in lesson.questions} & {q.question_id for q in first.questions}
+        assert not any(q.retry for q in lesson.questions)
+
+        review = lesson.questions[0]
+        grade(db, user, AnswerIn(lesson_id=lesson.lesson_id, question_id=review.question_id, answer='2'), day5)  # 코스피 틀림
+        finish(db, user, lesson, day5)  # 나머지는 맞힘
+        day6 = day5 + timedelta(days=1)
+        third = start(db, user, day=day6)
+        assert terms(third.questions) == ['코스피', '지수', '코스닥']  # 틀린 복습 문항, 밀린 복습 2개
+        assert third.questions[0].question_id == review.question_id
+        assert [q.retry for q in third.questions] == [True, False, False]
+
+        finish(db, user, third, day6)
+        word = db.get(UserWord, (user, '코스피', CAT[1]))
+        assert (word.status, word.correct_count, review_on(word)) == ('correct', 2, day6 + timedelta(days=15))
+
+
+@pytest.mark.parametrize('correct_count, days', [(1, 5), (2, 15), (3, 30), (4, None)])
+def test_review_interval_by_correct_count(user, db_session, correct_count, days):
+    with db_session() as db:
+        db.add(UserWord(user_id=user, term='코스피', category=CAT[1], learned_on=DAY, status='correct',
+                        correct_count=correct_count, last_answered_on=DAY))
+        db.commit()
+        if days is None:
+            assert word_queue(db, user, DAY + timedelta(days=365)) == []
+        else:
+            assert word_queue(db, user, DAY + timedelta(days=days - 1)) == []
+            assert terms(word_queue(db, user, DAY + timedelta(days=days))) == ['코스피']
+
+
+def test_review_question_candidates(user, db_session):
+    '''낼 문항이 없는 단어는 복습 칸을 차지하지 않음. 문항을 모두 푼 단어는 마지막에 푼 문항을 피하고, 1개뿐이면 그대로'''
+    with db_session() as db:
+        finish(db, user, start(db, user))
+        for q in db.scalars(select(LearnQuestion).where(LearnQuestion.term.in_(['코스피', '주식']))):
+            q.paused = True
+        for i, word in enumerate(db.scalars(select(UserWord)), 1):
+            word.last_answered_on = DAY - timedelta(days=i)
+        db.commit()
+        day5 = DAY + timedelta(days=5)
+        assert len(word_queue(db, user, day5)) == 2
+        assert not {'코스피', '주식'} & set(terms(word_queue(db, user, day5)))
+
+        word = db.get(UserWord, (user, '지수', CAT[1]))
+        same = db.scalars(select(LearnQuestion).where(LearnQuestion.term == '지수')).all()
+        solved = db.scalar(select(UserWordAnswer).where(UserWordAnswer.term == '지수')).question_id
+        other = next(q for q in same if q.question_id != solved)
+        db.add(UserWordAnswer(user_id=user, term='지수', category=CAT[1], solved_on=day5, question_id=other.question_id,
+                              result='correct'))
+        db.commit()
+        assert [q.question_id for q in review_questions(db, word, same)] == [solved]
+        assert review_questions(db, word, [other]) == [other]
+
+
 def test_today_and_extra_rules(user, db_session):
     with db_session() as db:
         assert code_of(lambda: start(db, user, 'next', 'extra')) == 'TODAY_LESSON_REQUIRED'
@@ -156,7 +283,7 @@ def test_today_and_extra_rules(user, db_session):
         for i in range(3):
             db.add(UserLessonProgress(user_id=user, lesson_id=1000 + i, session_kind='extra', learned_on=DAY,
                                       question_ids=[], completed_at=datetime(2026, 12, 9, tzinfo=timezone.utc)))
-        db.get(UserLessonProgress, (user, extra.lesson_id)).completed_at = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        latest_progress(db, user, extra.lesson_id).completed_at = datetime(2026, 12, 9, tzinfo=timezone.utc)
         db.commit()
         assert code_of(lambda: start(db, user, 'next', 'extra')) == 'EXTRA_LIMIT_REACHED'
 
@@ -204,6 +331,78 @@ def test_learn_today_and_chapters(user, db_session):
 
         status = [(c.status, [x.status for x in c.lessons]) for c in chapters(db, user)]
         assert status == [('open', ['done', 'open']), ('open', ['open'])]
+
+
+def test_lessons_repeat_after_all_completed(user, db_session):
+    '''모든 레슨을 마친 뒤에도 틀렸거나 배우지 않은 단어가 있으면 레슨이 하나씩 계속 나옴. 처음 기록은 그대로'''
+    with db_session() as db:
+        days = [DAY + timedelta(days=i) for i in range(6)]
+        first = start(db, user, day=days[0])
+        wrong = first.questions[2].question_id
+        grade(db, user, AnswerIn(lesson_id=first.lesson_id, question_id=wrong, answer='2'), days[0])  # 지수 틀림
+        finish(db, user, first, days[0])
+        assert terms(finish_next(db, user, days[1]).words) == ['지수', '시가', '체결']
+        finish_next(db, user, days[2], answer='2')  # 2장 레슨. 낼 문항이 없어 금리 카드만
+        assert Progress(db, user).next_lesson() is None
+
+        # 남은 단어가 없으면 나올 레슨 없음. 추가 학습 횟수도 0
+        home = learn_today(db, user, days[2])
+        assert (home.today_lesson.completed, home.extra_remaining, home.next_extra) == (True, 0, None)
+        assert learn_today(db, user, days[3]).today_lesson is None
+        assert code_of(lambda: start(db, user, day=days[3])) == 'ALL_LESSONS_DONE'
+
+        # 테스트 전 단어와 틀린 단어가 생기면 그 단어가 든 레슨이 반복으로 나옴 (카드 = 문항)
+        db.get(UserWord, (user, '체결', CAT[1])).status = 'untested'
+        word = db.get(UserWord, (user, '주식', CAT[1]))
+        word.status, word.last_wrong_on, word.retry_question_id = 'retry', days[2], first.questions[1].question_id
+        db.commit()
+        home = learn_today(db, user, days[3]).today_lesson
+        assert (home.lesson_id, home.words, home.completed) == (first.lesson_id, ['주식', '체결'], False)
+        again = start(db, user, day=days[3])
+        assert terms(again.words) == terms(again.questions) == home.words
+        assert start(db, user, day=days[3]).questions == again.questions  # 이어서
+        assert start(db, user, day=days[4]).questions == again.questions  # 전날 마치지 않은 반복 레슨도 이어서
+
+        answer_all(db, user, again, days[4], answer='2')
+        coins = len(db.scalars(select(CoinLedger).where(CoinLedger.reason == 'lesson_complete')).all())
+        done = complete_lesson(db, user, again.lesson_id, days[4])
+        assert (done.xp_gained, done.unlocked_chapter) == (0, None) and 'lesson_complete' not in [c.reason for c in done.coins]
+        assert len(db.scalars(select(CoinLedger).where(CoinLedger.reason == 'lesson_complete')).all()) == coins
+        assert [(p.round_no, p.learned_on) for p in Progress(db, user).sessions if p.lesson_id == first.lesson_id] == [
+            (1, days[0]), (2, days[4])]
+        assert learn_today(db, user, days[4]).week.done_days == 4  # 반복 레슨을 마친 날도 학습일
+        # 틀린 단어는 맞힐 때까지 계속, 복습할 날이 된 단어도 함께
+        assert terms(start(db, user, day=days[5]).questions) == ['주식', '체결', '코스피', '코스닥']
+
+
+def test_correct_lessons_folded(user, db_session):
+    '''맞힌 레슨 = 카드 단어가 모두 맞힌 상태인 레슨. 새 단어가 없는 반복 레슨은 제외'''
+    def correct(db):
+        return [(x.seq, x.round_no, x.title) for c in chapters(db, user) for x in c.correct_lessons]
+
+    with db_session() as db:
+        first = start(db, user)
+        grade(db, user, AnswerIn(lesson_id=first.lesson_id, question_id=first.questions[0].question_id, answer='2'), DAY)
+        finish(db, user, first)  # 코스피만 틀림
+        assert correct(db) == []
+        finish_next(db, user, DAY + timedelta(days=1))  # 코스피를 다시 맞힘
+        assert correct(db) == [(1, 1, '코스피·주식·지수·코스닥·상장'), (2, 1, '코스피·시가·체결')]
+
+        # 반복 레슨 2개: 같은 단어만 나온 레슨은 제외, 처음 나온 단어가 있는 레슨은 포함
+        same = first.questions[0].question_id
+        new = LearnQuestion(purpose='word', chapter_no=1, term='종가', term_category=CAT[1], level='하수', qtype='meaning',
+                            prompt='종가', choices=['a', 'b'], answer='1', explanation='해설')
+        db.add(new)
+        db.get(UserWord, (user, '종가', CAT[1])).status = 'correct'
+        db.flush()
+        for round_no, ids in ((2, [same]), (3, [same, new.question_id])):
+            db.add(UserLessonProgress(user_id=user, lesson_id=first.lesson_id, round_no=round_no, session_kind='extra',
+                                      learned_on=DAY, question_ids=ids, completed_at=datetime.now(timezone.utc)))
+        db.commit()
+        assert correct(db) == [(1, 1, '코스피·주식·지수·코스닥·상장'), (2, 1, '코스피·시가·체결'), (1, 3, '코스피·종가')]
+        assert terms(review_lesson(db, user, first.lesson_id, 2).words) == ['코스피']
+        assert terms(review_lesson(db, user, first.lesson_id).words) == ['코스피', '종가']  # 마지막 회차
+        assert code_of(lambda: review_lesson(db, user, first.lesson_id, 9)) == 'LESSON_LOCKED'
 
 
 def test_first_chapters_mixed_then_chapter_3(user, db_session):

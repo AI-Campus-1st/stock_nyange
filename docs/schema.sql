@@ -475,7 +475,7 @@ CREATE TABLE learn_challenge_sets (
 -- - 오늘의 문제(purpose = 'news')는 배치가 LLM 초안을 자동 검사해 오류 없는 문항만 적재하고 사람 검수 없이 출제 (reviewed = FALSE 유지, paused = TRUE면 출제 안 함)
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
---   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 중 무작위 1개 출제 (예상 정답 확률 기준 선택은 후속 작업, docs/quiz/term_difficulty.md)
+--   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 중 예상 정답 확률이 목표에 가장 가까운 1개 출제 (docs/quiz/term_difficulty.md)
 -- - 단어 문항 원본: shared/word_questions/*.jsonl. question_key 기준 upsert로 재적재해도 question_id 유지
 -- - 틀린 단어 문항은 같은 문항 그대로 다시 출제 (user_words.retry_question_id)
 -- - 도전 문항: 자료 세트 문항(set_id) 또는 파이프라인 자동 생성 실데이터 문항, 챕터 완료 후 열림
@@ -508,7 +508,7 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
-    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 단어 문항은 reviewed와 관계없이 출제하고 revise·discard만 제외. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
     review_note     TEXT,                             -- 검수 메모 1칸 (덮어씀, 재적재로 내용이 바뀌어도 유지)
     paused          BOOLEAN      NOT NULL DEFAULT FALSE, -- 관리자 출제 중지. TRUE면 검수 여부와 관계없이 출제하지 않음 (재적재가 바꾸지 않음)
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -536,6 +536,16 @@ CREATE TABLE learn_questions (
 );
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
+
+-- 문항 점수와 답안 수 (F-34 문항 선택): 재적재가 덮어쓰지 않도록 learn_questions와 분리
+-- - 반영한 답안이 없는 문항은 행이 없고, 용어 난이도 × 문항 난이도 초깃값을 계산해 사용 (docs/quiz/term_difficulty.md 4-3)
+CREATE TABLE learn_question_stats (
+    question_id     BIGINT        PRIMARY KEY REFERENCES learn_questions (question_id) ON DELETE CASCADE,
+    rating          NUMERIC(7, 2) NOT NULL,           -- 문항 점수
+    n_answers       INTEGER       NOT NULL DEFAULT 0, -- 반영한 답안 수
+    n_correct       INTEGER       NOT NULL DEFAULT 0, -- 반영한 정답 수
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
 
 -- 오늘의 뉴스 카드의 오늘의 문제 (F-57, F-58): 카드마다 하수 2 + 중수 1. 문항 본체는 learn_questions (purpose = 'news')
 CREATE TABLE news_brief_questions (
@@ -671,14 +681,16 @@ CREATE TABLE user_learning (
 -- - 시작할 때 테스트 5문제를 정해 고정 (user_words의 출제 순서 규칙 적용)
 -- - 오늘 추가 학습 횟수 = learned_on이 오늘이고 session_kind = 'extra'인 행 수 (최대 4)
 -- - 다시 보기는 기록하지 않음
+-- - 모든 레슨을 마친 뒤 반복하는 레슨은 회차(round_no)를 올린 새 행으로 기록
 CREATE TABLE user_lesson_progress (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
+    round_no        SMALLINT     NOT NULL DEFAULT 1 CHECK (round_no >= 1), -- 회차 (2 이상이면 반복 레슨)
     session_kind    VARCHAR(10)  NOT NULL CHECK (session_kind IN ('today', 'extra')), -- 오늘의 레슨 / 추가 학습
     learned_on      DATE         NOT NULL,            -- 시작일 (한국 시간 자정 기준)
     question_ids    BIGINT[]     NOT NULL CHECK (cardinality(question_ids) <= 5), -- 출제한 테스트 문항 (다시 나온 단어 포함, 고정 5문제)
     completed_at    TIMESTAMPTZ,                      -- 진행 중이면 NULL
-    PRIMARY KEY (user_id, lesson_id)
+    PRIMARY KEY (user_id, lesson_id, round_no)
 );
 CREATE INDEX idx_user_lesson_progress_day ON user_lesson_progress (user_id, learned_on);
 
@@ -692,10 +704,12 @@ CREATE TABLE user_mock_holdings (
     shares          NUMERIC(18, 6) NOT NULL           -- 소수 단위 수량 = 지급 금액 / 지급일 종가
 );
 
--- 단어별 학습 상태 (F-37, F-43 단어장): 단어 카드를 본 모든 단어
+-- 단어별 학습 상태 (F-37, F-43 단어장): 시작한 레슨에 정해진 모든 단어
 -- - 테스트 5문제 출제 순서: ① status = 'retry'이고 last_wrong_on < 오늘 (last_wrong_on 오래된 순)
---   ② status = 'untested' (learned_on, 레슨 순서, word_no 순)
--- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀌고 더 출제하지 않음
+--   ② 복습할 날이 된 status = 'correct' (복습할 날이 오래된 순, 최대 2개)
+--   ③ status = 'untested' (learned_on, 레슨 순서, word_no 순)
+-- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀜
+-- - 복습할 날 = last_answered_on + 5일(correct_count 1) / 15일(2) / 30일(3). 같은 단어의 다른 문항으로 출제하고, 4 이상이면 출제하지 않음
 CREATE TABLE user_words (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     term            TEXT         NOT NULL,
@@ -747,6 +761,17 @@ CREATE TABLE user_challenge_attempts (
     answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_user_challenge_attempts_user ON user_challenge_attempts (user_id, answered_at DESC);
+
+-- 사용자 점수 (F-34 문항 선택): 계산 규칙은 docs/quiz/term_difficulty.md 4-3, 5-1
+-- - 첫 레슨 평가를 마치면 정답 수로 초기 점수를 정하고, 이후 문항을 처음 푼 단어 테스트·도전 답안마다 갱신
+-- - 행이 없으면 기본 점수 1000
+CREATE TABLE user_skill (
+    user_id         BIGINT        PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
+    rating          NUMERIC(7, 2) NOT NULL DEFAULT 1000,
+    n_answers       INTEGER       NOT NULL DEFAULT 0, -- 첫 레슨 평가 이후 반영 답안 수 (갱신 폭 K 선택 기준)
+    initialized_at  TIMESTAMPTZ,                      -- 첫 레슨 평가로 초기 점수를 정한 시각. 정하지 않았으면 NULL
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
 
 -- 오늘의 문제 풀이 (F-57): 로그인 사용자. 비로그인 풀이는 sessions.data에 보관했다가 로그인 때 옮김(보상 없음)
 -- - 문항마다 첫 제출만 기록 (다시 제출하면 채점 결과만 응답)
