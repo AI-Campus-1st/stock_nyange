@@ -1,5 +1,5 @@
 '''ORM 모델 (docs/schema.sql의 사용자·세션·로그인 시도·LLM 사용량·스토어 테이블, 데이터 기준 시점용 시세·실행 기록 테이블, 관심 종목, 애널리스트 의견·요약본,
-업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
+업종 대응표·업종 트렌드, 기업 고유번호·재무제표(필요한 열만), 용어 사전, 챕터·레슨·레슨 단어·문항·단어 학습 상태·진행 기록·수료, 수료 보상·모의 계좌, 버그 제보·문항 신고, 활동일, 사용자 점수·문항 점수, 커뮤니티 글·댓글·좋아요·작성 제한 테이블과 같은 구조)'''
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -569,6 +569,31 @@ class UserChallengeAttempt(Base):
     answer: Mapped[str] = mapped_column(Text, nullable=False)
     correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class UserSkill(Base):
+    '''사용자 점수 (app/skill.py). 첫 레슨 평가를 마치거나 답안을 처음 반영할 때 추가'''
+
+    __tablename__ = 'user_skill'
+
+    user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
+    rating: Mapped[Decimal] = mapped_column(Numeric(7, 2), default=1000, nullable=False)
+    n_answers: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # 첫 레슨 평가 이후 반영 답안 수
+    initialized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 첫 레슨 평가로 점수를 정한 시각
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class LearnQuestionStats(Base):
+    '''문항 점수와 반영 답안 수 (app/skill.py). 반영한 답안이 없는 문항은 행이 없고 초깃값을 계산해 사용'''
+
+    __tablename__ = 'learn_question_stats'
+
+    question_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_questions.question_id', ondelete='CASCADE'),
+                                             primary_key=True)
+    rating: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
+    n_answers: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    n_correct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 
 
 class QuestionReport(Base):

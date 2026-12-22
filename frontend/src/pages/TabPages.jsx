@@ -137,7 +137,7 @@ function ChapterProgressCard({ chapter }) {
 }
 
 // SCR-01-E03 수료 후 카드 (E01·E02·E04·E05 대신 표시)
-// - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형(장 순서), 모두 풀었으면 정답률이 가장 낮은 것
+// - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형 중 예상 정답 확률이 목표에 가장 가까운 것, 모두 풀었으면 정답률이 가장 낮은 것
 //   - 추천할 문제가 없거나 불러오지 못했으면 도전 탭으로 안내
 function GraduatedCard({ info }) {
   const pick = info.challenge

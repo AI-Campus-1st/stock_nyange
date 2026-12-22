@@ -8,6 +8,8 @@
 - 챕터마다 검수 완료 자료 세트와 실데이터 유형(6-7), 열림 여부, 푼 수·정답률
 - 푼 수 = 한 번이라도 푼 서로 다른 문항 수, 정답률 = 문항별 마지막 답안 중 정답 비율(%, 반올림). 푼 문항이 없으면 null
 - 실데이터 유형은 검수 완료 문항이 없으면 data_status = not_available
+- expected_rate = 사용자 점수로 계산한 예상 정답 확률 평균 (app.skill). 자료 세트는 세트 문항 전체, 실데이터 유형은 아직 풀지 않은 문항만
+  - 계산할 문항이 없으면 null. 목록 순서와 수료 후 추천은 화면이 이 값으로 정함 (frontend challengeItems.js)
 
 세트 조회 (GET /api/challenge/sets/{id})
 - 세트 1개와 검수 완료 문항(세트 안 순서). 정답·해설·근거는 내려주지 않음
@@ -27,6 +29,7 @@
 답안 채점 (POST /api/challenge/answers)
 - 보기 번호('1'부터)로 채점. 횟수 제한 없이 제출할 때마다 풀이 기록(user_challenge_attempts) 1행
 - 정답 번호·해설·근거는 이 응답에서 처음 내려줌
+- 문항을 처음 푼 답안이면 사용자 점수·문항 점수 갱신 (app.skill)
 - 경험치·코인은 지급하지 않음. 정답이면 도전 주간 리더보드 1점 (app.leaderboard, 같은 문항은 한 주에 1번)
 '''
 
@@ -48,6 +51,7 @@ from app.learn import today_kst
 from app.lessons import Progress
 from app.models import Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, RawPrice, UserChallengeAttempt
 from app.rewards import stock_info
+from app.skill import apply_answer, expected, question_ratings, user_rating
 from app.store.service import grant_badges
 
 router = APIRouter(prefix='/api/challenge')
@@ -69,6 +73,7 @@ REALDATA_TYPES = {
 class Stats(BaseModel):
     solved: int
     correct_rate: int | None
+    expected_rate: float | None  # 예상 정답 확률 (0~1)
 
 
 class SetItem(Stats):
@@ -197,25 +202,34 @@ def stats_of(question_ids: list[int], results: dict[int, bool]) -> dict:
 def challenge_types(db: Session, user_id: int) -> ChallengeTypes:
     opened = done_chapters(Progress(db, user_id))
     results = last_results(db, user_id)
-    questions = db.execute(select(LearnQuestion.question_id, LearnQuestion.set_id, LearnQuestion.qtype)
+    # 필요한 열만 조회 (목록에 쓰지 않는 자료·해설 본문 제외)
+    questions = db.execute(select(LearnQuestion.question_id, LearnQuestion.set_id, LearnQuestion.qtype,
+                                  LearnQuestion.purpose, LearnQuestion.level, LearnQuestion.prereq_terms)
                            .where(LearnQuestion.purpose == 'challenge', LearnQuestion.reviewed.is_(True),
                                   LearnQuestion.paused.is_(False))).all()
+    rating, ratings = user_rating(db, user_id), question_ratings(db, questions)
     by_set, by_type = {}, {}
-    for qid, set_id, qtype in questions:
-        if set_id is not None:
-            by_set.setdefault(set_id, []).append(qid)
+    for q in questions:
+        if q.set_id is not None:
+            by_set.setdefault(q.set_id, []).append(q.question_id)
         else:
-            by_type.setdefault(qtype, []).append(qid)
+            by_type.setdefault(q.qtype, []).append(q.question_id)
+
+    def expected_rate(question_ids: list[int]) -> float | None:
+        rates = [expected(rating, ratings[q]) for q in question_ids]
+        return round(sum(rates) / len(rates), 2) if rates else None
 
     sets = db.scalars(select(LearnChallengeSet).where(LearnChallengeSet.reviewed.is_(True))
                       .order_by(LearnChallengeSet.chapter_no, LearnChallengeSet.set_id)).all()
     out = []
     for c in db.scalars(select(LearnChapter).order_by(LearnChapter.chapter_no)):
         set_items = [SetItem(set_id=s.set_id, title=s.title, question_count=len(by_set.get(s.set_id, [])),
+                             expected_rate=expected_rate(by_set.get(s.set_id, [])),
                              **stats_of(by_set.get(s.set_id, []), results))
                      for s in sets if s.chapter_no == c.chapter_no and by_set.get(s.set_id)]
         type_items = [TypeItem(qtype=qtype, name=name, question_count=len(by_type.get(qtype, [])),
                                data_status='ok' if by_type.get(qtype) else 'not_available',
+                               expected_rate=expected_rate([q for q in by_type.get(qtype, []) if q not in results]),
                                **stats_of(by_type.get(qtype, []), results))
                       for qtype, name in REALDATA_TYPES.get(c.chapter_no, [])]
         out.append(ChallengeChapter(chapter_no=c.chapter_no, title=c.title, open=c.chapter_no in opened,
@@ -333,6 +347,7 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
     if body.answer not in {str(i) for i in range(1, len(q.choices or []) + 1)}:
         raise AppError(422, 'INVALID_ANSWER', '보기 번호로 답해 주세요')
     correct = body.answer == q.answer
+    apply_answer(db, user_id, q, correct)
     db.add(UserChallengeAttempt(user_id=user_id, question_id=q.question_id, answer=body.answer, correct=correct))
     if correct:
         add_point(db, user_id, 'challenge', f'q:{q.question_id}', today_kst())

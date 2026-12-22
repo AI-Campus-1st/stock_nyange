@@ -5,7 +5,8 @@
 - 기록은 체험 세션의 data.trial에만 보관하고 DB 학습 테이블에는 쓰지 않음 (app/auth.py guest_session)
   - {'lesson_id', 'started_on', 'question_ids', 'answers': {문항 ID: 결과}, 'completed'}
 - 시작: 마친 체험이 있으면 403 TRIAL_ALREADY_USED. 시작만 했으면 같은 문제로 이어서
-  - 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 무작위 (문항 없는 단어는 건너뜀)
+  - 테스트 문제는 레슨 단어마다 검수 완료 단어 문항 1개 (문항 없는 단어는 건너뜀)
+    - 기본 사용자 점수(1000)로 계산한 예상 정답 확률이 0.75에 가장 가까운 것 (app.skill.choose)
 - 채점: 회원과 같은 응답. 같은 문항은 처음 제출한 결과만 기록
 - 완료: completed 표시. 경험치·코인·배지는 없으므로 0으로 응답
   - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING. 삭제된 문항은 제외
@@ -17,7 +18,7 @@
 - 계정에 같은 레슨 기록이 있으면 계정 기록을 유지하고 체험 기록만 지움 (imported = false)
 - 반영 방법: 회원이 체험한 날(started_on) 오늘의 레슨을 같은 문제로 풀고 마친 것처럼 다시 처리
   - 레슨 단어를 단어장에 추가 → 진행 기록(같은 문항) → 문항별 결과를 채점 함수(grade)로 반영 → 레슨 완료(complete_lesson)
-  - 그래서 경험치·코인·배지·주간 목표가 로그인 후 레슨을 마친 것과 같음
+  - 그래서 경험치·코인·배지·주간 목표·초기 사용자 점수가 로그인 후 레슨을 마친 것과 같음
   - shortcut: 계정에 체험한 날 다른 오늘의 레슨 기록이 있어도 그대로 오늘의 레슨으로 기록. 1장 첫 레슨이 없는 계정은 새 계정이라 생기지 않는 경우
 - 반영 후 세션의 체험 기록 삭제 (두 번 이관되지 않음)
 '''
@@ -36,6 +37,7 @@ from app.errors import AppError
 from app.learn import LessonComplete, complete_lesson, today_kst
 from app.models import LearnLessonWord, LearnQuestion, ServerSession, UserLessonProgress, UserWord
 from app.lessons import AnswerIn, AnswerOut, LessonStart, Progress, Question, cards_of, grade, word_questions
+from app.skill import DEFAULT_RATING, choose, question_ratings
 
 router = APIRouter(prefix='/api')
 
@@ -83,7 +85,9 @@ def trial_start(db: Session, request: Request, response: Response, rng: random.R
         words = db.scalars(select(LearnLessonWord).where(LearnLessonWord.lesson_id == lesson.lesson_id)
                            .order_by(LearnLessonWord.word_no)).all()
         pool = word_questions(db, words)
-        ids = [rng.choice(pool[(w.term, w.category)]).question_id for w in words if pool.get((w.term, w.category))]
+        ratings = question_ratings(db, [q for same in pool.values() for q in same])
+        ids = [choose(pool[(w.term, w.category)], ratings, DEFAULT_RATING, rng).question_id
+               for w in words if pool.get((w.term, w.category))]
         trial = {'lesson_id': lesson.lesson_id, 'started_on': today_kst().isoformat(), 'question_ids': ids,
                  'answers': {}, 'completed': False}
         _save(row, trial)

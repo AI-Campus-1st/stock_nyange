@@ -536,6 +536,16 @@ CREATE TABLE learn_questions (
 CREATE INDEX idx_learn_questions_pick ON learn_questions (purpose, chapter_no, reviewed);
 CREATE INDEX idx_learn_questions_term ON learn_questions (term) WHERE purpose = 'word';
 
+-- 문항 점수와 답안 수 (F-34 문항 선택): 재적재가 덮어쓰지 않도록 learn_questions와 분리
+-- - 반영한 답안이 없는 문항은 행이 없고, 용어 난이도 × 문항 난이도 초깃값을 계산해 사용 (docs/quiz/term_difficulty.md 4-3)
+CREATE TABLE learn_question_stats (
+    question_id     BIGINT        PRIMARY KEY REFERENCES learn_questions (question_id) ON DELETE CASCADE,
+    rating          NUMERIC(7, 2) NOT NULL,           -- 문항 점수
+    n_answers       INTEGER       NOT NULL DEFAULT 0, -- 반영한 답안 수
+    n_correct       INTEGER       NOT NULL DEFAULT 0, -- 반영한 정답 수
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
+
 -- 오늘의 뉴스 카드의 오늘의 문제 (F-57, F-58): 카드마다 하수 2 + 중수 1. 문항 본체는 learn_questions (purpose = 'news')
 CREATE TABLE news_brief_questions (
     brief_id        BIGINT       NOT NULL REFERENCES news_briefs (brief_id) ON DELETE CASCADE,
@@ -746,6 +756,17 @@ CREATE TABLE user_challenge_attempts (
     answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_user_challenge_attempts_user ON user_challenge_attempts (user_id, answered_at DESC);
+
+-- 사용자 점수 (F-34 문항 선택): 계산 규칙은 docs/quiz/term_difficulty.md 4-3, 5-1
+-- - 첫 레슨 평가를 마치면 정답 수로 초기 점수를 정하고, 이후 문항을 처음 푼 단어 테스트·도전 답안마다 갱신
+-- - 행이 없으면 기본 점수 1000
+CREATE TABLE user_skill (
+    user_id         BIGINT        PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE,
+    rating          NUMERIC(7, 2) NOT NULL DEFAULT 1000,
+    n_answers       INTEGER       NOT NULL DEFAULT 0, -- 첫 레슨 평가 이후 반영 답안 수 (갱신 폭 K 선택 기준)
+    initialized_at  TIMESTAMPTZ,                      -- 첫 레슨 평가로 초기 점수를 정한 시각. 정하지 않았으면 NULL
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
 
 -- 오늘의 문제 풀이 (F-57): 로그인 사용자. 비로그인 풀이는 sessions.data에 보관했다가 로그인 때 옮김(보상 없음)
 -- - 문항마다 첫 제출만 기록 (다시 제출하면 채점 결과만 응답)

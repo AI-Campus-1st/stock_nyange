@@ -13,6 +13,7 @@
      - 화면의 [일반 정보 찾아보기] 버튼 → web_search 요청 → 웹 검색 답변 (#257). 직전 답변이 같은 질문의 근거 없음일 때만 허용
    - 개념 질문: 근거가 없으면 일반 설명으로 답하고 [일반 설명] 표시
    - 매매 권유: 판단 거절 문구 + 관련 근거 정리 (F-18)
+   - 설명 깊이는 사용자 점수 구간(기초 / 보통 / 심화)의 템플릿을 답변 프롬프트에 붙여 조정 (prompts.with_depth). 분류·검색·거절 기준은 점수와 무관
 6. 큰 수 읽기 보조: 100만 이상 금액·주식 수 앞에 만·억·조 단위 표기를 붙임 (예: 1,500,000,000원 → 15억 원(1,500,000,000원))
    냥이 말투 보정: 근거 번호를 지우고 설명 문장 끝마다 '냥' (persona.apply_nyang, 고정 문구 포함)
 7. 질문·답변·출처 카드·용어 보조 정보를 세션 대화에 저장 (근거 자료로 다시 저장하지 않음)
@@ -40,10 +41,11 @@ from app.config import get_settings
 from app.errors import AppError
 from app.learn import today_kst
 from app.sectors import add_signals, sectors_of_stocks
+from app.skill import DEFAULT_RATING, user_rating
 
 ROUTER_TOKENS = 300
 LEARNING_PUBLISHER = '스톡냥이 학습 자료'  # 파이프라인 rag_docs와 같은 값
-ANSWER_TOKENS = 1200
+ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답변이 비어 503이 됨
 
 
 @dataclass
@@ -79,11 +81,12 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     db.commit()  # 요청 수는 LLM 실패와 관계없이 차감 (반복 실패 요청으로 비용이 나가는 것 방지)
 
     context = state.context_messages(session_row)
+    rating = user_rating(db, user_id)
     try:
         if web_search:
-            result = _web_answer(question, llm)
+            result = _web_answer(question, llm, rating)
         else:
-            result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score)
+            result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score, rating)
     except LLMUnavailable as exc:
         raise AppError(503, 'LLM_UNAVAILABLE', '지금은 답변을 만들 수 없어요. 잠시 후 다시 시도해 주세요') from exc
     result.answer = apply_nyang(korean_amounts(result.answer))
@@ -110,7 +113,7 @@ def record_chat_signals(db: Session, user_id: int, ref_key: str, source_keys: li
 
 
 def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, retriever: Retriever,
-            min_score: float) -> ChatResult:
+            min_score: float, rating: float = DEFAULT_RATING) -> ChatResult:
     candidates = glossary.definition_candidates(question)
     rows = retriever.find_term(candidates) if candidates else []
     if rows:
@@ -160,11 +163,11 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
             chunks = topic_extras(chunks, [c for c in later if due_dates or c.score >= min_score], limit=MAX_FOLLOWUPS)
 
     if route.advice:
-        return _advice(question, route.search_query, chunks, llm)
+        return _advice(question, route.search_query, chunks, llm, rating)
 
     if chunks:
-        raw = llm.complete_json(prompts.ANSWER_SYSTEM, [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks)}],
-                                ANSWER_TOKENS)
+        raw = llm.complete_json(prompts.with_depth(prompts.ANSWER_SYSTEM, rating),
+                                [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks)}], ANSWER_TOKENS)
         citations = valid_citations(raw.get('citations'), len(chunks))
         answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
         grounded = bool(answer.strip()) and bool(citations)
@@ -175,7 +178,8 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
 
     if route.kind == 'fact':
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
-    raw = llm.complete_json(prompts.GENERAL_SYSTEM, [{'role': 'user', 'content': route.search_query}], ANSWER_TOKENS)
+    raw = llm.complete_json(prompts.with_depth(prompts.GENERAL_SYSTEM, rating),
+                            [{'role': 'user', 'content': route.search_query}], ANSWER_TOKENS)
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     if not answer.strip():
         return ChatResult(prompts.NO_EVIDENCE_MESSAGE, 'no_evidence')
@@ -243,9 +247,9 @@ def web_source_cards(pages: list[dict]) -> list[dict]:
     return cards
 
 
-def _web_answer(question: str, llm: LLMClient) -> ChatResult:
+def _web_answer(question: str, llm: LLMClient, rating: float) -> ChatResult:
     '''근거 없음 뒤 웹 검색 답변: 안내 문구 + 정리한 본문 + 웹 출처 카드'''
-    text, pages = llm.web_answer(prompts.WEB_SYSTEM, question, ANSWER_TOKENS)
+    text, pages = llm.web_answer(prompts.with_depth(prompts.WEB_SYSTEM, rating), question, ANSWER_TOKENS)
     text = clean_web_text(text)
     if not text:
         raise LLMUnavailable('빈 웹 검색 답변')
@@ -262,12 +266,12 @@ def _glossary_result(rows: list[dict]) -> ChatResult:
     return ChatResult(glossary.glossary_answer(rows), 'answer', [card], term_notes=glossary.term_notes(rows))
 
 
-def _advice(question: str, search_query: str, chunks, llm: LLMClient) -> ChatResult:
+def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float) -> ChatResult:
     '''매매 권유 질문: 거절 문구는 항상 맨 앞에 고정, 근거가 있으면 관련 내용만 덧붙임'''
     if not chunks:
         return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
-    raw = llm.complete_json(prompts.ADVICE_SYSTEM, [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}],
-                            ANSWER_TOKENS)
+    raw = llm.complete_json(prompts.with_depth(prompts.ADVICE_SYSTEM, rating),
+                            [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}], ANSWER_TOKENS)
     citations = valid_citations(raw.get('citations'), len(chunks))
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     if not answer.strip() or not citations:

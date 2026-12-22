@@ -167,8 +167,8 @@ sequenceDiagram
 |---|---|---|
 | raw | PostgreSQL | `raw_corp_codes`, `raw_corp_info`, `raw_financials`, `raw_audit_opinions`, `raw_disclosures`, `raw_kind_managed`, `raw_market_actions`, `raw_delisting`, `raw_prices`, `raw_indicators`, `raw_press_releases`, `raw_news`. 모두 `source`, `collected_at` 컬럼과 기본 키 |
 | mart | PostgreSQL | `corp_master`, `mart_disclosure_labels`, `mart_sector_leaders`, `mart_price_jumps` |
-| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항, 정답·해설·정답 근거·검수 여부), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
-| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
+| 학습 콘텐츠 | PostgreSQL | `learn_chapters`, `learn_lessons`, `learn_lesson_words`(레슨별 단어 5개), `glossary`(용어 사전 = 단어, 단어 카드), `learn_questions`(단어 문제·도전 문항, 정답·해설·정답 근거·검수 여부), `learn_question_stats`(문항 점수), `reward_stock_options`, `store_items`(꾸미기 아이템, `shared/store_items.json`에서 동기화) |
+| 사용자 | PostgreSQL | `users`, `user_watchlist`(관심 종목), `user_lesson_progress`, `user_words`(단어장·틀린 단어 재출제), `user_challenge_attempts`(도전 풀이), `user_skill`(사용자 점수), `user_learning`, `user_mock_holdings`, `user_wallets`·`coin_ledger`(코인 잔액·원장), `user_items`·`user_equipped`(꾸미기 보유·착용), `coin_orders`(충전 주문). 로그인 사용자만 |
 | 커뮤니티 (심화) | PostgreSQL | `community_posts`, `community_comments`, `community_likes`, `community_reports`, `community_moderations`(판별 기록). 작성은 로그인 사용자만, RAG 자료로 임베딩하지 않음 |
 | 공용 문서 | pgvector `public_docs` | 학습 자료·공시·보도자료 청크. 메타데이터 `source_type`, `chapter_no`, `corp_code`, `published_at`, `title`, `url`. 사용자 데이터는 임베딩하지 않음 |
 | 체험 모드 | 서버 세션 | 체험 레슨 기록(1회), 체험한 단어 5개. 세션 종료·만료 시 삭제 (챗봇은 로그인 사용자만) |

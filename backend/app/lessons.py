@@ -14,7 +14,8 @@
   - 레슨 단어를 단어 학습 상태(user_words)에 untested로 추가 (이미 있는 단어는 그대로)
   - 테스트 5문제를 골라 진행 기록(user_lesson_progress.question_ids)에 고정
     1. 다시 나올 단어(retry, 어제 이전에 틀림)를 틀린 날 오래된 순으로, 틀린 문항 그대로. 출제 중지된 문항이면 같은 단어의 다른 문항
-    2. 테스트 전 단어(untested)를 배운 날, 레슨 순서, 카드 순서대로. 단어마다 검수 완료 단어 문항 중 1개 무작위
+    2. 테스트 전 단어(untested)를 배운 날, 레슨 순서, 카드 순서대로. 단어마다 검수 완료 단어 문항 1개
+    - 단어의 문항은 사용자 점수로 계산한 예상 정답 확률이 0.75에 가장 가까운 것 (app.skill.choose)
     - 문항이 없는 단어는 건너뜀 (테스트 전으로 남음). 그래서 문제가 5개보다 적을 수 있음
 
 답안 채점 (POST /api/learn/answers)
@@ -22,6 +23,7 @@
 - 맞히면 correct, 틀리거나 건너뛰면 retry(틀린 문항을 다음 날부터 다시 출제)
 - 같은 단어는 하루 1번만 기록에 반영. 다시 제출하면 기록을 바꾸지 않고 채점 결과만 응답
 - 반영한 답안은 답안 기록(user_word_answers)에 풀이일·문항·결과로 남김 (단어장 테스트 기록)
+- 반영한 답안이 그 문항의 첫 답안이면 사용자 점수·문항 점수 갱신 (app.skill, 첫 레슨 평가를 마친 뒤부터)
 - 단어를 처음 맞히면 코인 지급 (단어마다 1번, store.service.award_coins)
 - 기록에 반영한 정답은 경험치 지급 (app.xp)과 학습 주간 리더보드 1점 (app.leaderboard, 같은 문항은 한 주에 1번)
 
@@ -54,6 +56,7 @@ from app.leaderboard import add_point
 from app.learn import EXTRA_DAILY_LIMIT, FIRST_CHAPTERS, LESSON_ORDER, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
                         UserLessonProgress, UserWord, UserWordAnswer)
+from app.skill import apply_answer, choose, question_ratings, user_rating
 from app.store.service import award_coins, grant_badges
 from app.xp import WEEK_GOAL, XP_CORRECT, add_xp, current_streak
 
@@ -242,19 +245,21 @@ def pick_questions(db: Session, user_id: int, today: date, rng: random.Random) -
                        .order_by(UserWord.last_wrong_on, *order)).all()
     untested = db.scalars(in_lesson_order.where(UserWord.status == 'untested').order_by(*order)).all()
     pool = word_questions(db, [*retry, *untested])
+    rating = user_rating(db, user_id)
+    ratings = question_ratings(db, [q for same in pool.values() for q in same])
 
     picked = []
     for w in retry:
         same = pool.get((w.term, w.category), [])
         q = next((q for q in same if q.question_id == w.retry_question_id), None)  # 틀린 문항 그대로
         if q is None and same:
-            q = rng.choice(same)  # 출제 중지된 문항이면 같은 단어의 다른 문항
+            q = choose(same, ratings, rating, rng)  # 출제 중지된 문항이면 같은 단어의 다른 문항
         if q is not None:
             picked.append(q.question_id)
     for w in untested:
         same = pool.get((w.term, w.category))
         if same:
-            picked.append(rng.choice(same).question_id)
+            picked.append(choose(same, ratings, rating, rng).question_id)
     return picked[:LESSON_QUESTIONS]
 
 
@@ -361,6 +366,7 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
         word = UserWord(user_id=user_id, term=q.term, category=q.term_category, learned_on=today)
         db.add(word)
     if word.last_answered_on != today:  # 같은 단어는 하루 1번만 기록에 반영
+        apply_answer(db, user_id, q, result == 'correct')
         word.last_answered_on = today
         if result == 'correct':
             word.status, word.retry_question_id = 'correct', None

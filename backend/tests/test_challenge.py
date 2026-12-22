@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 
 from app.chat import state
-from app.models import (Glossary, LearnChallengeSet, LearnChapter, LearnLesson, LearnQuestion, RawPrice, StockSector,
-                        UserChallengeAttempt, UserLessonProgress)
+from app.models import (Glossary, LearnChallengeSet, LearnChapter, LearnLesson, LearnQuestion, LearnQuestionStats, RawPrice,
+                        StockSector, UserChallengeAttempt, UserLessonProgress, UserSkill)
 from tests.conftest import user_id_of
 
 
@@ -73,11 +73,38 @@ def test_types_list(client, db_session, seeded):
     ch1, ch2 = client.get('/api/challenge/types').json()['chapters']
     assert ch1['open'] and not ch2['open']
     assert ch1['sets'] == [{'set_id': seeded['set1'], 'title': '1장 세트', 'question_count': 2,
-                            'solved': 0, 'correct_rate': None}]  # 검수 전 문항은 세지 않음
+                            'solved': 0, 'correct_rate': None, 'expected_rate': 0.15}]  # 검수 전 문항은 세지 않음
     status = {t['qtype']: (t['data_status'], t['question_count']) for t in ch1['types']}
     assert status == {'vol_pick': ('ok', 1), 'mdd_range': ('not_available', 0), 'mcap_order': ('not_available', 0),
                       'limit_event': ('not_available', 0)}
     assert ch2['types'] == []
+
+
+def test_expected_rate(client, db_session, seeded):
+    '''자료 세트는 세트 문항 전체, 실데이터 유형은 아직 풀지 않은 문항의 예상 정답 확률 평균'''
+    finish_chapter(db_session, seeded, 1)
+    with db_session() as db:
+        db.add(UserSkill(user_id=seeded['user'], rating=1300, n_answers=30))
+        db.add(LearnQuestionStats(question_id=seeded['q1'], rating=1500))  # q2는 초깃값 1300 (선수 용어 난이도 미지정)
+        easy = LearnQuestion(purpose='challenge', chapter_no=1, qtype='vol_pick', prompt='쉬운 문항', choices=['a', 'b'],
+                             answer='1', explanation='해설', reviewed=True)
+        db.add(easy)
+        db.flush()
+        db.add(LearnQuestionStats(question_id=easy.question_id, rating=1100))
+        db.commit()
+        vol = db.scalars(select(LearnQuestion.question_id).where(LearnQuestion.qtype == 'vol_pick')
+                         .order_by(LearnQuestion.question_id)).all()
+
+    def rates():
+        ch = client.get('/api/challenge/types').json()['chapters'][0]
+        return ch['sets'][0]['expected_rate'], {t['qtype']: t['expected_rate'] for t in ch['types']}
+
+    solve = lambda qid: client.post('/api/challenge/answers', json={'question_id': qid, 'answer': '1'})
+    assert rates() == (0.37, {'vol_pick': 0.63, 'mdd_range': None, 'mcap_order': None, 'limit_event': None})
+    solve(vol[0])  # 초깃값 1300 문항을 맞혀 사용자 점수 1310. 남은 문항은 1100
+    assert rates()[1]['vol_pick'] == 0.77
+    solve(vol[1])
+    assert rates()[1]['vol_pick'] is None
 
 
 def test_set_hides_answer_and_locks_chat(client, db_session, seeded):

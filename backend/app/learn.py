@@ -17,6 +17,7 @@
 - 경험치: 처음 완료할 때 레슨 완료 경험치. 오늘의 레슨이면 연속 달성 주 갱신 (app.xp)
   - 월~일 7일 모두 오늘의 레슨을 완료하면 학습 주간 리더보드 +10점 (app.leaderboard)
   - 응답의 xp_gained는 이 레슨에서 얻은 경험치 (레슨 완료 + 그 레슨 문제 중 기록에 반영된 정답 수 × 정답 경험치)
+- 사용자 점수: 처음 완료한 레슨이면 정답 수로 초기 점수 설정 (app.skill)
 - 배지: 완료할 때마다 조건을 확인해 새 배지 지급, 응답의 new_badges (app.badges)
 
 수료
@@ -43,6 +44,7 @@ from app.errors import AppError
 from app.models import (CoinLedger, LearnChapter, LearnLesson, LearnQuestion, UserLearning, UserLessonProgress,
                         UserWord, UserWordAnswer)
 from app.badges import Badge, award_badges, community_open
+from app.skill import set_first_rating
 from app.store.service import award_badge_coins, award_coins, grant_chapter_items
 from app.leaderboard import WEEK_BONUS, add_point
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
@@ -195,6 +197,7 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         raise AppError(409, 'LESSON_NOT_STARTED', '레슨을 먼저 시작해 주세요')
     first_completion = progress.completed_at is None
     if first_completion:
+        set_first_rating(db, user_id, list(progress.question_ids))
         progress.completed_at = datetime.now(timezone.utc)
         add_xp(db, user_id, XP_LESSON)
         if progress.session_kind == 'today':
