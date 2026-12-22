@@ -2,7 +2,7 @@
 
 # 스톡냥이 (Stock_NyangE)
 
-주식을 거의 해 본 적 없는 초보 투자자가 **오늘의 레슨**으로 챕터별 주식·금융 단어를 5개씩 가볍게 배우고(주식 → 금융 → 공시), **하루 5문제 단어 테스트**(틀린 단어는 맞힐 때까지 다음 날 다시 출제)로 익히며, 배운 단어는 **단어장**에서 다시 보고, **도전** 탭에서 실제 차트·뉴스·공시 데이터로 만든 문제를 풀고, 수료 후에는 홈 탭이 추천하는 **도전 문제**로 복습하고 **업종 대장주 비교**로 배운 내용을 내 종목에 적용해 보는 주식 학습 서비스. 학습 중 궁금한 점은 학습 자료·공시·공식 보도자료를 근거로 답하는 RAG 챗봇에게 질문
+주식을 거의 해 본 적 없는 초보 투자자가 **오늘의 레슨**으로 챕터별 주식·금융 단어를 5개씩 가볍게 배우고(주식 → 금융 → 공시), **하루 5문제 단어 테스트**(틀린 단어는 맞힐 때까지 다음 날 다시 출제)로 익히며, 배운 단어는 **단어장**에서 다시 보고, **도전** 탭에서 실제 차트·공시·보도자료로 만든 문제를 풀고, 수료 후에는 홈 탭이 추천하는 **도전 문제**로 복습하고 **업종 대장주 비교**로 배운 내용을 내 종목에 적용해 보는 주식 학습 서비스. 학습 중 궁금한 점은 학습 자료·공시·공식 보도자료를 근거로 답하는 RAG 챗봇에게 질문
 
 - 이름의 뜻: 고양이 캐릭터 "냥이"가 주식(Stock) 공부를 함께하는 학습 서비스
 - 마스코트: 중절모·동그란 안경·나비넥타이를 한 회색 고양이 "냥이" (`docs/assets/mascot.webp`)
@@ -10,8 +10,6 @@
 - 서비스 URL: (EC2 배포 후 기재)
 
 ## 실행 방법
-
-> 개발이 진행되면 명령어 단위로 채울 예정
 
 ```bash
 # 1. 환경변수 준비
@@ -25,7 +23,7 @@ pip install -r backend/requirements.txt -r pipeline/requirements.txt
 pip install --no-deps -r pipeline/requirements-nodeps.txt   # pykrx (pandas 3과 의존성 선언 충돌)
 alembic upgrade head
 
-# 4. 파이프라인 실행 (daily / weekly / local)
+# 4. 파이프라인 실행 (daily / weekly / community / news / local)
 python pipeline/run_all.py --schedule daily
 ```
 
@@ -63,7 +61,7 @@ docker compose --profile app up -d --build backend frontend
 - 먼저 `alembic upgrade head`로 관리자 테이블(마이그레이션 0002)을 만든 뒤 실행
 - 메뉴: 홈, 사용자 통계, 매출, 버그 제보(앱 버그·문항 신고, 새 제보 수 표시), 문제은행(전체 문항 검수, 회원 화면 미리보기), 용어 사전, 회원 계정, 커뮤니티 관리, 내 계정·감사 기록
 - 컨테이너 없이 직접 실행할 때는 문제은행 미리보기를 먼저 빌드 (`frontend` 폴더에서 `npm run build:preview` → `admin/question_preview/`)
-- 사용자 통계는 회원 앱이 기록하는 활동일(`user_activity_days`)이 있어야 값이 나옴 (backend 로그인 기능 구현 후)
+- 사용자 통계는 회원 앱이 기록하는 활동일(`user_activity_days`)이 있어야 값이 나옴
 
 ```bash
 docker compose --profile admin up -d admin
@@ -144,5 +142,5 @@ npm run dev
 ## 제출 자료
 
 - 기획안: [2조 기획안](<DOCS_SUBMIT/[2조]기획안_AI 데이터 분석_최종프로젝트.docx>)
-- 발표자료: [스톡냥이 발표자료](DOCS_SUBMIT/stock_nyange_presentation_1201.pptx)
-- 수행일지: [11월 4주차](<DOCS_SUBMIT/수행일지/2조_11월4주차_Stock_Canary_수행일지.docx>), [12월 1주차](<DOCS_SUBMIT/수행일지/2조_12월1주차_스톡냥이_수행일지.docx>)
+- 발표자료: [스톡냥이 발표자료](DOCS_SUBMIT/stock_nyange_presentation_1201.pptx), [AI 기능평가 발표자료](<DOCS_SUBMIT/스톡냥이_AI기능평가_발표_구조수정_검정하늘색_최종본.pptx>)
+- 수행일지: [11월 4주차](<DOCS_SUBMIT/수행일지/2조_11월4주차_Stock_Canary_수행일지.docx>), [12월 1주차](<DOCS_SUBMIT/수행일지/2조_12월1주차_스톡냥이_수행일지.docx>), [12월 2주차](<DOCS_SUBMIT/수행일지/2조_12월2주차_스톡냥이_수행일지.docx>), [12월 3주차](<DOCS_SUBMIT/수행일지/2조_12월3주차_스톡냥이_수행일지.docx>)
