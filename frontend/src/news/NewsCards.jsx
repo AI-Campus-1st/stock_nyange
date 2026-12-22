@@ -199,7 +199,7 @@ function NewsDetailModal({ card, onClose }) {
           <div className="news-quiz-action">
             {total > 0 ? (
               <Link to={`/news/${d.brief_id}/quiz`} className="button primary">
-                {allDone ? '결과 다시 보기' : `오늘의 문제 풀기 · ${total}문제`}
+                {allDone ? '문제 다시 보기' : `오늘의 문제 풀기 · ${total}문제`}
               </Link>
             ) : (
               <span className="small news-quiz-badge is-done">

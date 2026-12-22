@@ -2,7 +2,7 @@
 // - 주소: /news/{카드 번호}/quiz. 흐름 화면이라 하단 탭과 챗봇 버튼 없이 헤더 [닫기]
 // - 카드 상세(GET /api/news/{id})의 문항을 한 문제씩 CMP-03으로 풀이 → 결과(E05)
 //   - 이미 푼 문항은 처음 제출한 답과 해설로 보여 주고, 처음 들어올 때는 아직 풀지 않은 첫 문항부터 시작
-//   - 모두 풀었으면 바로 결과 화면 (POP-13 [결과 다시 보기])
+//   - 모두 풀었으면 1번 문항부터 다시 표시 (POP-13과 E05의 [문제 다시 보기])
 // - 채점: POST /api/news/answers. 로그인 사용자가 두 카드의 문제를 모두 풀면 응답의 reward로 토스트와 헤더 보유 코인 갱신
 // - 비로그인: 안내 바(E02)로 로그인 유도. 푼 기록은 서버 세션에 보관했다가 로그인 때 계정으로 옮김 (보상 없음)
 //   - 업종 카드는 로그인 전용이라 401이면 로그인 안내
@@ -51,8 +51,8 @@ function LoadError({ error, onRetry }) {
   return <ErrorState message={error.message} onRetry={onRetry} />
 }
 
-// E05 결과: 맞힌 수 / 문제 수, 문항별 정오, [홈으로]
-function QuizResult({ questions, saved }) {
+// E05 결과: 맞힌 수 / 문제 수, 문항별 정오, [홈으로] [문제 다시 보기]
+function QuizResult({ questions, saved, onReview }) {
   const correct = questions.filter((q) => saved[q.question_id]?.result.result === 'correct').length
   return (
     <>
@@ -78,6 +78,9 @@ function QuizResult({ questions, saved }) {
         <Link to="/home" className="button primary">
           홈으로
         </Link>
+        <button type="button" onClick={onReview}>
+          문제 다시 보기
+        </button>
       </div>
     </>
   )
@@ -104,7 +107,7 @@ export default function NewsQuizPage() {
         })
         const first = data.questions.findIndex((q) => !q.result)
         setSaved(prev)
-        setStep(first === -1 ? data.questions.length : first)
+        setStep(first === -1 ? 0 : first) // -1: 안 푼 문항이 없음(모두 풀었음)
         setLoad({ loading: false, data, error: null })
       })
       .catch((e) => setLoad({ loading: false, data: null, error: e }))
@@ -175,13 +178,19 @@ export default function NewsQuizPage() {
               saved={saved[q.question_id]}
               onSubmit={(answer) => submit(q, answer)}
               onAnswered={(s) => setSaved((prev) => ({ ...prev, [q.question_id]: s }))}
-              onNext={() => setStep(step + 1)}
+              onNext={() => {
+                setStep(step + 1)
+                // 다음 문항도 이미 풀었으면 해설까지 길게 표시되어 스크롤이 아래에 남으므로 맨 위로 올림
+                if (saved[questions[step + 1]?.question_id]) window.scrollTo(0, 0)
+              }}
               nextLabel={step === questions.length - 1 ? '결과 보기' : '다음 문제'}
             />
           </>
         )}
 
-        {questions.length > 0 && finished && <QuizResult questions={questions} saved={saved} />}
+        {questions.length > 0 && finished && (
+          <QuizResult questions={questions} saved={saved} onReview={() => setStep(0)} />
+        )}
       </>
     )
   }
