@@ -803,18 +803,3 @@ export function ProfilePage() {
     </section>
   )
 }
-
-export function NotFoundPage() {
-  return (
-    <section className="page">
-      <Empty
-        title="찾는 화면이 없어요"
-        action={
-          <Link to="/home" className="button primary">
-            홈으로 가기
-          </Link>
-        }
-      />
-    </section>
-  )
-}
