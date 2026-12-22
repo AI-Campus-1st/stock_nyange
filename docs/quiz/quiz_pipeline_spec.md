@@ -3,15 +3,17 @@
 * 요약 명세는 `docs/tech_spec.md` 6-7, 파이프라인 단계는 6-1(9단계 `price_jumps`, 10단계 `build_questions`), 테이블 정의는 `docs/schema.sql`(`learn_questions`, `mart_price_jumps`, `mart_disclosure_labels`)을 따름
 * 출제 기준은 `docs/quiz/quiz.md`의 '문항 난이도'와 ''도전' 탭'을 따름
 * 사람이 작성하는 도전 자료 세트(실제 자료 1건 + 문항 3~5개)는 `docs/quiz/quiz_prod_plan_high.md`의 범위이며 이 문서에서 다루지 않음
+* 구현된 유형은 `jump_cause`와 닫힌 라벨 7개 유형(1장 `limit_event`, 3장 `profit_turn`, `rights_method`, `rights_dilution`, `reduction_type`, `split_type`, `adjust_event`). 닫힌 라벨 유형의 자료·정답·검사 기준은 `docs/tech_spec.md` 6-7 표를 따르며 이 문서에서 다루지 않음
+* 이 문서의 `vol_pick`, `mdd_range`, `mcap_order`, `risk_type`은 설계만 있고 미구현
 * 기준값은 2026-12-08 mock data 시제품 검증(9장)과 문항 검토 결정으로 정함. '(제안)'은 아직 확정되지 않은 값이며 11장에 모아 둠
 
 ## 1. 목표와 범위
 
 | 항목 | 내용 |
 |---|---|
-| 대상 유형 | 1장 `vol_pick`(변동폭 큰 종목), `mdd_range`(최대낙폭 구간), `mcap_order`(시가총액 순서), 3장 `jump_cause`(주가 급변일의 공시), `risk_type`(공시 위험 유형) |
-| 용도 | `purpose = 'challenge'` 도전 문항. 수료자 관심 종목 맞춤 문제(`purpose = 'custom'`, F-40)도 같은 템플릿을 사용 |
-| 생성 주기 | 주 1회 (`run_all.py --schedule weekly`, 6-1의 9·10단계) |
+| 대상 유형 | 구현: 3장 `jump_cause`(주가 급변일의 공시). 미구현: 1장 `vol_pick`(변동폭 큰 종목), `mdd_range`(최대낙폭 구간), `mcap_order`(시가총액 순서), 3장 `risk_type`(공시 위험 유형) |
+| 용도 | `purpose = 'challenge'` 도전 문항 |
+| 생성 주기 | 수동 실행 (`python pipeline/process/build_questions.py --load`). `run_all.py`에는 등록하지 않음 |
 | 산출 | `learn_questions`에 `reviewed = FALSE`로 적재. 사람 검수 후 `reviewed = TRUE`인 문항만 출제 |
 | 1차 목표 | 1장·3장 검수 완료 문항 각 30개 이상 (`docs/guide/기획안_스톡냥이_v4.md` 담당별 산출물) |
 
@@ -22,9 +24,9 @@
 | ① 입력 준비 | 시세·지수·업종·공시·공시 라벨 적재 확인 | `raw_prices`, `raw_indicators`(`KS11`), `stock_sectors`, `raw_disclosures`, `mart_disclosure_labels` | - |
 | ② 급변일 탐지 | 급변일과 원인 후보 공시 연결 (5장) | `raw_prices`, `raw_indicators`, `raw_disclosures`, `mart_disclosure_labels` | `mart_price_jumps` |
 | ③ 후보 생성 | 유형별 정답·오답 보기·제시 자료·해설 생성 (4장) | ①, ② | 문항 후보 |
-| ④ 자동 검사 | 유형별 검사와 공통 검사 (6장). 오류가 있는 후보는 적재하지 않고 탈락 사유를 실행 기록에 남김 | 문항 후보 | `auto_check` |
+| ④ 자동 검사 | 유형별 검사와 공통 검사 (6장). 오류가 있는 후보는 적재하지 않고 탈락 사유를 출력 | 문항 후보 | `auto_check` |
 | ⑤ 적재 | `question_key` 기준 upsert, `reviewed = FALSE` (8장) | 검사 통과 후보 | `learn_questions` |
-| ⑥ 사람 검수 | 검수 화면 또는 스프레드시트 내보내기로 승인 | `learn_questions` | `reviewed = TRUE`, 검수자·검수일 |
+| ⑥ 사람 검수 | 관리자 웹 문제은행에서 승인 | `learn_questions` | `reviewed = TRUE`, 검수자·검수일 |
 | ⑦ 출제·품질 기록 | 도전 탭 출제, 정답률·이의 신고 집계 | `user_challenge_attempts` | `docs/experiments.md` |
 
 ## 3. 공통 기준
@@ -133,9 +135,9 @@
 | 항목 | 명세 |
 |---|---|
 | 사례 | `mart_price_jumps`에서 `usable = TRUE`인 급변일 (5장) |
-| 제시 자료 | 종목 차트(급변일 표시). 급변 사실이나 방향은 질문문·자료 글에 적지 않음 |
+| 제시 자료 | 종목 차트(급변일 앞 40거래일 ~ 뒤 20거래일, 급변일 표시). 급변 사실이나 방향은 질문문·자료 글에 적지 않음 |
 | 정답 | `mart_price_jumps.cause_rcept_no` 공시의 보고서명 |
-| 오답 | 같은 종목의 급변일 전후 20거래일 안에 접수된 공시 중 위험 유형이 "해당 없음"인 공시 3건. 3건 미만이면 후보 폐기 |
+| 오답 | 같은 종목의 급변일 전후 20거래일 안, 원인 후보 구간 밖에 접수된 공시 중 오답 가능 공시(`mart_disclosure_labels.use_type = 'distractor'`) 3건. 정정 표시를 뗀 보고서명이 같으면 하나만 사용. 3건 미만이면 후보 폐기 |
 | 자동 검사 | `usable = TRUE`, 오답 공시 3건 확보 |
 | 질문문 | <종목> 차트에 표시한 날 발표되었을 것으로 추측되는 공시로 적절한 것은? |
 | 묻는 개념 | 차트의 움직인 방향, 위험 공시의 종류, 각 공시가 주가에 미치는 영향 |
@@ -170,10 +172,10 @@
 | 항목 | 명세 |
 |---|---|
 | 급변일 | 일 수익률 절댓값 ≥ 그 종목 직전 120거래일 일 변동성 × 3 |
-| 제외 | KOSPI(`KS11`) 일 수익률 절댓값 2% 이상인 날, 분할·병합일(3장 판별 기준), 권리락일, 거래정지 직후 첫 거래일 |
+| 제외 | KOSPI(`KS11`) 일 수익률 절댓값 2% 이상인 날, 분할·병합일(3장 판별 기준), 권리락일, 거래정지 직후 첫 거래일, 가격제한폭(30%)을 넘게 움직인 날 |
 | 원인 후보 구간 | 전 거래일 15:30 초과 ~ 급변일 15:30 미만에 접수된 위험 유형 공시. 사이에 휴일이 있으면 휴일 접수 공시도 시각과 관계없이 포함 |
-| 원인 후보 라벨 | 위험 유형이 "해당 없음"이 아닌 라벨. 라벨의 검수 완료는 조건으로 두지 않고 문항 단위 검수로 대신함 (`evidence.cause`에 `label_model`, `label_reviewed` 기록, `docs/tech_spec.md` 6-7) |
-| 사용 가능 | 제외 조건에 해당하지 않고 원인 후보가 정확히 1건일 때 `usable = TRUE`, `cause_rcept_no` 기록 |
+| 원인 후보 라벨 | `use_type = 'risk'`인 라벨 (보고서명·본문 규칙 판정, 사람 검수 순으로 적용). 라벨의 검수 완료는 조건으로 두지 않고 문항 단위 검수로 대신함 (`evidence.cause`에 `label_model`, `label_reviewed` 기록, `docs/tech_spec.md` 6-7) |
+| 사용 가능 | 제외 조건에 해당하지 않고 원인 후보가 정확히 1건이며 판정이 남은 공시가 없고 오답 공시가 3건 이상일 때 `usable = TRUE`, `cause_rcept_no` 기록 |
 | 기록 | 사용 불가 급변일도 `candidate_count`와 함께 저장 (재생성·분석용) |
 
 * `raw_disclosures`(DART)에는 접수일(`rcept_dt`)만 있고 접수 시각이 없어, KIND 공시 상세검색의 분 단위 접수 시각으로 보완 (`pipeline/collect/kind_disclosure_times.py`)
@@ -214,14 +216,14 @@
 
 | 열 | 값 |
 |---|---|
-| `question_key` | `R<챕터>-<사례 키에서 유형 접두어와 콜론을 하이픈으로 바꾼 값>` (제안, 60자 이내). 예: `R3-jump-005930-2024-08-05` |
-| `purpose` | `challenge` (맞춤 문제는 `custom`) |
+| `question_key` | `R<챕터>-<유형 약칭>-<사례 식별값>` (60자 이내). 예: `R3-jump-005930-2024-08-05` |
+| `purpose` | `challenge` |
 | `qtype`, `chapter_no`, `subcategory`, `level`, `stage`, `prereq_terms` | 3·4장 |
 | `prompt`, `choices`, `answer`, `explanation` | 템플릿 결과. `answer`는 정답 번호 |
 | `materials` | 차트 지정(종목, 기간, 표시일)과 풀이용 표 |
 | `evidence` | 정답 산출 값 (변동성, 낙폭, 시가총액, 접수번호 등) |
 | `case_key` | 4장 사례 키 (같은 사례 재출제 간격 관리) |
-| `stock_code` | 맞춤 문제 대상 종목 |
+| `stock_code` | NULL (사용하지 않음) |
 | `generator`, `rule_version`, `auto_check` | 3장, 6장 |
 
 `materials` 예시 (`vol_pick`)
@@ -260,9 +262,8 @@
 
 ## 8. 적재·검수·출제
 * 적재: `question_key` 기준 upsert. 내용이 바뀌지 않았고 검수 기록이 있으면 검수 상태 유지 (`word_questions.py`, `challenge_sets.py`와 같은 규칙)
-* 검수: 관리자 웹 검수 화면 또는 스프레드시트 내보내기. 검수자·검수일 기록
-* 맞춤 문제(F-40)는 템플릿 자동 검사만 통과하면 출제하고 표본 검수 (제안, `docs/tech_spec.md` 6-6)
-* 출제: 같은 `case_key`는 같은 사용자에게 30일 안에 다시 내지 않음 (제안, `docs/tech_spec.md` 6-6)
+* 검수: 관리자 웹 문제은행. 검수자·검수일 기록
+* 출제: 같은 `case_key`는 같은 사용자에게 30일 안에 다시 내지 않음 (`docs/tech_spec.md` 6-6)
 * 품질 기록: 유형별 자동 생성 건수, 자동 검사 통과율, 검수 통과율, 사용자 정답률, 이의 신고 건수를 `docs/experiments.md`에 기록. 정답률 95% 이상 또는 20% 이하 문항은 재검토
 
 ## 9. 기준값 근거 (mock data 시제품 검증, 2026-12-08)
@@ -281,15 +282,15 @@
 
 ## 10. 구현 범위와 진행 순서
 
-| 단계 | 내용 | 산출물 |
-|---|---|---|
-| 0 | 선행 단계: 공시 위험 유형 분류(6-1의 6단계 `classify_disclosures`)와 라벨 검수 | `mart_disclosure_labels` |
-| 1 | 급변일 탐지 | `pipeline/process/price_jumps.py`, `mart_price_jumps` |
-| 2 | 1장 3개 유형 생성·자동 검사·적재 | `pipeline/process/build_questions.py` |
-| 3 | 3장 2개 유형 생성 (0·1단계 이후) | 같은 모듈 |
-| 4 | `run_all.py` weekly에 `price_jumps`, `build_questions` 등록 | `pipeline/run_all.py` |
-| 5 | 검수 화면, 도전 API(`/api/challenge/questions`, `/api/challenge/answers`), 차트·표 렌더링 | `admin/`, `backend/`, `frontend/` |
-| 6 | 실데이터로 통과율·검수 통과율 확인 후 기준값 조정 | `docs/experiments.md` |
+| 단계 | 내용 | 산출물 | 상태 |
+|---|---|---|---|
+| 0 | 선행 단계: 공시 위험 유형 라벨 | `mart_disclosure_labels` | 규칙 판정 완료 (`disclosure_rule_labels.py`, `load_realdata_inputs.py labels`). LLM 분류(6-1의 6단계 `classify_disclosures`)는 미구현 |
+| 1 | 급변일 탐지 | `pipeline/process/price_jumps.py`, `mart_price_jumps` | 완료 (수동 실행) |
+| 2 | 1장 3개 유형(`vol_pick`, `mdd_range`, `mcap_order`) 생성·자동 검사·적재 | `pipeline/process/build_questions.py` | 미구현 |
+| 3 | 3장 2개 유형 생성 (0·1단계 이후) | 같은 모듈 | `jump_cause` 완료, `risk_type` 미구현 |
+| 4 | `run_all.py` weekly에 `price_jumps`, `build_questions` 등록 | `pipeline/run_all.py` | 미등록 (수동 실행) |
+| 5 | 검수 화면, 도전 API(`/api/challenge/questions`, `/api/challenge/answers`), 차트·표 렌더링 | `admin/`, `backend/`, `frontend/` | 완료 |
+| 6 | 실데이터로 통과율·검수 통과율 확인 후 기준값 조정 | `docs/experiments.md` | `jump_cause` 생성·자동 검사 통과 건수만 기록 (Q-01) |
 
 * 단계마다 단위 테스트(`tests/`)를 함께 작성. mock data 시제품의 검증 항목을 테스트로 옮김
 * DB 적재는 로컬 DB에서 먼저 시험하고 사용자 승인 후 서버 DB에 반영 (`CLAUDE.md` 9절)

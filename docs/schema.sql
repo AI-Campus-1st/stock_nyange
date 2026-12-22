@@ -288,11 +288,12 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면 근거
+-- 업종 대장주 비교 (F-33): sector_trend 단계가 매일 적재. 수료 보상 종목 목록(reward_options 단계)이 업종별 1위를 사용
+-- - 관심 종목 비교 화면의 대장주는 이 표가 아니라 stock_sectors의 시가총액으로 조회할 때 계산 (내 종목 제외)
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
-    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
-    sector_name     TEXT         NOT NULL,            -- 한국거래소 업종분류 현황의 업종명
+    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 분류는 두 시장 공통, 대장주는 시장별로 따로 묶음)
+    sector_name     TEXT         NOT NULL,            -- 한국거래소 KRICS 중분류명
     rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위 (보통주)
     stock_code      VARCHAR(12)  NOT NULL,
     market_cap      NUMERIC(20, 0) NOT NULL,
@@ -301,7 +302,7 @@ CREATE TABLE mart_sector_leaders (
     PRIMARY KEY (base_date, market, sector_name, rank)
 );
 
--- 종목 -> 업종 대응표 (F-33): 한국거래소 업종분류 현황 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
+-- 종목 -> 업종 대응표 (F-33): 한국거래소 KRICS 중분류 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
 CREATE TABLE stock_sectors (
     base_date       DATE         NOT NULL,
     stock_code      VARCHAR(12)  NOT NULL,

@@ -8,8 +8,8 @@
 | 항목 | 내용 |
 |---|---|
 | 작업 | 용어 사전의 자료 빈도 상위 용어부터 레슨 단위(용어 5개)로 하수·중수 문항 작성, 자동 검사, DB 적재 |
-| 다음 배치 | 1장 주식·시장 자료 빈도 6~10위: 시가, 체결, 매수, 종가, 조정 (1~5위 코스피·주식·지수·코스닥·상장은 파일럿으로 완료) |
-| 이후 배치 | 같은 방식으로 1장 다음 순위 → 2장 금융·경제 → 3장 기업·공시. 배치마다 사용자에게 결과를 보고하고 다음 배치 진행 여부 확인 |
+| 현재 상태 | 출제 대상(T) 481행 전체의 문항 작성 완료 (1장 642개, 2장 608개, 3장 661개) |
+| 다음 배치 | 용어 사전에 출제 대상 용어가 추가되면 아래 SQL로 문항이 없는 용어를 확인해 레슨 단위로 진행. 배치마다 사용자에게 결과를 보고하고 다음 배치 진행 여부 확인 |
 | 산출물 | `shared/word_questions/<챕터 파일>.jsonl`에 문항 추가, `shared/glossary_terms.csv`의 `최고 수준` 칼럼 지정, DB 적재 |
 | 하지 않는 것 | 검수 확정(`reviewed = true`)은 사람이 함. RAG 임베딩(`rag_index.py`)은 OpenAI API 비용이 들므로 사용자 허락 없이 실행하지 않음 |
 
@@ -18,7 +18,7 @@
 
 ```sql
 SELECT g.term, g.frequency, g.max_level FROM glossary g
-WHERE g.category = '주식·시장'
+WHERE g.quiz_target AND g.category = '주식·시장'
   AND NOT EXISTS (SELECT 1 FROM learn_questions q WHERE q.term = g.term AND q.term_category = g.category)
 ORDER BY g.frequency DESC NULLS LAST LIMIT 5;
 ```
@@ -26,8 +26,8 @@ ORDER BY g.frequency DESC NULLS LAST LIMIT 5;
 ## 2. 작업 전 준비
 
 ### 환경
-* Windows, 저장소 루트 `C:\Users\kevin\workspace\finance_final_prj`
-* 브랜치: `feat/137-word-questions` (Issue #137). 다른 브랜치에서 시작하면 아래 스크립트·마이그레이션이 없으므로 사용자에게 확인
+* Windows, 저장소를 clone한 폴더의 루트에서 실행
+* 브랜치: 작업 Issue를 먼저 만들고 최신 `develop`에서 새 브랜치 생성 (사용자 허락 후)
 * DB: Docker의 `finance_final_prj-db-1` (pgvector/pg16, `127.0.0.1:5432`). 꺼져 있으면 사용자에게 Docker 실행 요청
 * Python 가상환경: 저장소 루트 `.venv`가 없으면 생성 후 의존성 설치
 
@@ -39,7 +39,7 @@ python -m venv .venv
 * 한글 출력이 깨지면 실행 전 환경변수 `PYTHONIOENCODING=utf-8` 지정
 
 ### DB 상태 확인
-* 마이그레이션이 최신이어야 함(용례 후보 풀 0005 포함): `.venv\Scripts\alembic current` → `0006 (head)`. 아니면 `.venv\Scripts\alembic upgrade head`
+* 마이그레이션이 최신이어야 함: `.venv\Scripts\alembic current` 출력에 `(head)` 표시. 아니면 `.venv\Scripts\alembic upgrade head`
 * 용어 사전과 챕터가 적재되어 있어야 함: 비어 있으면 `.venv\Scripts\python pipeline/collect/load_raw.py chapters glossary`
 * 보도자료를 새로 적재했거나 오래 쉬었다면 용례 후보를 먼저 갱신 (3장 ②)
 
@@ -57,7 +57,7 @@ python -m venv .venv
   * 처음 검색하는 용어는 최근 자료부터, 이미 검색한 용어는 새 자료만 검색
 * 용어가 다른 단어의 일부로 걸리는 경우가 보이면 `extract_term_examples.py`의 `PART_OF`에 추가하고 다시 `scan --full`
   * 이미 저장된 잘못된 후보는 `scan --full`로 지워지지 않으므로 `reject`로 탈락 처리
-  * 다음 배치를 시험 검색해 확인한 사례 (2026-12-03, 시험 후보는 삭제함). `scan` 전에 `PART_OF`부터 보완 권장
+  * 용어가 다른 단어의 일부로 걸린 사례. `scan` 전에 `PART_OF`부터 보완 권장
     * '시가': '증시가'(증시 + 조사 '가'), '시가총액', '시가하락'(時價, 시장 가격)이 대부분. 시가(그날 처음 거래된 가격) 뜻의 문장은 드묾
     * '조정': '정책조정회의', '전환가액 조정'(공시)이 많음. 주가 조정(하락) 뜻의 문장만 사용
   * 같은 글자가 다른 뜻으로 쓰인 문장(예: 시가 = 時價)은 `PART_OF`로 거를 수 없으므로 `reject`
