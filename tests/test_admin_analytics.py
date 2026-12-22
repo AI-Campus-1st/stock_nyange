@@ -88,3 +88,12 @@ def test_refresh_state():
     assert an.refresh_state('daily', 'running', None, now) == '갱신 지연'
     assert an.refresh_state('weekly', 'success', now - timedelta(days=6), now) == '정상'
     assert an.refresh_state('local', 'success', now - timedelta(days=30), now) == '수동 실행'
+
+
+def test_stop_point_follows_mixed_order():
+    '''1·2장은 이어진 순번으로 섞여 있어 순번이 큰 레슨이 멈춘 지점. 3장은 순번이 1이어도 가장 뒤'''
+    done = [{'chapter_no': c, 'seq': s, 'learned_on': date(2026, 12, 1), 'completed_at': 1} for c, s in ((1, 1), (2, 2), (1, 3))]
+    life = {'span_days': 5}
+    assert an.churn_flags(life, done, {}, {})[1] == (1, 3)
+    done.append({'chapter_no': 3, 'seq': 1, 'learned_on': date(2026, 12, 1), 'completed_at': 1})
+    assert an.churn_flags(life, done, {}, {})[1] == (3, 1)

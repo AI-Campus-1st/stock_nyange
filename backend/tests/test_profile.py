@@ -27,7 +27,7 @@ def test_profile_before_learning(user, db_session):
     assert (p.graduated, p.study_days, p.level, p.xp, p.recent_badge, p.badges_earned) == (False, 0, 1, 0, None, 0)
     assert p.week.done_days == 0
     assert [(c.chapter_no, c.status, c.correct, c.total, c.lessons_done, c.lessons_total) for c in p.chapters] == [
-        (1, 'open', 0, 8, 0, 2), (2, 'locked', 0, 1, 0, 1)]
+        (1, 'open', 0, 8, 0, 2), (2, 'open', 0, 1, 0, 1)]
 
 
 def test_profile_after_two_days(user, db_session):

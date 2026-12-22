@@ -65,7 +65,7 @@ function LessonChapter({ ch, expanded, onToggle }) {
         <div id={bodyId}>
           {ch.status === 'locked' ? (
             <p className="panel panel-soft lock-text small">
-              <IconLock /> {ch.chapter_no - 1}장 레슨을 모두 완료하면 열려요
+              <IconLock /> 1·2장 레슨을 모두 완료하면 열려요
             </p>
           ) : (
             <ul className="list">

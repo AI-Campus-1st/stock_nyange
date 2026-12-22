@@ -134,6 +134,11 @@ def cohort_retention(users, activity, today, weeks=8):
 # ---------------------------------------------------------------------------
 
 
+def lesson_order(chapter_no, seq):
+    '''배우는 순서: 1·2장은 이어진 seq로 섞여 있고 3장은 그 뒤 (backend app/learn.py LESSON_ORDER)'''
+    return chapter_no not in (1, 2), seq, chapter_no
+
+
 def churn_flags(life, lessons, words, learning):
     '''이탈 회원 1명의 이탈 직전 행동 표시
 
@@ -148,7 +153,7 @@ def churn_flags(life, lessons, words, learning):
     if life['span_days'] <= 3:
         flags.append('short_use')
     if lessons:
-        last_started = max(lessons, key=lambda x: (x['learned_on'], x['chapter_no'], x['seq']))
+        last_started = max(lessons, key=lambda x: (x['learned_on'], *lesson_order(x['chapter_no'], x['seq'])))
         if last_started['completed_at'] is None:
             flags.append('stopped_mid_lesson')
     answered = words.get('correct', 0) + words.get('wrong', 0)
@@ -158,7 +163,7 @@ def churn_flags(life, lessons, words, learning):
         flags.append('retry_pile')
     if learning.get('completed_on'):
         flags.append('after_course')
-    stop = max(((x['chapter_no'], x['seq']) for x in done), default=None)
+    stop = max(((x['chapter_no'], x['seq']) for x in done), key=lambda s: lesson_order(*s), default=None)
     return flags, stop
 
 
@@ -177,7 +182,7 @@ def churn_analysis(life_rows, lessons_by_user, words_by_user, learning_by_user):
     flag_rows = [{'이탈 직전 행동': CHURN_FLAGS[k], '회원 수': flag_counts.get(k, 0),
                   '이탈 회원 중 비율': round(flag_counts.get(k, 0) / len(churned), 2) if churned else 0.0} for k in CHURN_FLAGS]
     stop_rows = sorted(({'멈춘 지점': '완료 레슨 없음' if s is None else f'{s[0]}장 {s[1]}번째 레슨', '회원 수': n,
-                         '_key': (-1, -1) if s is None else s} for s, n in stops.items()), key=lambda x: x['_key'])
+                         '_key': (False, -1, -1) if s is None else lesson_order(*s)} for s, n in stops.items()), key=lambda x: x['_key'])
     for row in stop_rows:
         row.pop('_key')
     return flag_rows, stop_rows, detail
