@@ -1,7 +1,7 @@
-// 하단 탭 페이지 (SCR-01 홈, SCR-04 도전, SCR-08 프로필). SCR-03 단어장은 words/WordsPage.jsx
-// - 프로필 탭 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
+// 학습 탭(SCR-01), 도전 탭(SCR-04), 프로필 화면(SCR-08). 홈 탭(SCR-14)은 HomePage.jsx, 단어장 탭(SCR-03)은 words/WordsPage.jsx
+// - 프로필 화면 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
-// - 학습 탭은 학습 홈 API, 프로필 탭은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
+// - 학습 탭은 학습 홈 API, 프로필 화면은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
 //   학습 탭 수료 후 카드의 추천 도전 문제는 도전 목록 API에서 고름 (learn/learnHome.js, challenge/challengeItems.js)
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -20,7 +20,6 @@ import LessonChapterList from '../learn/LessonChapterList.jsx'
 import LeaderboardCard from '../leaderboard/LeaderboardCard.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import MascotAvatar from '../store/MascotAvatar.jsx'
-import NewsCards from '../news/NewsCards.jsx'
 import SectorPickModal from '../news/SectorPickModal.jsx'
 import { trendLine, useWatchSummary } from '../watchlist/watchSummary.js'
 import RequireLogin from './RequireLogin.jsx'
@@ -28,7 +27,7 @@ import RequireLogin from './RequireLogin.jsx'
 // 차트 라이브러리(recharts)는 수료 후 모의 계좌 카드에서만 쓰므로 따로 불러옴 (첫 화면 번들 크기 유지)
 const AccountChart = lazy(() => import('../graduation/AccountChart.jsx'))
 
-/* ---------- SCR-01 홈 탭 ---------- */
+/* ---------- SCR-01 학습 탭 ---------- */
 
 // SCR-01-E04 주간 목표: 냥이 인사 + "이번 주 학습 목표" + 큰 숫자 N/5일 + 5칸 막대
 function WeeklyGoalCard({ week, lessonDone }) {
@@ -169,7 +168,7 @@ function GraduatedCard({ info }) {
 
 // SCR-01-E06 모의 계좌·관심 종목 카드 (수료 후, E03 아래)
 // - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
-// - 두 버튼 모두 프로필 탭(SCR-08)으로 이동
+// - 두 버튼 모두 프로필 화면(SCR-08)으로 이동
 // - 바탕은 연보라(block-lilac), 버튼은 검은색(primary). 위 추천 카드(연두)와 구분
 function GraduatedLinksCard({ info }) {
   const account = info.account?.stock ? info.account : null
@@ -193,29 +192,25 @@ export function LearnPage() {
   const { isLoggedIn, trialRecord } = useAuth()
   const { data, loading, error, reload } = useLearnHome(isLoggedIn)
 
-  // 맨 위 오늘의 뉴스 카드(E08·E09)는 학습 홈과 따로 불러오므로 학습 홈이 실패해도 표시
-  const news = <NewsCards isLoggedIn={isLoggedIn} />
-  if (loading) return <section className="page"><h1 className="page-title">홈</h1>{news}<Loading lines={4} /></section>
-  if (error) return <section className="page"><h1 className="page-title">홈</h1>{news}<ErrorState message={error} onRetry={reload} /></section>
+  if (loading) return <section className="page"><h1 className="page-title">학습</h1><Loading lines={4} /></section>
+  if (error) return <section className="page"><h1 className="page-title">학습</h1><ErrorState message={error} onRetry={reload} /></section>
 
   // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
   // - 체험을 마쳤으면(trialRecord) 첫 방문 카드 대신 체험 완료 카드 (screen_spec SCR-01 상태)
   if (!isLoggedIn) {
     return (
       <section className="page">
-        <h1 className="page-title">홈</h1>
-        {news}
+        <h1 className="page-title">학습</h1>
         {trialRecord ? <TrialDoneCard record={trialRecord} /> : <TodayLessonCard lesson={data.todayLesson} trial />}
       </section>
     )
   }
 
-  // 순서: E08·E09 오늘의 뉴스 → E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도
-  // 수료 후는 뉴스 카드 → E03 → E06
+  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도
+  // 수료 후는 E03 → E06
   return (
     <section className="page">
-      <h1 className="page-title">홈</h1>
-      {news}
+      <h1 className="page-title">학습</h1>
       {data.graduated ? (
         <>
           <GraduatedCard info={data.afterGraduation} />
@@ -449,7 +444,7 @@ export function ChallengePage() {
   )
 }
 
-/* ---------- SCR-08 프로필 탭 ---------- */
+/* ---------- SCR-08 프로필 화면 ---------- */
 
 const STATUS_LABEL = { done: '완료', current: '진행 중', locked: '잠김' }
 
@@ -698,10 +693,10 @@ function ProfileSections({ data, user }) {
             </li>
           ))}
         </ol>
-        {/* 레슨 목록과 다시 보기는 홈 탭(SCR-01-E07)에 있음 */}
+        {/* 레슨 목록과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
         <div className="panel-foot">
           <Link to="/learn" className="button small-button">
-            홈으로
+            학습으로
           </Link>
         </div>
       </article>
@@ -815,7 +810,7 @@ export function NotFoundPage() {
       <Empty
         title="찾는 화면이 없어요"
         action={
-          <Link to="/learn" className="button primary">
+          <Link to="/home" className="button primary">
             홈으로 가기
           </Link>
         }

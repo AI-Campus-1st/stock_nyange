@@ -12,7 +12,7 @@
 - 차트: 기간 시작일을 0%로 둔 누적 수익률. 시세 없는 날은 null
 - 로그인 사용자 중 수료 사용자만 (403 COURSE_NOT_COMPLETED)
 - 관심 종목 업종 요약(GET /api/me/watchlist/sector-trends): 관심 종목 목록에 업종 트렌드(mart_sector_trend, 시장 대비)와
-  위 규칙의 내 종목 vs 대장주 비교를 붙여 응답 (프로필 탭 관심 종목, SCR-08-E07)
+  위 규칙의 내 종목 vs 대장주 비교를 붙여 응답 (프로필 화면 관심 종목, SCR-08-E07)
 - 오류: 6자리 숫자가 아니거나 시세·고유번호 어디에도 없는 종목 404 STOCK_NOT_FOUND, 업종 대응표에 없는 종목 404 SECTOR_NOT_FOUND
 '''
 

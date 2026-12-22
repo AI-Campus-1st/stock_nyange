@@ -1,7 +1,7 @@
 // SCR-09 계정
 // - 비로그인: 체험 모드 안내, [로그인] [가입] → POP-01
 // - 로그인: 닉네임, [비밀번호 변경](POP-11) [버그 제보](POP-09) [로그아웃] [회원탈퇴](POP-03)
-// - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 학습 탭
+// - 로그인 성공 후: 임시 비밀번호면 POP-08 → 체험 기록이 있으면 POP-02 → 홈 탭
 // - 주소에 ?auth=login 또는 ?auth=signup이 있으면 POP-01을 바로 열기 (체험 안내 바 [로그인하고 저장] 등)
 // - 새 비밀번호 설정이 필요한 상태로 들어오면(새로고침 등) POP-08을 임시 비밀번호 입력란과 함께 열기
 // - 개발 모드 패널(개발 서버에서만): 학습 상태 예시 전환, 수료 화면(SCR-05) 진입, 챗봇 예시 답변 사용 여부, 단어장 빈 상태 보기
@@ -55,10 +55,10 @@ export default function AccountPage() {
 
   const close = () => setModal(null)
 
-  // 로그인 뒤 남은 단계로 진행: 체험 기록이 있으면 POP-02, 없으면 홈 탭(SCR-01)
+  // 로그인 뒤 남은 단계로 진행: 체험 기록이 있으면 POP-02, 없으면 홈 탭(SCR-14)
   function afterLogin(trial) {
     if (trial) setModal({ type: 'trial', record: trial })
-    else navigate('/learn')
+    else navigate('/home')
   }
 
   function handleLoggedIn({ nickname, mustChangePassword, password }) {
@@ -71,7 +71,7 @@ export default function AccountPage() {
 
   function handleTrialDone(saved) {
     clearTrial()
-    navigate('/learn')
+    navigate('/home')
     if (saved) {
       reloadWallet() // 이관하며 지급한 코인을 헤더에 반영
       showToast('체험 기록을 저장했어요')
@@ -87,12 +87,12 @@ export default function AccountPage() {
     }
     setBusy(false)
     logOut()
-    navigate('/learn')
+    navigate('/home')
   }
 
   function handleWithdrawn() {
     logOut()
-    navigate('/learn')
+    navigate('/home')
     showToast('탈퇴했어요. 그동안 함께해 주셔서 고마워요')
   }
 
@@ -169,7 +169,7 @@ export default function AccountPage() {
             />
             단어장 빈 상태 보기 (예시 단어 숨김)
           </label>
-          {/* 학습 API 연동 전: 학습·도전·프로필 탭의 예시 데이터 상태 전환 */}
+          {/* 학습 API 연동 전: 학습·도전·프로필 화면의 예시 데이터 상태 전환 */}
           <fieldset className="stage-switch">
             <legend className="small">학습 상태 미리보기 (예시 데이터)</legend>
             <div className="chips">

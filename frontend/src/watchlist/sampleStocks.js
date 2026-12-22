@@ -1,5 +1,5 @@
 // 종목 검색 개발 모드 예시 (종목 검색 API 구현 전)
-// - 서버 DB stock_sectors 2026-12-02 기준 시가총액 상위 KOSPI 40·KOSDAQ 20종목 + 프로필 탭 예시 종목 (읽기 전용 조회 스크립트로 생성)
+// - 서버 DB stock_sectors 2026-12-02 기준 시가총액 상위 KOSPI 40·KOSDAQ 20종목 + 프로필 화면 예시 종목 (읽기 전용 조회 스크립트로 생성)
 // - 필드: code(6자리 코드), name(종목명), market(시장), sector(KRICS 중분류명)
 
 export const SAMPLE_STOCKS_BASE_DATE = '2026-12-02'

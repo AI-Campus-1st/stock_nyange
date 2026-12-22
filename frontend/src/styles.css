@@ -113,8 +113,11 @@ button.promo:hover { background: #e7c2c2; }
 button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
 button.link { min-height: 0; padding: 0 4px; border: none; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .button { justify-self: start; }
-.account-button { color: var(--ink); }
+.account-button, .profile-button { color: var(--ink); }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: none; border-radius: 50%; background: var(--surface-soft); }
+.profile-button { position: relative; }
+.profile-button[aria-current='page'] { background: var(--primary); color: var(--on-primary); }
+.profile-button .tab-lock { right: 0; bottom: 0; }
 
 input {
   font: inherit;
@@ -145,7 +148,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
   background: var(--canvas);
   border-bottom: 1px solid var(--hairline);
 }
-/* 헤더 오른쪽: 보유 코인(SCR-00-E08) + 계정 버튼 */
+/* 헤더 오른쪽: 보유 코인(SCR-00-E08) + 프로필 버튼(SCR-00-E09) + 계정 버튼 */
 .header-right { display: flex; align-items: center; gap: var(--space-xs); margin-left: auto; }
 .coin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); background: var(--block-cream); font-weight: 700; font-variant-numeric: tabular-nums; transition: transform 0.2s ease; }
 .coin-chip .coin { width: 16px; height: 16px; }
@@ -153,7 +156,11 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .coin-chip-link { color: var(--ink); text-decoration: none; }
 .coin-chip-link:hover { background: #ecdfbd; }
 .coin-chip-link:active { transform: scale(0.97); }
-.brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 1.125rem; font-weight: 700; color: var(--ink); text-decoration: none; }
+.brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 1.125rem; font-weight: 700; white-space: nowrap; color: var(--ink); text-decoration: none; }
+/* 아주 좁은 화면(360px 미만): 헤더 버튼 자리가 모자라 서비스명 글자를 숨기고 냥이 그림만 표시 (화면 낭독기는 그대로 읽음) */
+@media (max-width: 359px) {
+  .brand strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .trial-bar {
   display: flex;
   align-items: center;
@@ -202,6 +209,13 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 .tab-icon { position: relative; display: grid; place-items: center; width: 56px; height: 32px; border-radius: var(--radius-pill); transition: background-color 0.15s ease; }
 .tab[aria-current='page'] { font-weight: 700; }
 .tab[aria-current='page'] .tab-icon { background: var(--primary); color: var(--on-primary); }
+/* [홈]: 가운데 탭. 검은 원에 흰 아이콘(다른 탭과 색 반전)으로 크게, 탭 바 위로 조금 나오게 표시
+   - 원 높이 56px + 아래 여백 4px에서 28px을 위로 올려 자리는 다른 탭 아이콘(32px)과 같게 차지하므로 글자 높이가 맞음
+   - 지금 보는 탭이면 흰 틈을 두고 검은 테두리를 한 겹 더 표시 */
+.tab-home .tab-icon { height: 56px; margin: -28px 0 4px; border-radius: 50%; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 4px var(--canvas); }
+.tab-home .tab-icon svg { width: 30px; height: 30px; }
+.tab-home:hover .tab-icon { background: #222222; }
+.tab-home[aria-current='page'] .tab-icon { box-shadow: 0 0 0 3px var(--canvas), 0 0 0 5px var(--primary); }
 .tab-lock { position: absolute; right: 6px; bottom: -2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
 
 /* SCR-00-E07 플로팅 챗봇 버튼 (하단 탭 바로 위 오른쪽, 원형) */
@@ -548,8 +562,8 @@ button.danger:hover { background: #ebb8a2; }
 .check-list .toggle { font-size: 0.875rem; align-items: flex-start; }
 .counter { margin: 0; text-align: right; }
 
-/* 토스트: 하단 탭 바로 위 가운데, 검정 알약 */
-.toast-area { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60; display: flex; justify-content: center; pointer-events: none; padding: 0 var(--space-md); }
+/* 토스트: 하단 탭 바로 위 가운데(위로 나온 [홈] 버튼과 겹치지 않는 높이), 검정 알약 */
+.toast-area { position: fixed; left: 0; right: 0; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 60; display: flex; justify-content: center; pointer-events: none; padding: 0 var(--space-md); }
 .toast { margin: 0; padding: 12px 20px; max-width: 420px; border-radius: var(--radius-pill); background: var(--primary); color: var(--on-primary); font-weight: 600; box-shadow: var(--elev-2); animation: toast-in 0.2s ease-out; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
