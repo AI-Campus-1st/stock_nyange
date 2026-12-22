@@ -11,6 +11,16 @@ const base = {
   'aria-hidden': true,
 }
 
+export function IconHome(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3 11.5L12 4l9 7.5" />
+      <path d="M5.5 9.5V20h13V9.5" />
+      <path d="M10 20v-5.5h4V20" />
+    </svg>
+  )
+}
+
 export function IconLearn(props) {
   return (
     <svg {...base} {...props}>

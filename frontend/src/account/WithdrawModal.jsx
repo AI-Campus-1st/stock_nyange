@@ -1,7 +1,7 @@
 // POP-03 회원탈퇴 확인
 // - "탈퇴 내용을 확인했어요"를 체크해야 [탈퇴] 활성
 // - 떠나는 이유(복수 선택)와 의견(500자 이하)은 선택 사항. 서버는 회원 정보와 연결하지 않고 익명 저장
-// - 성공하면 onDone 호출 (로그아웃, 학습 탭 이동, 토스트는 계정 화면에서 처리)
+// - 성공하면 onDone 호출 (로그아웃, 홈 탭 이동, 토스트는 계정 화면에서 처리)
 import { useState } from 'react'
 import { api } from '../api.js'
 import Modal from '../components/Modal.jsx'

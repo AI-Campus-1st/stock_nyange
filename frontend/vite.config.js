@@ -18,7 +18,7 @@ export default defineConfig({
         short_name: '스톡냥이',
         description: '주식 초보를 위한 하루 5단어 주식 공부',
         lang: 'ko',
-        start_url: '/learn',
+        start_url: '/home',
         scope: '/',
         display: 'standalone',
         // 색 체계는 흑백 + 파스텔 (styles.css). 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색

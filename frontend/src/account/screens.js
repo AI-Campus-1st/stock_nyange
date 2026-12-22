@@ -2,6 +2,7 @@
 // - 위에서부터 차례로 비교해 처음 맞는 항목을 씀. 더 긴 경로를 앞에 둠 (/community/posts/3 → SCR-11, /community → SCR-10)
 // - 주소 가운데 바뀌는 부분(종목 코드 등)은 정규식으로 비교
 const SCREEN_IDS = [
+  ['/home', 'SCR-14'],
   ['/learn', 'SCR-01'],
   ['/lesson', 'SCR-02'],
   ['/words', 'SCR-03'],

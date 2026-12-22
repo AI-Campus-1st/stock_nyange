@@ -1,7 +1,7 @@
 '''업종 관심 시작과 개인화 업종 (F-58, docs/tech_spec.md 6-13)
 
 - 업종 목록 (GET /api/sectors): stock_sectors 최신 기준일의 KRICS 중분류, 업종명순. 로그인 불필요
-- 선택 업종 (GET·PUT /api/me/sector): 가입 직후 1개 선택(POP-12), 프로필 탭에서 변경. 목록에 없으면 404 SECTOR_NOT_FOUND
+- 선택 업종 (GET·PUT /api/me/sector): 가입 직후 1개 선택(POP-12), 프로필 화면에서 변경. 목록에 없으면 404 SECTOR_NOT_FOUND
   - 선택 전이면 계정 API가 sector_required = true를 응답 (app/accounts.py)
 - 개인화 업종(personal_sector): 최근 30일(한국 시간, 오늘 포함) 신호 수가 가장 많은 업종
   - 같으면 마지막 신호가 최근인 업종, 신호가 없으면 선택 업종

@@ -1,4 +1,4 @@
-// 프로필 탭 관심 종목(SCR-08-E07) 목록: 관심 종목 업종 요약 API(GET /api/me/watchlist/sector-trends)
+// 프로필 화면 관심 종목(SCR-08-E07) 목록: 관심 종목 업종 요약 API(GET /api/me/watchlist/sector-trends)
 // - 목록 항목에 업종 트렌드(시장 대비)와 내 종목 vs 대장주 비교가 붙어 옴
 // - API가 없으면(개발 서버) 개발 모드 저장소(devWatchlist.js) 목록을 그대로 사용. 이때 비교 한 줄은 표시하지 않음
 import { useEffect, useState } from 'react'

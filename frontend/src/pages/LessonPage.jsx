@@ -229,7 +229,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
             단어장 보기
           </Link>
           <Link to="/learn" className="button">
-            홈으로
+            학습으로
           </Link>
         </div>
       )}
@@ -242,7 +242,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
 // 레슨 시작·다시 보기 오류 코드 → 안내 화면 (screen_spec SCR-02 상태)
 // - 다시 요청해도 결과가 같은 오류라 [다시 시도] 대신 갈 곳 버튼 1개
 // - 표에 없는 오류(접속 실패, 서버 오류)는 ErrorState + [다시 시도]
-const TO_LEARN = { to: '/learn', label: '홈으로' }
+const TO_LEARN = { to: '/learn', label: '학습으로' }
 const START_ERRORS = {
   TODAY_LESSON_REQUIRED: (e) => ({ title: e.message, to: '/lesson/today', label: '오늘의 레슨 시작' }),
   EXTRA_LIMIT_REACHED: (e) => ({ title: '오늘 학습을 모두 마쳤어요. 내일 다시 만나요', hint: e.message, ...TO_LEARN }),
@@ -384,7 +384,7 @@ function LessonFlow({ mode, lessonKey }) {
             )}
             {step === cards - 1 && mode === 'review' && (
               <Link to="/learn" className="button primary">
-                홈으로
+                학습으로
               </Link>
             )}
           </div>

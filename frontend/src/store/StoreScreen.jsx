@@ -1,5 +1,5 @@
 // SCR-12 냥이 꾸미기 화면 틀: 코인 잔액·충전 + 스토어·옷장 + POP-07 코인 충전
-// - 기존 App.jsx 상단 바에 있던 지갑·충전 기능을 프로필 탭 → [냥이 꾸미기] 경로로 이동
+// - 기존 App.jsx 상단 바에 있던 지갑·충전 기능을 프로필 화면 → [냥이 꾸미기] 경로로 이동
 // - 잔액은 앱 공통 보유 코인(useWallet)을 사용해 구매·충전 결과가 헤더 코인(SCR-00-E08)에도 바로 반영
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'

@@ -1,7 +1,7 @@
-// 홈 탭 오늘의 뉴스 카드(SCR-01-E08·E09)와 상세 팝업(POP-13). screen_spec 5·21절
-// - E08 일반 시황 카드는 누구나, E09 관심 업종 카드는 로그인 사용자에게 개인화 업종 카드가 있을 때만 (GET /api/news/today)
+// 홈 탭 오늘의 뉴스 카드(SCR-14-E01·E02)와 상세 팝업(POP-13). screen_spec 21절
+// - E01 일반 시황 카드는 누구나, E02 관심 업종 카드는 로그인 사용자에게 개인화 업종 카드가 있을 때만 (GET /api/news/today)
 // - 카드를 누르면 POP-13: 헤드라인, 요약, 심화 내용(사전 용어 툴팁), 출처, [오늘의 문제 풀기] → SCR-13
-// - 뉴스 카드가 없으면 E08 자리에 "오늘의 뉴스를 준비 중이에요", 불러오기 실패는 E08 자리에만 [다시 시도]
+// - 뉴스 카드가 없으면 E01 자리에 "오늘의 뉴스를 준비 중이에요", 불러오기 실패는 E01 자리에만 [다시 시도]
 // - 로그인 상태가 바뀌거나 관심 업종을 바꾸면(SECTOR_EVENT) 다시 조회
 // - 용어 풀이 툴팁(CMP-02): 카드 요약과 팝업의 헤드라인·요약·심화 내용 안의 사전 용어(DB 용어 사전, GET /api/glossary)
 //   - 카드는 전체가 버튼이라 버튼 안에 버튼을 넣을 수 없어 nested 툴팁(글자, 마우스 올림으로 열림) 사용
@@ -90,7 +90,7 @@ function NewsCard({ card, onOpen }) {
   )
 }
 
-// 홈 탭 맨 위 뉴스 카드 묶음 (E08 → E09)
+// 홈 탭 뉴스 카드 묶음 (E01 → E02)
 export default function NewsCards({ isLoggedIn }) {
   const { loading, data, error, reload } = useNewsToday(isLoggedIn)
   const [open, setOpen] = useState(null) // 상세 팝업을 연 카드

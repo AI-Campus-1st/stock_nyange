@@ -65,7 +65,7 @@ export const api = {
   learnToday: () => request('/api/learn/today'),
   // 학습 탭 레슨 목록 (SCR-01-E07): 장별 레슨과 완료 여부
   learnChapters: () => request('/api/learn/chapters'),
-  // 프로필 탭 (SCR-08, F-34·F-38). learning params: { month: 'YYYY-MM', offset, limit }
+  // 프로필 화면 (SCR-08, F-34·F-38). learning params: { month: 'YYYY-MM', offset, limit }
   profile: () => request('/api/me/profile'),
   learning: (params = {}) => request(`/api/me/learning?${new URLSearchParams(params)}`),
   // 레슨·단어 테스트 (F-34, F-37). 응답 형식은 docs/tech_spec.md 8-3 예시

@@ -135,7 +135,7 @@ function GraduationGate() {
       condition="1~3장 레슨을 모두 마치면 열려요"
       action={
         <Link to="/learn" className="button primary">
-          홈으로
+          학습으로
         </Link>
       }
     />
