@@ -1,9 +1,9 @@
 '''레슨 시작·다시 보기·답안 채점, 학습 홈·챕터 목록 (F-34, F-37, docs/tech_spec.md 6-6)
 
 레슨 순서
-- 검수 완료(reviewed) 레슨을 (챕터, 챕터 안 순서)로 정렬한 순서가 진도
+- 검수 완료(reviewed) 레슨을 LESSON_ORDER(app.learn)로 정렬한 순서가 진도: 1·2장을 섞어 먼저, 3장은 그 뒤
 - 진도상 다음 레슨 = 아직 완료하지 않은 첫 레슨 (시작만 하고 마치지 않은 레슨 포함)
-- 챕터 열림: 앞 챕터의 레슨을 모두 완료하면 다음 챕터가 열림. 1장은 처음부터 열림
+- 챕터 열림: 1·2장은 처음부터 열림. 1·2장의 레슨을 모두 완료하면 3장이 열림
 
 레슨 시작 (POST /api/learn/lessons/{key}/start, 본문 {"kind": "today" | "extra"})
 - key: 'today' 또는 'next'면 진도상 다음 레슨, 숫자면 그 레슨 (열린 챕터의 완료 전 레슨만)
@@ -51,7 +51,7 @@ from app.chat.state import lock_for_quiz
 from app.db import get_db
 from app.errors import AppError
 from app.leaderboard import add_point
-from app.learn import EXTRA_DAILY_LIMIT, remaining_extra, today_kst
+from app.learn import EXTRA_DAILY_LIMIT, FIRST_CHAPTERS, LESSON_ORDER, remaining_extra, today_kst
 from app.models import (Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion, UserLearning,
                         UserLessonProgress, UserWord, UserWordAnswer)
 from app.store.service import award_coins, grant_badges
@@ -174,15 +174,13 @@ class Progress:
 
     def __init__(self, db: Session, user_id: int):
         self.lessons = db.scalars(select(LearnLesson).where(LearnLesson.reviewed.is_(True))
-                                  .order_by(LearnLesson.chapter_no, LearnLesson.seq)).all()
+                                  .order_by(*LESSON_ORDER)).all()
         self.rows = {p.lesson_id: p for p in db.scalars(
             select(UserLessonProgress).where(UserLessonProgress.user_id == user_id))}
         self.titles = {c.chapter_no: c.title for c in db.scalars(select(LearnChapter))}
-        self.open_chapters = set()
-        for no in sorted({lesson.chapter_no for lesson in self.lessons}):
-            self.open_chapters.add(no)
-            if not all(self.done(lesson) for lesson in self.lessons if lesson.chapter_no == no):
-                break  # 이 챕터를 다 마치기 전에는 다음 챕터가 잠김
+        self.open_chapters = set(FIRST_CHAPTERS)
+        if all(self.done(lesson) for lesson in self.lessons if lesson.chapter_no in FIRST_CHAPTERS):
+            self.open_chapters |= {lesson.chapter_no for lesson in self.lessons}
 
     def done(self, lesson: LearnLesson) -> bool:
         row = self.rows.get(lesson.lesson_id)
@@ -239,7 +237,7 @@ def pick_questions(db: Session, user_id: int, today: date, rng: random.Random) -
                              & (LearnLessonWord.category == UserWord.category))
                        .join(LearnLesson, LearnLesson.lesson_id == LearnLessonWord.lesson_id)
                        .where(UserWord.user_id == user_id))
-    order = (UserWord.learned_on, LearnLesson.chapter_no, LearnLesson.seq, LearnLessonWord.word_no)
+    order = (UserWord.learned_on, *LESSON_ORDER, LearnLessonWord.word_no)
     retry = db.scalars(in_lesson_order.where(UserWord.status == 'retry', UserWord.last_wrong_on < today)
                        .order_by(UserWord.last_wrong_on, *order)).all()
     untested = db.scalars(in_lesson_order.where(UserWord.status == 'untested').order_by(*order)).all()
@@ -289,8 +287,7 @@ def target_lesson(db: Session, progress: Progress, key: str) -> LearnLesson:
     if lesson is None:
         raise AppError(404, 'LESSON_NOT_FOUND', '없는 레슨이에요')
     if lesson.chapter_no not in progress.open_chapters:
-        # 지금 진행 중인 챕터(열린 챕터 중 마지막)를 다 마쳐야 다음 챕터가 열림 (screen_spec SCR-02 상태)
-        raise AppError(403, 'LESSON_LOCKED', f'{max(progress.open_chapters)}장 레슨을 모두 완료하면 열려요')
+        raise AppError(403, 'LESSON_LOCKED', '1·2장 레슨을 모두 완료하면 열려요')
     if progress.done(lesson):
         raise AppError(409, 'LESSON_ALREADY_COMPLETED', '이미 마친 레슨이에요. 다시 보기로 볼 수 있어요')
     return lesson

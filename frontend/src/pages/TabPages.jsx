@@ -684,7 +684,7 @@ function ProfileSections({ data, user }) {
                   {c.status === 'locked' && <IconLock />} {c.no}장 {c.name}
                 </span>
                 <span className="small">
-                  {c.status === 'locked' ? `${c.no - 1}장 레슨을 모두 완료하면 열려요` : `맞힌 단어 ${c.correct} / 전체 ${c.total}단어`}
+                  {c.status === 'locked' ? '1·2장 레슨을 모두 완료하면 열려요' : `맞힌 단어 ${c.correct} / 전체 ${c.total}단어`}
                 </span>
               </div>
               {c.status !== 'locked' && (

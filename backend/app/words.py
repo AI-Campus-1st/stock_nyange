@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.errors import AppError
+from app.learn import LESSON_ORDER
 from app.models import Glossary, LearnChapter, LearnLesson, LearnLessonWord, UserWord, UserWordAnswer
 
 STATUSES = ('untested', 'retry', 'correct')
@@ -98,8 +99,7 @@ def list_words(db: Session, user_id: int, status: str | None = None, chapter: in
     if sort == 'name':
         stmt = stmt.order_by(UserWord.term, UserWord.category)
     else:
-        stmt = stmt.order_by(UserWord.learned_on.desc(), LearnLesson.chapter_no, LearnLesson.seq,
-                             LearnLessonWord.word_no, UserWord.term)
+        stmt = stmt.order_by(UserWord.learned_on.desc(), *LESSON_ORDER, LearnLessonWord.word_no, UserWord.term)
     items = [WordItem(**item_of(*row)) for row in db.execute(stmt).all()]
     return WordList(items=items, total=len(items))
 

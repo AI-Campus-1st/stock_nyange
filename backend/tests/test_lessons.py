@@ -8,15 +8,15 @@ from sqlalchemy import select
 
 from app.errors import AppError
 from app.learn import complete_lesson
-from app.lessons import AnswerIn, chapters, grade, learn_today, review_lesson, start_lesson
+from app.lessons import AnswerIn, Progress, chapters, grade, learn_today, review_lesson, start_lesson
 from app.models import (CoinLedger, Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion,
                         UserLessonProgress, UserWord, WeeklyPoint)
 from tests.conftest import user_id_of
 
 DAY = date(2026, 12, 9)  # 수요일
 CAT = {1: '주식·시장', 2: '금융·경제'}
-# 1장 레슨 2개(단어 5개, 3개), 2장 레슨 1개. 2장 단어와 '종가'에는 단어 문항 없음
-WORDS = {(1, 1): ['코스피', '주식', '지수', '코스닥', '상장'], (1, 2): ['시가', '체결', '종가'], (2, 1): ['금리']}
+# 배우는 순서: 1장 레슨 2개(단어 5개, 3개), 2장 레슨 1개 (1·2장은 seq를 이어서 매김). 2장 단어와 '종가'에는 단어 문항 없음
+WORDS = {(1, 1): ['코스피', '주식', '지수', '코스닥', '상장'], (1, 2): ['시가', '체결', '종가'], (2, 3): ['금리']}
 NO_QUESTION = {'종가', '금리'}
 
 
@@ -45,6 +45,14 @@ def user(client, db_session):
 
 def lesson_ids(db):
     return db.scalars(select(LearnLesson.lesson_id).order_by(LearnLesson.chapter_no, LearnLesson.seq)).all()
+
+
+def add_chapter_3(db):
+    db.add(LearnChapter(chapter_no=3, title='3장', required_for_completion=True))
+    lesson = LearnLesson(chapter_no=3, seq=1, title='공시', drafted_by='t', reviewed=True)
+    db.add(lesson)
+    db.commit()
+    return lesson.lesson_id
 
 
 def start(db, user, key='today', kind='today', day=DAY):
@@ -156,10 +164,11 @@ def test_today_and_extra_rules(user, db_session):
 def test_numeric_start_lock_and_completed(user, db_session):
     with db_session() as db:
         l1, l2, l3 = lesson_ids(db)
-        assert code_of(lambda: start(db, user, str(l3))) == 'LESSON_LOCKED'  # 2장은 1장을 마친 뒤
+        l4 = add_chapter_3(db)
         with pytest.raises(AppError) as e:
-            start(db, user, str(l3))
-        assert e.value.message == '1장 레슨을 모두 완료하면 열려요'  # 진행 중인 장 번호로 안내
+            start(db, user, str(l4))
+        assert e.value.code == 'LESSON_LOCKED'  # 3장은 1·2장을 마친 뒤
+        assert e.value.message == '1·2장 레슨을 모두 완료하면 열려요'
         assert code_of(lambda: start(db, user, '999')) == 'LESSON_NOT_FOUND'
         lesson = start(db, user, str(l2))  # 열린 챕터의 레슨은 순서와 관계없이 시작 가능
         assert lesson.seq == 2
@@ -194,7 +203,24 @@ def test_learn_today_and_chapters(user, db_session):
         assert learn_today(db, user, DAY + timedelta(days=7)).week.done_days == 0  # 다음 주
 
         status = [(c.status, [x.status for x in c.lessons]) for c in chapters(db, user)]
-        assert status == [('open', ['done', 'open']), ('locked', ['locked'])]
+        assert status == [('open', ['done', 'open']), ('open', ['open'])]
+
+
+def test_first_chapters_mixed_then_chapter_3(user, db_session):
+    '''1·2장은 seq 순으로 섞어 배우고, 3장은 seq가 1이어도 1·2장을 모두 마친 뒤 열림'''
+    with db_session() as db:
+        l1, l2, l3 = lesson_ids(db)
+        l4 = add_chapter_3(db)
+        db.get(LearnLesson, l2).seq, db.get(LearnLesson, l3).seq = 4, 2  # 1장 1 → 2장 2 → 1장 4
+        db.commit()
+        for i, lesson_id in enumerate((l1, l3, l2)):
+            assert Progress(db, user).open_chapters == {1, 2}
+            day = DAY + timedelta(days=i)
+            lesson = start(db, user, day=day)
+            assert lesson.lesson_id == lesson_id
+            finish(db, user, lesson, day)
+        assert Progress(db, user).open_chapters == {1, 2, 3}
+        assert start(db, user, day=DAY + timedelta(days=3)).lesson_id == l4
 
 
 def answer_api(client, body, skip_last=False):

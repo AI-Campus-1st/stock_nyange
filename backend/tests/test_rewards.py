@@ -83,8 +83,8 @@ def test_chapter_unlock_coins_and_graduation(db_session):
         for n, lesson_id in enumerate(lessons):
             start(db, uid, lesson_id, kind='today' if n == 0 else 'extra')
             result = complete_lesson(db, uid, lesson_id, TODAY)
-            if n == 1:  # 1장 마지막 레슨
-                assert result.chapter_completed and result.unlocked_chapter == 2
+            # 1장만 마치면 새로 열리는 장이 없고, 1·2장을 모두 마치면 3장이 열림
+            assert result.chapter_completed == (n % 2 == 1) and result.unlocked_chapter == (3 if n == 3 else None)
             # 장을 끝낸 레슨만 그 장의 해금 아이템 (1장 빨간 목도리, 2장 경제 신문, 3장 선글라스)
             expected = {1: ['neck_scarf'], 3: ['hand_newspaper'], 5: ['eye_sunglasses']}.get(n, [])
             assert [i.item_id for i in result.reward_items] == expected

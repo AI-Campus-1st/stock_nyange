@@ -48,6 +48,9 @@ from app.leaderboard import WEEK_BONUS, add_point
 from app.xp import XP_CORRECT, XP_LESSON, XP_PER_LEVEL, add_xp, monday_of, update_streak
 
 KST = timezone(timedelta(hours=9))
+FIRST_CHAPTERS = (1, 2)  # 레슨을 섞어 먼저 배우는 챕터. 모두 완료하면 나머지 챕터가 열림
+# 배우는 순서: 1·2장은 이어진 seq로 섞여 있고, 나머지 챕터는 그 뒤 (pipeline/process/lessons.py)
+LESSON_ORDER = (LearnLesson.chapter_no.not_in(FIRST_CHAPTERS), LearnLesson.seq, LearnLesson.chapter_no)
 EXTRA_DAILY_LIMIT = 4
 COIN_ORDER = ('lesson_complete', 'word_correct', 'chapter_complete', 'streak_7', 'course_complete', 'badge')
 COMPLETE_REASONS = ('chapter_complete', 'streak_7', 'course_complete')  # 레슨 완료 API 안에서만 지급하는 사유
@@ -70,7 +73,7 @@ class LessonComplete(BaseModel):
     lesson_id: int
     remaining_extra: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이면 0
     chapter_completed: bool  # 이 레슨의 챕터를 모두 완료했는지
-    unlocked_chapter: int | None  # 챕터 완료로 열린 다음 챕터 번호. 마지막 챕터면 None
+    unlocked_chapter: int | None  # 1·2장을 모두 완료해 열린 다음 챕터 번호. 새로 열린 챕터가 없으면 None
     course_completed: bool  # 수료 여부
     completed_on: date | None  # 수료일
     xp_gained: int  # 이 레슨에서 얻은 경험치 (레슨 완료 + 정답)
@@ -216,7 +219,10 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
         reward_items = [RewardItem(item_id=i.item_id, name=i.name)
                         for i in grant_chapter_items(db, user_id, {lesson.chapter_no})]
-        unlocked = db.scalar(select(func.min(LearnChapter.chapter_no)).where(LearnChapter.chapter_no > lesson.chapter_no))
+        if (lesson.chapter_no in FIRST_CHAPTERS
+                and remaining_lessons(db, user_id, LearnLesson.chapter_no.in_(FIRST_CHAPTERS)) == 0):
+            unlocked = db.scalar(select(func.min(LearnChapter.chapter_no))
+                                 .where(LearnChapter.chapter_no.not_in(FIRST_CHAPTERS)))
     completed_on = update_completion(db, user_id, today)
     new_badges = award_badges(db, user_id, today)
     db.commit()  # 배지 저장과 user_learning 행 잠금 해제를 먼저 끝낸 뒤 코인 지급

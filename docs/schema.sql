@@ -398,7 +398,7 @@ CREATE TABLE glossary (
     explanation     TEXT         NOT NULL,            -- 쉬운 풀이
     source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
-    frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서에서 용어 난이도 다음 기준
+    frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서에서 단어 난이도 6단계 다음 기준
     max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
     source          TEXT,                             -- 쉬운 풀이의 출처. 여러 곳이면 '; '로 병기, LLM이 고쳐 쓴 풀이는 출처 뒤에 '(LLM 수정)'. 유사한 출처가 없으면 NULL
     quiz_target     BOOLEAN      NOT NULL DEFAULT TRUE, -- 레슨 단어·단어 문항 출제 대상 여부. FALSE면 툴팁·챗봇·RAG에만 사용
@@ -415,11 +415,11 @@ CREATE TABLE learn_chapters (
 );
 
 -- 레슨 (F-34): 레슨 1개 = 단어 5개. 하루 오늘의 레슨 1개 + 추가 학습 최대 4회(1회 = 다음 레슨 1개)
--- - 챕터의 레슨을 모두 완료하면 다음 챕터와 그 챕터의 도전 문항 유형이 열림
+-- - 챕터의 레슨을 모두 완료하면 그 챕터의 도전 문항 유형이 열림. 1·2장을 모두 완료하면 3장이 열림
 CREATE TABLE learn_lessons (
     lesson_id       BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     chapter_no      SMALLINT     NOT NULL REFERENCES learn_chapters (chapter_no),
-    seq             SMALLINT     NOT NULL,            -- 챕터 안 순서
+    seq             SMALLINT     NOT NULL,            -- 배우는 순서. 1·2장은 섞어서 이어진 번호, 3장은 1부터 따로
     title           TEXT         NOT NULL,
     drafted_by      VARCHAR(50)  NOT NULL,            -- team 또는 LLM 모델명
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
