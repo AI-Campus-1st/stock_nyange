@@ -505,6 +505,10 @@ button.danger:hover { background: #ebb8a2; }
 .account-menu { display: grid; gap: var(--space-xs); }
 .account-menu button { justify-content: flex-start; }
 .modal { max-height: calc(100dvh - 2 * var(--space-md)); overflow-y: auto; }
+/* 스크롤 막대가 모달의 둥근 모서리를 덮어 각지게 보이지 않게 함: 막대 배경은 투명, 위아래는 모서리 반지름만큼 비움 */
+.modal::-webkit-scrollbar { width: 12px; }
+.modal::-webkit-scrollbar-track { background: transparent; margin-block: var(--radius-lg); }
+.modal::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: var(--radius-pill); background: rgb(0 0 0 / 35%); background-clip: padding-box; }
 .modal .close + * { margin-top: 0; }
 .form { display: grid; gap: var(--space-sm); }
 .field { display: grid; gap: var(--space-xxs); }
