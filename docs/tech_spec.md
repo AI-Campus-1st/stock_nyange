@@ -602,8 +602,8 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 데이터 | 출처 | 방식 | 용도 | 주기 | 환경변수 |
 | --- | --- | --- | --- | --- | --- |
-| 재무제표 | DART OpenAPI | API | 업종 대장주 재무비율(부채비율·영업이익률·매출 성장률), 영업이익 흐름 문항 | 주 (보고서는 분기 단위) | `DART_API_KEY` |
-| 공시 목록·원문 | DART OpenAPI | API | 규칙 라벨, 원인 공시·공시 해석 문항, RAG | 일 | `DART_API_KEY` |
+| 재무제표 | DART OpenAPI | API | 업종 대장주 재무비율(부채비율·영업이익률·매출 성장률), 영업이익 흐름 문항 | 주 (보고서는 분기 단위) | `DART_API_KEY_1` |
+| 공시 목록·원문 | DART OpenAPI | API | 규칙 라벨, 원인 공시·공시 해석 문항, RAG | 일 | `DART_API_KEY_1`, `DART_API_KEY_2` |
 | 일별 주가·시가총액 (최근 5년, 일 갱신) | 공공데이터포털 금융위원회\_주식시세정보 (2020-01-02부터, 수정주가 아님) | API | 화면 차트, 업종 대장주 수익률, 급변일 탐지, 1장 문항(상한가·하한가), 모의 계좌 수익률 (분할·병합 보정 후 사용) | 일 | `DATA_GO_KR_API_KEY` |
 | 과거 수정주가 (2015년부터) | pykrx `get_market_ohlcv` (`adjusted=True`) | 라이브러리 | 2020년 이전 과거 사례 문항 차트, 금융위 API 분할·병합 보정 검증 | 수시 | - |
 | KOSPI·KOSDAQ 지수 | 공공데이터포털 금융위원회\_지수시세정보 (2020-01-02부터), 2015 ~ 2019년은 pykrx `get_index_ohlcv` (`1001`, `2001`) | API | 급변일 시장 전체 제외 기준 | 일 | `DATA_GO_KR_API_KEY` |
@@ -759,7 +759,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 대상 | 용도 | 호출 위치 | 인증 | 실패 시 처리 |
 | --- | --- | --- | --- | --- |
-| DART OpenAPI | 재무제표, 공시 목록·원문 | `pipeline/collect` | `DART_API_KEY` | 실패 로그, 직전 적재 데이터 유지 |
+| DART OpenAPI | 재무제표, 공시 목록·원문 | `pipeline/collect` | `DART_API_KEY_1`, `DART_API_KEY_2` | 실패 로그, 직전 적재 데이터 유지 |
 | 공공데이터포털 | 주가, 지수, 기업기본정보 | `pipeline/collect` | `DATA_GO_KR_API_KEY` | 동일 |
 | 한국은행 ECOS | 국고채 금리 | `pipeline/collect` | `ECOS_API_KEY` | 동일 |
 | 금융감독원 보도자료 API | 보도자료 (JSON, 본문 텍스트 포함) | `pipeline/collect` | `FSS_API_KEY` (32자리, 금감원 홈페이지에서 신청) | 동일 |
@@ -1327,7 +1327,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 | 변수 | 용도 | 사용 위치 | 비고 |
 | --- | --- | --- | --- |
-| `DART_API_KEY` | DART OpenAPI | pipeline |  |
+| `DART_API_KEY_1`, `DART_API_KEY_2` | DART OpenAPI | pipeline | 공시 목록·원문 수집은 2개 모두 필수(하나라도 없으면 단계 실패). 고유번호·재무제표 수집은 `DART_API_KEY_1`만 사용하며, `DART_API_KEY`가 있으면 그 값을 먼저 사용 |
 | `DATA_GO_KR_API_KEY` | 공공데이터포털 | pipeline |  |
 | `ECOS_API_KEY` | 한국은행 ECOS | pipeline | 국고채 금리 일 수집(`collect_rates`, 2장 금리 단어 카드 예시) |
 | `KRX_ID`, `KRX_PW` | 한국거래소 정보데이터시스템 회원 로그인 | pipeline | pykrx 지수·투자지표 수집(`pykrx_collect.py`, 수동 실행)에서만 사용 |
