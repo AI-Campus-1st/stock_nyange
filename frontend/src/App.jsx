@@ -1,6 +1,6 @@
 // 앱 틀(F-45): 주소별 화면 연결 (react-router-dom)
 // - 탭 화면은 AppLayout(하단 탭 포함), 레슨 같은 흐름 화면은 AppLayout variant="flow"(탭 대신 [닫기])
-// - "/"로 들어오면 첫 화면인 홈 탭(/home)으로 이동
+// - "/"나 없는 주소로 들어오면 첫 화면인 홈 탭(/home)으로 이동
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
@@ -15,7 +15,7 @@ import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import NewsQuizPage from './news/NewsQuizPage.jsx'
-import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/TabPages.jsx'
+import { ChallengePage, LearnPage, ProfilePage } from './pages/TabPages.jsx'
 import StoreScreen from './store/StoreScreen.jsx'
 import WatchlistPage from './watchlist/WatchlistPage.jsx'
 import WordsPage from './words/WordsPage.jsx'
@@ -56,7 +56,7 @@ export default function App() {
                   <PeersPage />
                 </Suspense>
               } />
-            <Route path="*" element={<NotFoundPage />} />
+            <Route path="*" element={<Navigate to="/home" replace />} />
           </Route>
           {/* 흐름 화면은 레슨(SCR-02), 도전 문제 풀이(SCR-04-E04·E06), 오늘의 문제 풀이(SCR-13) */}
           <Route element={<AppLayout variant="flow" />}>
