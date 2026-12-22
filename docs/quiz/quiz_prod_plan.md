@@ -9,6 +9,7 @@
 | 대상 용어 | `shared/glossary_terms.csv`의 출제 대상(T) 481행 (1장 165, 2장 155, 3장 161) 중 챕터별 자료 빈도 상위부터 |
 | 1차 목표 | 레슨 약 25개 분량, 용어 약 125개, 문항 약 375개 이상 (`docs/tech_spec.md` 9장 목표치, 중수 문항 제외 기준) |
 | 용어당 문항 | 하수 3개 이상 + 최고 수준이 중수 이상인 용어는 중수 3개 이상 |
+| 현재 상태 | 출제 대상 481행 전체의 문항 1,911개 작성·적재 (하수 1,443개, 중수 468개) |
 | 초안 작성 | Claude 대화 세션에서 초안 작성 후 사람 검수 |
 | 출제 조건 | `reviewed = TRUE`인 문항만 출제 |
 | 추가 용도 | 검수 완료 문항을 RAG 검색 자료(`public_docs`)로 임베딩 |
@@ -224,13 +225,13 @@ public_docs (pgvector)
 |---|---|
 | `source_type` | `lesson` (챗봇 출처 카드 [학습 자료]) |
 | `source_key` | `question:<문항 ID>` |
-| `chunk_index` | 문항 1개 = 청크 1개 |
-| `title` | `학습 문항: <용어>` |
+| `chunk_index` | 문항 1개 = 청크 1개. 900자를 넘으면 여러 청크로 나눔 |
+| `title` | `학습 문항: <용어>`. 자료 세트 문항은 `학습 문항: <세트 제목> <순번>번`, 실데이터 문항은 `학습 문항: <유형>` |
 | `url` | `/questions/<문항 ID>` |
 | `published_at` | 검수일 |
-| `metadata` | `question_id`, `purpose`, `qtype`, `content_hash` |
+| `metadata` | `question_id`, `purpose`, `qtype`, `kind`(`question`), `content_hash` |
 
-* 청크 본문: 문제(`prompt`. 하수는 지문, 중수는 질문문), 보기 1~4, 정답 번호, 해설
+* 청크 본문: 문제(`prompt`. 하수는 지문, 중수는 질문문), 보기 1~4, 정답 번호와 정답 보기 글, 해설. 자료 세트 문항은 세트 자료 글을 맨 뒤에 덧붙임
 * 동기화: `content_hash`가 같으면 재임베딩 생략, 출제 대상이 아닌 문항(`reviewed = FALSE` 또는 출제 중지 `paused = TRUE`)의 청크는 삭제
 * 정답 노출: 문제 풀이 중에는 챗봇이 잠기므로 정답까지 적재 (`docs/tech_spec.md` 6-2)
 
@@ -251,5 +252,4 @@ public_docs (pgvector)
 | 4 | RAG 품질 확인: 학습 자료 질문 표본으로 문항 청크 검색 결과 점검 | 검색 품질 기록 (`docs/experiments.md`) |
 
 ## 8. 확인 필요 사항
-* 보도자료 수집 스크립트(develop 병합 완료)로 `raw_press_releases`를 적재한 뒤 `scan`을 실행하면 보도자료 용례가 후보에 추가됨. 현재 로컬 DB의 보도자료는 0건
 * RAG 청크에 중수 문항의 지문(`materials.sentence`)·난이도·용례 출처를 넣는 `rag_docs.py` 보완 여부 (RAG 담당 C와 협의). 하수는 `prompt`에 지문이 들어가 청크에 포함되고, 중수는 질문문만 포함

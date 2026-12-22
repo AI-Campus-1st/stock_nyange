@@ -2,6 +2,7 @@
 
 - 대상: 서버 DB(`10.10.0.160`)에 공시 항목 표 검색 문서(`disclosure_tables`)를 적재하는 팀원
 - 관련: Issue #327, PR #340 (선행 PR #316)
+- 상태: 서버 DB 반영 완료. 2026-12-22 조회 기준 `:table` 문서 38,165건, 청크 65,050개. 아래 절차는 다시 적재할 때의 기준
 - 작업 내용: 공시마다 번호 항목 표(1. 신주의 종류와 수 … 6. 신주 발행가액 …)만 모은 청크를 임베딩해 `public_docs`에 추가
 - 스키마 변경 없음 (마이그레이션 없음, 리비전 그대로)
 - 로컬 DB 시험 결과: 공시 38,123건에서 청크 64,965개 적재, 오류 없음, 기존 공시 청크 255,847개 유지
@@ -108,6 +109,7 @@ VACUUM (ANALYZE, PARALLEL 0) public_docs;   -- 지운 공간 정리. PARALLEL 0�
 
 ## 9. 이후 정기 적재
 
-- 새 공시를 수집해 `rag_index.py disclosures`를 실행할 때 `disclosure_tables`도 함께 실행
+- `run_all.py --schedule daily`의 `embed_documents` 단계가 `disclosure_tables`를 포함한 모든 종류를 매일 임베딩하므로 따로 실행하지 않아도 됨
+- 공시 문서만 손으로 다시 임베딩할 때는 두 종류를 함께 실행
   - `python pipeline/llm/rag_index.py disclosures disclosure_tables`
 - 바뀐 문서만 다시 임베딩하므로 두 번째 실행부터는 새 공시분만 처리

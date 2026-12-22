@@ -288,11 +288,12 @@ CREATE TABLE corp_master (
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
--- 업종 대장주 비교 (F-33), 매주 토요일 결산. 수료 후 관심 종목 비교 화면 근거
+-- 업종 대장주 비교 (F-33): sector_trend 단계가 매일 적재. 수료 보상 종목 목록(reward_options 단계)이 업종별 1위를 사용
+-- - 관심 종목 비교 화면의 대장주는 이 표가 아니라 stock_sectors의 시가총액으로 조회할 때 계산 (내 종목 제외)
 CREATE TABLE mart_sector_leaders (
     base_date       DATE         NOT NULL,
-    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 체계가 달라 따로 묶음)
-    sector_name     TEXT         NOT NULL,            -- 한국거래소 업종분류 현황의 업종명
+    market          VARCHAR(10)  NOT NULL,            -- KOSPI / KOSDAQ (업종 분류는 두 시장 공통, 대장주는 시장별로 따로 묶음)
+    sector_name     TEXT         NOT NULL,            -- 한국거래소 KRICS 중분류명
     rank            SMALLINT     NOT NULL,            -- 업종 내 시가총액 순위 (보통주)
     stock_code      VARCHAR(12)  NOT NULL,
     market_cap      NUMERIC(20, 0) NOT NULL,
@@ -301,7 +302,7 @@ CREATE TABLE mart_sector_leaders (
     PRIMARY KEY (base_date, market, sector_name, rank)
 );
 
--- 종목 -> 업종 대응표 (F-33): 한국거래소 업종분류 현황 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
+-- 종목 -> 업종 대응표 (F-33): 한국거래소 KRICS 중분류 기준. 관심 종목(F-02)의 업종을 찾을 때 사용
 CREATE TABLE stock_sectors (
     base_date       DATE         NOT NULL,
     stock_code      VARCHAR(12)  NOT NULL,
@@ -474,7 +475,7 @@ CREATE TABLE learn_challenge_sets (
 -- - 오늘의 문제(purpose = 'news')는 배치가 LLM 초안을 자동 검사해 오류 없는 문항만 적재하고 사람 검수 없이 출제 (reviewed = FALSE 유지, paused = TRUE면 출제 안 함)
 -- - 문항 난이도와 인지 단계: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석
 -- - 단어 문항: 하수(meaning / blank)는 단어마다 3개 이상(실제 자료 용례 또는 예문 1개 = 문항 1개),
---   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 중 예상 정답 확률이 목표에 가장 가까운 1개 출제 (docs/quiz/term_difficulty.md)
+--   중수(result)는 최고 수준이 중수 이상인 단어마다 3개 이상. 단어를 먼저 고른 뒤 연결된 문항 중 무작위 1개 출제 (예상 정답 확률 기준 선택은 후속 작업, docs/quiz/term_difficulty.md)
 -- - 단어 문항 원본: shared/word_questions/*.jsonl. question_key 기준 upsert로 재적재해도 question_id 유지
 -- - 틀린 단어 문항은 같은 문항 그대로 다시 출제 (user_words.retry_question_id)
 -- - 도전 문항: 자료 세트 문항(set_id) 또는 파이프라인 자동 생성 실데이터 문항, 챕터 완료 후 열림
