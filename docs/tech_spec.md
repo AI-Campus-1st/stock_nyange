@@ -582,7 +582,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | 카드 날짜 | 배치 실행일(KST)이 `brief_date`. 화면은 `brief_date`가 오늘 이하인 가장 최근 카드를 보여 주고 카드 날짜를 함께 표시. 같은 날 다시 실행하면 카드를 덮어쓰고, 이미 풀이 기록이 있는 문항은 지우지 않음 |
 | 화면 흐름 | 카드를 누르면 상세 팝업(POP-13: 헤드라인, 요약, 심화 내용, \[오늘의 문제 풀기\]) → 풀이 화면(SCR-13: 레슨 테스트처럼 한 문제씩 풀고 결과 표시). 풀이 화면에서는 하단 탭과 플로팅 챗봇 버튼을 숨김 |
 | 오늘의 문제 풀이 | 문항마다 서버 채점, 정답·해설은 제출 후에만 응답. 로그인 사용자는 `user_news_answers`에 문항별 첫 제출만 기록하고 다시 제출하면 채점 결과만 응답. 비로그인은 체험 세션(`sessions.data.news`)에 문항별 첫 결과를 보관하고, 로그인·가입하면 계정의 `user_news_answers`로 옮김(계정에 같은 문항 기록이 있으면 계정 기록 유지, 옮긴 답안은 보상 없음). 단어장·레슨 진도·주간 목표에는 반영하지 않음 |
-| 보상 | 로그인 사용자가 그날(KST) 처음 맞힌 오늘의 문제 1개(카드 종류 무관)에 경험치 10(6-6 정답 경험치와 같음)과 학습 코인 10(카탈로그 `earn_rules.news_quiz`, 사유 `news_quiz`, 참조 날짜). 하루 1회, `coin_ledger` UNIQUE 키로 중복 방지. 비로그인은 보상 없음 |
+| 보상 | 로그인 사용자가 홈 탭에 보이는 두 카드(일반 시황, 개인화 업종)의 출제 중인 문항을 모두 푼 순간 경험치 10(`app/xp.py` `XP_NEWS`)과 학습 코인 10(카탈로그 `earn_rules.news_quiz`, 사유 `news_quiz`, 참조 `news:카드 날짜`). 맞힌 수와 관계없이 같은 양. 카드가 없거나 문항이 없는 카드(생성 실패, 모두 출제 중지)는 푼 것으로 처리. 지난 카드의 문항은 보상 대상이 아님. 카드 날짜마다 1회, `coin_ledger` UNIQUE 키로 중복 방지. 답안을 제출할 때만 판단하므로 제출 없이 조건이 채워지면(업종 변경, 로그인 때 답안 이관) 지급하지 않음. 비로그인은 보상 없음 |
 | 업종 선택 (cold start) | 업종 목록은 `stock_sectors` 최신 기준일의 KRICS 중분류. 가입 직후 1개 선택 필수, 선택 전 기존 회원은 다음 로그인 때 1번 표시. 선택하면 `user_sector_prefs`에 저장하고 프로필 화면에서 변경. 선택 전이면 계정 API가 `sector_required = true`를 응답하고 화면이 선택 창을 띄움 |
 | 신호 적립 (챗봇) | 답변 출처 문서(`public_docs`)의 `corp_code` → 종목코드(`raw_corp_codes`) → 업종(`stock_sectors` 최신 기준일). 학습 자료처럼 종목이 없는 출처는 적립하지 않음. 답변 1개에서 같은 업종은 1건, 참조 키는 답변 식별자 |
 | 신호 적립 (커뮤니티) | 글 등록 때 지정한 종목의 업종 1건(참조 키 글 ID). 종목을 지정하지 않았거나 업종이 없는 종목(KRICS 미포함)이면 적립하지 않음. 수정·삭제는 신호를 바꾸지 않음 |
@@ -813,7 +813,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 | GET | `/api/community/interest` | 업종 관심도: 시가총액 기준 거래일(`price_date`), 뉴스 기간(`news_from`, `news_to`), 애널리스트 기간(`analyst_from`, `analyst_to`), 업종별 종목 수(`stock_count`)·시가총액(`market_cap`, 원)·시가총액 변화율(`cap_change`: `1m`·`3m`, 비율, 비교할 시세가 없으면 null)·뉴스 수(`news_count`)·애널리스트 글 수(`analyst_count`), 시가총액 큰 순 | 로그인 | F-55 |
 | GET | `/api/news/today` | 홈 탭 뉴스 카드: 일반 시황 카드(`market`: `brief_id`, `headline`, `summary`, 카드 날짜 `brief_date`, 오늘의 문제 수와 푼 수)와 로그인 사용자의 개인화 카드(`sector`: 같은 항목 + 업종명, 없으면 `null`). 카드가 없으면 `market = null` | 세션 | F-57, F-58 |
 | GET | `/api/news/{brief_id}` | 카드 상세(팝업과 풀이 화면): 헤드라인, 요약, 심화 내용, 카드 날짜, 오늘의 문제(정답 제외, 이미 푼 문항은 결과와 해설 포함). 없는 카드는 `404 BRIEF_NOT_FOUND`, 개인화 카드는 비로그인이면 `401` | 세션 | F-57, F-58 |
-| POST | `/api/news/answers` | 오늘의 문제 답안 제출(`question_id`, `answer`) → 채점, 정답, 해설. 로그인 사용자는 그날 첫 정답에 경험치·학습 코인(`reward`: 경험치, 코인, 없으면 `null`). 오늘의 문제가 아니거나 출제 중지 문항이면 `404 QUESTION_NOT_FOUND`, 보기 번호가 아니면 `422 INVALID_ANSWER` | 세션 | F-57 |
+| POST | `/api/news/answers` | 오늘의 문제 답안 제출(`question_id`, `answer`) → 채점, 정답, 해설. 로그인 사용자는 두 카드의 문제를 모두 푼 답안에 경험치·학습 코인(`reward`: 경험치, 코인, 없으면 `null`). 오늘의 문제가 아니거나 출제 중지 문항이면 `404 QUESTION_NOT_FOUND`, 보기 번호가 아니면 `422 INVALID_ANSWER` | 세션 | F-57 |
 | GET | `/api/sectors` | 업종 선택 목록 (`stock_sectors` 최신 기준일 KRICS 중분류, 업종명순) | 불필요 | F-58 |
 | GET | `/api/me/sector` | 선택한 업종(`sector_name`, 선택 전 `null`)과 현재 개인화 업종(`personal_sector`) | 로그인 | F-58 |
 | PUT | `/api/me/sector` | 업종 선택·변경 (`sector_name`). 목록에 없는 업종은 `404 SECTOR_NOT_FOUND` | 로그인 | F-58 |

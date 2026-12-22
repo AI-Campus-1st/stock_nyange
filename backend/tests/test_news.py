@@ -104,18 +104,21 @@ def test_answer_errors(client, news, db_session):
     assert client.get('/api/news/today').json()['market']['question_count'] == 2
 
 
-def test_member_reward_once_per_day(client, news, db_session):
-    _, ids = news['market']
+REWARD = {'xp': 10, 'coins': 10}
+
+
+def test_member_reward_when_all_solved(client, news, db_session):
+    _, ids = news['market']  # 업종을 고르지 않아 업종 카드가 없음: 시황 카드만 모두 풀면 보상
     uid = user_id_of(client, db_session)
-    assert answer(client, ids[0], '2').json()['reward'] is None  # 오답은 보상 없음
+    assert answer(client, ids[0], '2').json()['reward'] is None
     first = answer(client, ids[1], '1').json()
-    assert first['result'] == 'correct' and first['reward'] == {'xp': 10, 'coins': 10}
-    assert answer(client, ids[2], '1').json()['reward'] is None  # 그날 두 번째 정답
+    assert first['result'] == 'correct' and first['reward'] is None  # 맞혀도 남은 문제가 있으면 보상 없음
+    assert answer(client, ids[2], '1').json()['reward'] == REWARD  # 오답이 섞여 있어도 모두 풀면 같은 양
     assert answer(client, ids[0], '1').json() == {'question_id': ids[0], 'result': 'correct', 'answer': '1',
                                                   'explanation': '코스피 해설', 'reward': None}  # 다시 제출은 채점만
     with db_session() as db:
         rows = {a.question_id: a for a in db.scalars(select(UserNewsAnswer).where(UserNewsAnswer.user_id == uid))}
-        assert [(rows[i].correct, rows[i].rewarded) for i in ids] == [(False, False), (True, True), (True, False)]
+        assert [(rows[i].correct, rows[i].rewarded) for i in ids] == [(False, False), (True, False), (True, True)]
         assert rows[ids[0]].answer == '2'  # 첫 제출 유지
         ledger = db.scalars(select(CoinLedger).where(CoinLedger.user_id == uid, CoinLedger.reason == 'news_quiz')).all()
         assert [(c.amount, c.ref_key) for c in ledger] == [(10, f'news:{TODAY.isoformat()}')]
@@ -125,6 +128,69 @@ def test_member_reward_once_per_day(client, news, db_session):
         badge = db.scalars(select(CoinLedger).where(CoinLedger.user_id == uid, CoinLedger.reason == 'badge')).all()
         assert [(c.amount, c.ref_key) for c in badge] == [(20, f'badge:first_news:news:{ids[1]}')]
     assert client.get('/api/news/today').json()['market']['answered_count'] == 3
+
+
+def pause(db_session, question_ids):
+    with db_session() as db:
+        for qid in question_ids:
+            db.get(LearnQuestion, qid).paused = True
+        db.commit()
+
+
+def test_reward_needs_both_cards(client, news):
+    client.put('/api/me/sector', json={'sector_name': '반도체'})
+    _, ids = news['market']
+    assert [answer(client, i).json()['reward'] for i in ids] == [None, None, None]  # 업종 카드 문제가 남음
+    assert answer(client, news['sector'][1][0], '2').json()['reward'] == REWARD  # 마지막 답이 오답이어도 지급
+
+
+def test_reward_when_sector_card_is_solved_first(client, news):
+    client.put('/api/me/sector', json={'sector_name': '반도체'})
+    _, ids = news['market']
+    assert answer(client, news['sector'][1][0]).json()['reward'] is None
+    assert [answer(client, i).json()['reward'] for i in ids] == [None, None, REWARD]
+
+
+def test_card_without_questions_counts_as_solved(client, news, db_session):
+    client.put('/api/me/sector', json={'sector_name': '반도체'})
+    _, ids = news['market']
+    pause(db_session, news['sector'][1])  # 업종 카드는 있지만 출제 중인 문항이 없음
+    assert client.get('/api/news/today').json()['sector']['question_count'] == 0
+    assert [answer(client, i).json()['reward'] for i in ids] == [None, None, REWARD]
+
+
+def test_reward_when_market_card_has_no_questions(client, news, db_session):
+    client.put('/api/me/sector', json={'sector_name': '반도체'})
+    pause(db_session, news['market'][1])
+    assert answer(client, news['sector'][1][0]).json()['reward'] == REWARD
+
+
+def test_reward_only_once_for_the_same_cards(client, news, db_session):
+    _, ids = news['market']
+    assert [answer(client, i).json()['reward'] for i in ids] == [None, None, REWARD]
+    client.put('/api/me/sector', json={'sector_name': '반도체'})  # 보상을 받은 뒤 업종 카드가 생긴 경우
+    assert answer(client, news['sector'][1][0]).json()['reward'] is None
+    with db_session() as db:
+        assert db.scalar(select(func.count()).select_from(CoinLedger).where(CoinLedger.reason == 'news_quiz')) == 1
+        assert db.get(UserLearning, user_id_of(client, db_session)).xp == 10
+
+
+def test_old_card_gives_no_reward(client, news, db_session):
+    with db_session() as db:
+        old = db.scalar(select(LearnQuestion.question_id).where(LearnQuestion.term == '어제'))
+    assert answer(client, old).json()['reward'] is None  # 홈 탭에 보이지 않는 지난 카드
+
+
+def test_level_badge_when_last_answer_is_wrong(client, news, db_session):
+    _, ids = news['market']
+    uid = user_id_of(client, db_session)
+    with db_session() as db:
+        db.merge(UserLearning(user_id=uid, badges=[], xp=390, level=4))  # 보상 경험치 10으로 레벨 5
+        db.commit()
+    assert [answer(client, i, '2').json()['reward'] for i in ids] == [None, None, REWARD]
+    with db_session() as db:
+        row = db.get(UserLearning, uid)
+        assert row.level == 5 and [b['code'] for b in row.badges] == ['level_5']
 
 
 def test_sector_list_and_choice(client, news):
@@ -194,5 +260,5 @@ def test_guest_answers_move_to_account_on_signup(web, news, db_session):
     me = web.get('/api/me/account').json()
     assert me['logged_in'] and me['sector_required'] is True
     assert web.get('/api/news/today').json()['market']['answered_count'] == 2
-    # 옮긴 정답은 보상이 없으므로 그날 첫 정답 보상은 아직 받을 수 있음
-    assert answer(web, ids[2], '1').json()['reward'] == {'xp': 10, 'coins': 10}
+    # 옮길 때는 보상이 없지만 푼 문제로 세므로, 남은 문제를 풀면 보상 지급
+    assert answer(web, ids[2], '1').json()['reward'] == REWARD

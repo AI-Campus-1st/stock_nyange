@@ -751,7 +751,7 @@ class NewsBriefQuestion(Base):
 
 
 class UserNewsAnswer(Base):
-    '''오늘의 문제 풀이 (문항별 첫 제출만). rewarded = 그날 첫 정답이라 보상을 받은 답안'''
+    '''오늘의 문제 풀이 (문항별 첫 제출만). rewarded = 그날 카드의 문제를 모두 풀어 보상을 받은 답안'''
 
     __tablename__ = 'user_news_answers'
     __table_args__ = (Index('idx_user_news_answers_day', 'user_id', 'answered_on'),)

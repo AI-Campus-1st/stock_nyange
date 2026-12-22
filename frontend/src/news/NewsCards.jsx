@@ -45,15 +45,17 @@ function useNewsToday(isLoggedIn) {
   return { ...state, reload }
 }
 
-// 카드 아래 문제 상태 → { text, state }. state: 'pending' / 'done' / 'none'
-// - 상태는 작은 표시(누를 수 없는 글자 상자)로 그림. 점 색으로 구분: 안 푼 문제가 있으면 빨강, 모두 풀었으면 초록, 문제가 없으면 회색
-//   - 문제가 없으면(생성 실패·출제 중지) "오늘은 문제를 준비하지 못했어요"
+// 문제가 없는 카드(생성 실패·출제 중지)의 안내. 서버도 이 카드를 푼 것으로 세어 보상을 판단
+const NO_QUESTION_TEXT = '오늘은 문제가 없어 완료로 처리했어요'
+
+// 카드 아래 문제 상태 → { text, state }. state: 'pending' / 'done'
+// - 상태는 작은 표시(누를 수 없는 글자 상자)로 그림. 점 색으로 구분: 안 푼 문제가 있으면 빨강, 모두 풀었거나 문제가 없으면 초록
 //   - 하나도 안 풀었으면 "아직 안 풀었어요 · 오늘의 문제 N개", 일부만 풀었으면 "아직 안 풀었어요 · N문제 남음"
 //   - 모두 풀었으면 "오늘의 문제 완료"
 function quizStatus(card) {
   const total = card.question_count
   const left = total - card.answered_count
-  if (total === 0) return { text: '오늘은 문제를 준비하지 못했어요', state: 'none' }
+  if (total === 0) return { text: NO_QUESTION_TEXT, state: 'done' }
   if (left <= 0) return { text: '오늘의 문제 완료', state: 'done' }
   const count = left === total ? `오늘의 문제 ${total}개` : `${left}문제 남음`
   return { text: `아직 안 풀었어요 · ${count}`, state: 'pending' }
@@ -98,6 +100,10 @@ export default function NewsCards({ isLoggedIn }) {
   if (loading && !data) return <Loading lines={2} label="오늘의 뉴스를 불러오는 중이에요" />
   if (error) return <ErrorState message={`오늘의 뉴스를 불러오지 못했어요. ${error}`} onRetry={reload} />
 
+  // 두 카드의 문제를 모두 풀어야 보상이 지급되므로, 안 푼 문제가 있는 동안만 조건을 안내
+  const cards = [data.market, data.sector].filter(Boolean)
+  const hasUnsolved = cards.some((card) => quizStatus(card).state === 'pending')
+
   return (
     <>
       {data.market ? (
@@ -106,6 +112,11 @@ export default function NewsCards({ isLoggedIn }) {
         <Empty title="오늘의 뉴스를 준비 중이에요" />
       )}
       {data.sector && <NewsCard card={data.sector} onOpen={setOpen} />}
+      {isLoggedIn && hasUnsolved && (
+        <p className="small muted">
+          {cards.length > 1 ? '두 카드의 문제를' : '오늘의 문제를'} 모두 풀면 경험치와 코인을 받아요
+        </p>
+      )}
       {open && <NewsDetailModal card={open} onClose={() => setOpen(null)} />}
     </>
   )
@@ -191,9 +202,9 @@ function NewsDetailModal({ card, onClose }) {
                 {allDone ? '결과 다시 보기' : `오늘의 문제 풀기 · ${total}문제`}
               </Link>
             ) : (
-              <span className="small news-quiz-badge is-none">
+              <span className="small news-quiz-badge is-done">
                 <span className="news-quiz-dot" aria-hidden="true" />
-                오늘은 문제를 준비하지 못했어요
+                {NO_QUESTION_TEXT}
               </span>
             )}
           </div>

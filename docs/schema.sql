@@ -750,14 +750,14 @@ CREATE INDEX idx_user_challenge_attempts_user ON user_challenge_attempts (user_i
 
 -- 오늘의 문제 풀이 (F-57): 로그인 사용자. 비로그인 풀이는 sessions.data에 보관했다가 로그인 때 옮김(보상 없음)
 -- - 문항마다 첫 제출만 기록 (다시 제출하면 채점 결과만 응답)
--- - 보상(경험치·학습 코인)은 카드 종류와 관계없이 그날 처음 맞힌 문항 1개에만 지급. 코인은 coin_ledger (reason = 'news_quiz', ref_key = 날짜)로 중복 방지
+-- - 보상(경험치·학습 코인)은 일반 시황 카드와 개인화 업종 카드의 문항을 모두 푼 답안에 1번 지급. 코인은 coin_ledger (reason = 'news_quiz', ref_key = 카드 날짜)로 중복 방지
 CREATE TABLE user_news_answers (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     question_id     BIGINT       NOT NULL REFERENCES learn_questions (question_id) ON DELETE CASCADE,
     answered_on     DATE         NOT NULL,            -- 풀이일 (KST)
     answer          TEXT         NOT NULL,
     correct         BOOLEAN      NOT NULL,
-    rewarded        BOOLEAN      NOT NULL DEFAULT FALSE, -- 이 답안으로 그날 보상을 받았는지 (로그인 때 옮긴 답안은 FALSE)
+    rewarded        BOOLEAN      NOT NULL DEFAULT FALSE, -- 이 답안으로 그날 카드의 보상을 받았는지 (로그인 때 옮긴 답안은 FALSE)
     answered_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, question_id)
 );
