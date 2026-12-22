@@ -792,7 +792,7 @@ class UserNewsAnswer(Base):
 
 
 class UserSectorPref(Base):
-    '''가입 직후 고른 관심 업종 1개 (프로필 탭에서 변경)'''
+    '''가입 직후 고른 관심 업종 1개 (프로필 화면에서 변경)'''
 
     __tablename__ = 'user_sector_prefs'
 

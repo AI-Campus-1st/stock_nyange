@@ -1,4 +1,4 @@
-// 학습·도전·프로필 탭 예시 데이터
+// 학습·도전·프로필 화면 예시 데이터
 // - 학습 API(F-34·F-38·F-39, B 담당) 연동 전 화면 배치 확인용. 숫자와 제목은 모두 예시
 // - 연동 시 이 파일 대신 /api/learn/today, /api/me/profile 응답으로 교체 (tech_spec 8-3)
 // - stage: before(오늘의 레슨 전) / done(오늘의 레슨 완료) / graduated(수료)

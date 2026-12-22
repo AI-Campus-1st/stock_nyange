@@ -44,7 +44,7 @@ flowchart LR
 
     subgraph SVC[서비스]
         B1[Backend API<br/>FastAPI]
-        F1[Frontend PWA<br/>홈·단어장·도전·프로필 탭<br/>커뮤니티 탭 심화<br/>계정·플로팅 챗봇]
+        F1[Frontend PWA<br/>학습·단어장·홈·도전 탭<br/>커뮤니티 탭 심화<br/>프로필·계정·플로팅 챗봇]
         A1[관리자 웹<br/>Streamlit admin/]
     end
 
@@ -87,7 +87,7 @@ flowchart LR
 | 머신러닝 1차 필터 (심화) | `pipeline/ml/`, `ml/models/` | 커뮤니티 판별 앞단에서 정상 글을 거르는 모델의 합성 데이터 생성·학습. 서비스 추론은 `backend/app/ml_filter.py` | 합성 글·댓글 | 모델 파일 (커밋하지 않음) |
 | 파이프라인 실행 | `pipeline/run_all.py` | 주기별 단계 순차 실행 (`--schedule daily / weekly / community / news / local`) | - | `pipeline_runs`, 로그 파일 |
 | Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 비교 조회, 오늘의 뉴스·업종 선택, 주간 리더보드, 애널리스트 의견·업종 관심도 조회(심화), 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 금칙어·머신러닝·LLM 게시물 판별(심화) | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
-| Frontend | `frontend/` | PWA. 하단 탭 [홈](오늘의 뉴스, 오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [도전] [프로필](학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목, [냥이 꾸미기] 버튼), 레슨(단어 카드·단어 테스트), 냥이 꾸미기(스토어·옷장)·코인 충전, 수료, 업종 대장주 비교, 계정(오른쪽 위 톱니바퀴 버튼, 로그인), 플로팅 챗봇. 심화 하단 탭 5번째 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
+| Frontend | `frontend/` | PWA. 하단 탭 [학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [홈](오늘의 뉴스, 관심 업종) [도전], 프로필(오른쪽 위 사람 아이콘. 학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목, [냥이 꾸미기] 버튼), 레슨(단어 카드·단어 테스트), 냥이 꾸미기(스토어·옷장)·코인 충전, 수료, 업종 대장주 비교, 계정(오른쪽 위 톱니바퀴 버튼, 로그인), 플로팅 챗봇. 심화 하단 탭 맨 오른쪽 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
 | 관리자 웹 | `admin/` | Streamlit. 사용자 통계, 매출, 버그 제보, 문제은행 검수, 용어 사전, 회원 계정, 커뮤니티 관리, 감사 기록 | DB | 화면, DB 수정 |
 | 공통 | `shared/` | 용어 사전, 단어 문제·자료 세트 원본, 꾸미기 아이템·코인·배지 보상 값, 커뮤니티 금칙어·판별 기준, 상장 규정 기준값 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
@@ -127,7 +127,7 @@ sequenceDiagram
     participant B as Backend API
     participant DB as PostgreSQL
 
-    U->>F: 홈 탭 진입 (앱 첫 화면)
+    U->>F: 학습 탭 진입
     F->>B: 진도 조회 (세션 또는 user_id)
     B->>DB: user_lesson_progress, user_words, user_learning 조회
     B-->>F: 오늘의 레슨, 다시 나올 단어 수, 남은 추가 학습 횟수 (수료 후에는 수료 후 카드)

@@ -1,4 +1,4 @@
-'''프로필 탭: 학습 현황·챕터 지도(GET /api/me/profile), 학습 달력·레슨 기록·배지(GET /api/me/learning) (F-34, F-38)
+'''프로필 화면: 학습 현황·챕터 지도(GET /api/me/profile), 학습 달력·레슨 기록·배지(GET /api/me/learning) (F-34, F-38)
 
 프로필
 - 학습 현황: 레벨·경험치(app.xp가 지급)와 경험치 막대(현재 레벨 안에서 쌓인 양), 받은 배지 수 / 전체 배지 수, 최근 배지(app.badges)

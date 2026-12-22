@@ -1,5 +1,5 @@
 // 관심 종목 개발 모드 저장소 (관심 종목·종목 검색 API 구현 전)
-// - 관심 종목 관리(SCR-06)와 프로필 탭 관심 종목(SCR-08-E07)이 같은 목록을 보도록 localStorage 한 곳에 보관
+// - 관심 종목 관리(SCR-06)와 프로필 화면 관심 종목(SCR-08-E07)이 같은 목록을 보도록 localStorage 한 곳에 보관
 // - useDevWatchlist: 목록이 바뀌면 이 훅을 쓰는 모든 화면이 다시 그려짐 (useSyncExternalStore)
 // - 서버가 할 검사(30종목, 중복, 없는 종목)를 같은 오류 코드로 흉내 냄
 import { useSyncExternalStore } from 'react'
@@ -9,7 +9,7 @@ const KEY = 'stocknyange.devWatchlist'
 export const WATCHLIST_LIMIT = 30
 const SEARCH_LIMIT = 10
 
-// 처음 상태: 프로필 탭 예시 4종목. 에이피알은 "데이터 부족" 표시 확인용 예시
+// 처음 상태: 프로필 화면 예시 4종목. 에이피알은 "데이터 부족" 표시 확인용 예시
 const INITIAL = [
   { code: '005930', added_on: '2026-12-08', data_status: 'ok' },
   { code: '047050', added_on: '2026-12-08', data_status: 'ok' },

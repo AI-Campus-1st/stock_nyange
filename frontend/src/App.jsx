@@ -1,6 +1,6 @@
 // 앱 틀(F-45): 주소별 화면 연결 (react-router-dom)
 // - 탭 화면은 AppLayout(하단 탭 포함), 레슨 같은 흐름 화면은 AppLayout variant="flow"(탭 대신 [닫기])
-// - "/"로 들어오면 첫 화면인 홈 탭으로 이동 (주소는 /learn 유지)
+// - "/"로 들어오면 첫 화면인 홈 탭(/home)으로 이동
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth.jsx'
@@ -12,6 +12,7 @@ import PostPage from './community/PostPage.jsx'
 import GraduationPage from './graduation/GraduationPage.jsx'
 import { Loading } from './components/StatusView.jsx'
 import AccountPage from './pages/AccountPage.jsx'
+import HomePage from './pages/HomePage.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import NewsQuizPage from './news/NewsQuizPage.jsx'
 import { ChallengePage, LearnPage, NotFoundPage, ProfilePage } from './pages/TabPages.jsx'
@@ -38,7 +39,8 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route element={<AppLayout variant="tabs" />}>
-            <Route index element={<Navigate to="/learn" replace />} />
+            <Route index element={<Navigate to="/home" replace />} />
+            <Route path="home" element={<HomePage />} />
             <Route path="learn" element={<LearnPage />} />
             <Route path="words" element={<WordsPage />} />
             <Route path="challenge" element={<ChallengePage />} />

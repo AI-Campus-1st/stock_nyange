@@ -1,10 +1,10 @@
-// 홈 탭(SCR-01)과 프로필 탭(SCR-08) 데이터
+// 학습 탭(SCR-01)과 프로필 화면(SCR-08) 데이터
 // - 학습 탭: 학습 홈 API(GET /api/learn/today)
-// - 프로필 탭: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
+// - 프로필 화면: 프로필 API(GET /api/me/profile) + 학습 기록 API(GET /api/me/learning)
 // - 응답을 화면이 쓰는 모양(learn/sampleData.js의 sampleData와 같은 키)으로 바꿔 돌려줌
 // - API가 없으면(개발 서버) 예시 데이터 사용. 이때만 계정 화면의 학습 상태 미리보기가 적용됨
 // - 수료 화면(SCR-05): 프로필 API의 수료 여부·수료일·총 학습일·받은 배지 수
-// - 모의 계좌(프로필 탭 카드, 학습 탭 수료 후 카드)는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
+// - 모의 계좌(프로필 화면 카드, 학습 탭 수료 후 카드)는 모의 계좌 API(GET /api/me/mock-account, 수료 사용자만)
 // - 학습 탭 수료 후 추천 도전 문제는 도전 목록 API(GET /api/challenge/types)에서 고름 (challenge/challengeItems.js)
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
@@ -117,7 +117,7 @@ const sampleGraduation = (sample) => ({
   badgesEarned: sample.profile.badges.earned,
 })
 
-// 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 탭 데이터
+// 프로필 응답 + 학습 기록 응답 + 모의 계좌 응답 → 프로필 화면 데이터
 // - 경험치 막대 비율(xpPct): 현재 레벨 안에서 쌓인 경험치 / 한 레벨에 필요한 경험치 (0~99%)
 // - 배지: 받은 수 / 전체 수와 전체 목록(받은 날, 받지 못한 배지는 조건)
 // - 학습 달력: 학습 기록 응답의 calendar 그대로 (예시 데이터에는 없어 이번 주 7일 표시)

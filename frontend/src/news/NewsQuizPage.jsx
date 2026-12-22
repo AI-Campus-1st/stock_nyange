@@ -41,7 +41,7 @@ function LoadError({ error, onRetry }) {
       <Empty
         title={error.message}
         action={
-          <Link to="/learn" className="button primary">
+          <Link to="/home" className="button primary">
             홈으로
           </Link>
         }
@@ -75,7 +75,7 @@ function QuizResult({ questions, saved }) {
         </ol>
       </article>
       <div className="actions">
-        <Link to="/learn" className="button primary">
+        <Link to="/home" className="button primary">
           홈으로
         </Link>
       </div>
@@ -149,7 +149,7 @@ export default function NewsQuizPage() {
           <Empty
             title="오늘은 문제를 준비하지 못했어요"
             action={
-              <Link to="/learn" className="button primary">
+              <Link to="/home" className="button primary">
                 홈으로
               </Link>
             }
