@@ -63,7 +63,7 @@ export const api = {
 
   // 학습 탭 (SCR-01): 오늘의 레슨, 추가 학습, 주간 목표, 챕터 진도
   learnToday: () => request('/api/learn/today'),
-  // 학습 탭 레슨 목록 (SCR-01-E07): 장별 레슨과 완료 여부
+  // 학습 탭 맞힌 레슨 (SCR-01-E07): 장별 레슨과 맞힌 레슨
   learnChapters: () => request('/api/learn/chapters'),
   // 프로필 화면 (SCR-08, F-34·F-38). learning params: { month: 'YYYY-MM', offset, limit }
   profile: () => request('/api/me/profile'),
@@ -75,7 +75,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ kind }),
     }),
-  lessonReview: (lessonId) => request(`/api/learn/lessons/${encodeURIComponent(lessonId)}`),
+  lessonReview: (lessonId, round) =>
+    request(`/api/learn/lessons/${encodeURIComponent(lessonId)}${round ? `?round=${encodeURIComponent(round)}` : ''}`),
   // answer: 고른 보기 번호('1'부터). [건너뛰기]는 null
   answerQuestion: (lessonId, questionId, answer) =>
     request('/api/learn/answers', {

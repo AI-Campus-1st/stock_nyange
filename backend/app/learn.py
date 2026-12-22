@@ -5,7 +5,9 @@
   - 시작 기록이 없으면 409 LESSON_NOT_STARTED. 이미 완료한 레슨이면 기록을 바꾸지 않고 현재 상태만 응답
   - 테스트 문제(건너뛰기 포함)에 모두 답하기 전이면 409 QUESTIONS_REMAINING (화면이 부르는 API에서만 확인)
     - 답한 문제 = 그 문항 단어의 마지막 답안일(user_words.last_answered_on)이 레슨 시작일 이후. 삭제된 문항은 제외
-- 응답: 남은 추가 학습 횟수, 챕터 완료 여부와 열린 다음 챕터, 수료 여부
+- 응답: 남은 추가 학습 횟수(더 나올 레슨이 없으면 0), 챕터 완료 여부와 열린 다음 챕터, 수료 여부
+- 반복 레슨(모든 레슨을 마친 뒤 다시 나온 레슨, round_no 2 이상): 학습일·주간 목표·정답 경험치는 같게 반영
+  - 레슨 완료 코인·경험치와 챕터 열림 안내는 첫 회차에만
 - 코인: 레슨 완료, 챕터 완료, 7일 연속 학습, 수료, 배지 보상 (같은 사건은 1번만, store.service.award_coins)
 - 장 완료 해금 아이템: 챕터를 끝내면 그 장의 냥이 꾸미기 아이템 지급, 응답의 reward_items (store.service.grant_chapter_items)
   - 7일 연속 학습: 레슨(오늘의 레슨, 추가 학습)을 하나라도 완료한 날이 연속 7일, 14일, 21일...이 될 때마다
@@ -73,7 +75,7 @@ class RewardItem(BaseModel):
 
 class LessonComplete(BaseModel):
     lesson_id: int
-    remaining_extra: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이면 0
+    remaining_extra: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이거나 더 나올 레슨이 없으면 0
     chapter_completed: bool  # 이 레슨의 챕터를 모두 완료했는지
     unlocked_chapter: int | None  # 1·2장을 모두 완료해 열린 다음 챕터 번호. 새로 열린 챕터가 없으면 None
     course_completed: bool  # 수료 여부
@@ -145,22 +147,34 @@ def remaining_extra(db: Session, user_id: int, today: date) -> int:
     return max(EXTRA_DAILY_LIMIT - sum(kind == 'extra' for kind, _ in rows), 0)
 
 
+def latest_progress(db: Session, user_id: int, lesson_id: int) -> UserLessonProgress | None:
+    '''레슨의 가장 최근 회차 진행 기록'''
+    return db.scalar(select(UserLessonProgress)
+                     .where(UserLessonProgress.user_id == user_id, UserLessonProgress.lesson_id == lesson_id)
+                     .order_by(UserLessonProgress.round_no.desc()).limit(1))
+
+
+def coin_ref(progress: UserLessonProgress) -> str:
+    '''레슨에서 받은 코인의 참조 키. 반복 레슨은 회차를 붙여 첫 회차에 받은 코인과 구분'''
+    return f'lesson:{progress.lesson_id}' + (f':{progress.round_no}' if progress.round_no > 1 else '')
+
+
 def lesson_coins(db: Session, user_id: int, progress: UserLessonProgress) -> list[CoinGain]:
     '''이 레슨으로 받은 코인 내역 (coin_ledger 기준). 이미 완료한 레슨을 다시 요청해도 같은 내역
 
-    - 레슨 완료: 참조 키 lesson:레슨 번호
+    - 레슨 완료: 참조 키 lesson:레슨 번호 (반복 레슨은 지급하지 않음)
     - 단어 정답: 채점 때 지급. 이 레슨에서 맞힌 단어(xp_gained와 같은 기준) 중 그날이 처음 맞힌 날이고 코인 기록이 있는 단어
     - 챕터 완료, 7일 연속, 수료: 이 레슨 완료 시각부터 다음 레슨 완료 시각 전까지 기록된 지급
       - 세 사유는 레슨 완료 API 안에서만 지급하므로, 완료 시각 사이의 기록이 이 레슨 완료로 받은 코인
-    - 배지: 참조 키 badge:배지 코드:lesson:레슨 번호. 받은 배지 수만큼 합산 (count = 이 레슨으로 받은 배지 수)
+    - 배지: 참조 키 badge:배지 코드:lesson:레슨 번호(반복 레슨은 뒤에 :회차). 받은 배지 수만큼 합산 (count = 이 레슨으로 받은 배지 수)
     '''
     rows: list[tuple[str, int]] = []  # (사유, 금액)
     ledger = select(CoinLedger.reason, CoinLedger.amount).where(CoinLedger.user_id == user_id,
                                                                  CoinLedger.coin_type == 'free')
     rows += db.execute(ledger.where(CoinLedger.reason == 'lesson_complete',
-                                    CoinLedger.ref_key == f'lesson:{progress.lesson_id}')).all()
+                                    CoinLedger.ref_key == coin_ref(progress))).all()
     rows += db.execute(ledger.where(CoinLedger.reason == 'badge',
-                                    CoinLedger.ref_key.like(f'badge:%:lesson:{progress.lesson_id}'))).all()
+                                    CoinLedger.ref_key.like(f'badge:%:{coin_ref(progress)}'))).all()
 
     answered = db.execute(select(UserWordAnswer.term, UserWordAnswer.category).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
@@ -192,14 +206,16 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     lesson = db.get(LearnLesson, lesson_id)
     if lesson is None:
         raise AppError(404, 'LESSON_NOT_FOUND', '없는 레슨이에요')
-    progress = db.get(UserLessonProgress, (user_id, lesson_id))
+    progress = latest_progress(db, user_id, lesson_id)
     if progress is None:
         raise AppError(409, 'LESSON_NOT_STARTED', '레슨을 먼저 시작해 주세요')
     first_completion = progress.completed_at is None
+    lesson_xp = XP_LESSON if progress.round_no == 1 else 0
     if first_completion:
         set_first_rating(db, user_id, list(progress.question_ids))
         progress.completed_at = datetime.now(timezone.utc)
-        add_xp(db, user_id, XP_LESSON)
+        if lesson_xp:
+            add_xp(db, user_id, lesson_xp)
         if progress.session_kind == 'today':
             db.flush()
             monday = monday_of(progress.learned_on)
@@ -211,7 +227,8 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
             if done_days == 7:  # 월~일 모두 완료 (주간 리더보드 보너스)
                 add_point(db, user_id, 'learn', 'week7', progress.learned_on, WEEK_BONUS)
         db.commit()
-    award_coins(db, user_id, 'lesson_complete', f'lesson:{lesson_id}')
+    if progress.round_no == 1:
+        award_coins(db, user_id, 'lesson_complete', coin_ref(progress))
     if first_completion:
         award_streak_coins(db, user_id, progress.learned_on)
 
@@ -222,14 +239,14 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
         award_coins(db, user_id, 'chapter_complete', f'chapter:{lesson.chapter_no}')
         reward_items = [RewardItem(item_id=i.item_id, name=i.name)
                         for i in grant_chapter_items(db, user_id, {lesson.chapter_no})]
-        if (lesson.chapter_no in FIRST_CHAPTERS
+        if (progress.round_no == 1 and lesson.chapter_no in FIRST_CHAPTERS
                 and remaining_lessons(db, user_id, LearnLesson.chapter_no.in_(FIRST_CHAPTERS)) == 0):
             unlocked = db.scalar(select(func.min(LearnChapter.chapter_no))
                                  .where(LearnChapter.chapter_no.not_in(FIRST_CHAPTERS)))
     completed_on = update_completion(db, user_id, today)
     new_badges = award_badges(db, user_id, today)
     db.commit()  # 배지 저장과 user_learning 행 잠금 해제를 먼저 끝낸 뒤 코인 지급
-    award_badge_coins(db, user_id, [b.code for b in new_badges], f'lesson:{lesson_id}')
+    award_badge_coins(db, user_id, [b.code for b in new_badges], coin_ref(progress))
     correct = db.scalar(select(func.count()).select_from(UserWordAnswer).where(
         UserWordAnswer.user_id == user_id, UserWordAnswer.solved_on == progress.learned_on,
         UserWordAnswer.question_id.in_(list(progress.question_ids)), UserWordAnswer.result == 'correct'))
@@ -237,7 +254,7 @@ def complete_lesson(db: Session, user_id: int, lesson_id: int, today: date) -> L
     return LessonComplete(lesson_id=lesson_id, remaining_extra=remaining_extra(db, user_id, today),
                           chapter_completed=chapter_completed, unlocked_chapter=unlocked,
                           course_completed=completed_on is not None, completed_on=completed_on,
-                          xp_gained=XP_LESSON + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
+                          xp_gained=lesson_xp + XP_CORRECT * correct, xp=xp, level=xp // XP_PER_LEVEL + 1,
                           level_xp=xp % XP_PER_LEVEL, new_badges=new_badges, reward_items=reward_items,
                           coins=lesson_coins(db, user_id, progress))
 
@@ -258,7 +275,7 @@ def get_community_user_id(user_id: int = Depends(get_current_user_id), db: Sessi
 
 def require_answered(db: Session, user_id: int, lesson_id: int) -> None:
     '''완료 전 레슨의 테스트 문제에 모두 답했는지 확인. 진행 기록이 없으면 complete_lesson이 409로 처리'''
-    row = db.get(UserLessonProgress, (user_id, lesson_id))
+    row = latest_progress(db, user_id, lesson_id)
     if row is None or row.completed_at is not None:
         return
     ids = list(row.question_ids)
@@ -276,7 +293,11 @@ def post_lesson_complete(lesson_id: int, request: Request, response: Response,
     if user_id is None:
         from app.trial import trial_complete  # app.trial이 이 모듈을 가져다 쓰므로 함수 안에서 가져옴
         return trial_complete(db, request, response, lesson_id)
+    from app.lessons import Progress, lesson_to_start  # app.lessons도 이 모듈을 가져다 씀
     require_answered(db, user_id, lesson_id)
-    result = complete_lesson(db, user_id, lesson_id, today_kst())
+    today = today_kst()
+    result = complete_lesson(db, user_id, lesson_id, today)
+    if lesson_to_start(db, user_id, Progress(db, user_id), today) is None:
+        result.remaining_extra = 0
     unlock_quiz(db, request, user_id)  # 체험 이관도 complete_lesson을 쓰므로 잠금 해제는 라우터에서만
     return result

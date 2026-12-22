@@ -413,13 +413,17 @@ class UserLearning(Base):
 
 
 class UserLessonProgress(Base):
-    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API'''
+    '''레슨 진행 기록. 시작(행 생성)은 레슨 시작 API, 완료(completed_at)는 레슨 완료 API
+
+    - 모든 레슨을 마친 뒤 반복하는 레슨은 회차(round_no)를 올린 새 행
+    '''
 
     __tablename__ = 'user_lesson_progress'
 
     user_id: Mapped[int] = mapped_column(BigId, ForeignKey('users.user_id', ondelete='CASCADE'), primary_key=True)
     lesson_id: Mapped[int] = mapped_column(BigId, ForeignKey('learn_lessons.lesson_id', ondelete='CASCADE'),
                                            primary_key=True)
+    round_no: Mapped[int] = mapped_column(SmallInteger, primary_key=True, default=1)
     session_kind: Mapped[str] = mapped_column(String(10), nullable=False)  # today / extra
     learned_on: Mapped[date] = mapped_column(Date, nullable=False)
     question_ids: Mapped[list] = mapped_column(BigIntArray, nullable=False)
@@ -492,7 +496,8 @@ class BugReport(Base):
 class LearnQuestion(Base):
     '''문항 (파이프라인·관리자 웹이 적재, 백엔드는 조회만). 레슨 출제·채점과 문항 신고에 쓰는 열만 매핑
     - 단어 문항(purpose = 'word')은 term·term_category로 용어 사전(glossary)과 연결
-    - reviewed = FALSE면 출제하지 않음
+    - 도전 문항은 reviewed = FALSE면 출제하지 않음. 단어 문항은 reviewed와 관계없이 출제하고,
+      review_result가 revise·discard면 제외 (app.lessons.word_questions)
     - paused = TRUE면 검수 여부와 관계없이 출제하지 않음 (관리자 웹 출제 중지)
     '''
 
@@ -519,6 +524,7 @@ class LearnQuestion(Base):
     case_key: Mapped[str | None] = mapped_column(String(80))  # 같은 사례 재출제 간격 관리용
     auto_check: Mapped[dict | None] = mapped_column(JsonData)  # 자동 검사 결과 {'errors', 'warnings'}
     reviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    review_result: Mapped[str | None] = mapped_column(String(10))  # 관리자 웹 검수 결과: pass / revise / discard
     paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 관리자 출제 중지
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
 

@@ -3,6 +3,7 @@
 from sqlalchemy import func, select
 
 from app.auth import SESSION_COOKIE, token_hash
+from app.learn import latest_progress
 from app.models import ServerSession, UserLessonProgress, UserWord, UserWordAnswer
 from tests.test_accounts import PASSWORD, signup, web  # noqa: F401 (web은 픽스처)
 from tests.test_lessons import user  # noqa: F401 (user는 레슨·문항 픽스처)
@@ -96,7 +97,7 @@ def test_import_trial_like_member_lesson(web, user, db_session):
 
     with db_session() as db:
         uid = db.scalar(select(UserWord.user_id).limit(1))
-        row = db.get(UserLessonProgress, (uid, lesson['lesson_id']))
+        row = latest_progress(db, uid, lesson['lesson_id'])
         assert row.completed_at is not None and row.session_kind == 'today'
         assert list(row.question_ids) == [q['question_id'] for q in lesson['questions']]  # 체험 때와 같은 문제
         statuses = sorted(db.scalars(select(UserWord.status).where(UserWord.user_id == uid)))
@@ -120,7 +121,7 @@ def test_import_keeps_existing_account_record(web, user, db_session):
     assert r == {'imported': False, 'lesson': None}
     with db_session() as db:  # 계정 기록(시작만 한 상태) 유지
         uid = db.scalar(select(UserLessonProgress.user_id).where(UserLessonProgress.lesson_id == member['lesson_id']))
-        assert db.get(UserLessonProgress, (uid, member['lesson_id'])).completed_at is None
+        assert latest_progress(db, uid, member['lesson_id']).completed_at is None
     assert web.get('/api/learn/trial').json() is None
 
 

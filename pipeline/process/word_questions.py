@@ -18,7 +18,9 @@
     (관리자 웹의 출제 중지·재개를 원본 재적재가 되돌리지 않게 함). 내용이 바뀌었거나 처음 적재하면 원본 값 사용
     - 검수 참고 메모(review_notes: 출제 의도·변별력·풀이 소감·작성 모델)는 내용 비교에서 제외 (출제 상태에 영향 없음)
     - 관리자 웹 검수 결과(review_result)는 내용이 바뀌면 비우고(다시 검수), 검수 메모(review_note)는 그대로 둠
-  - 원본에서 빠진 문항은 지우지 않고 reviewed = FALSE, 검수 결과(review_result)는 NULL (사용자 풀이 기록 보존)
+  - 원본에서 빠진 문항은 지우지 않고 paused = TRUE(출제 중지), reviewed = FALSE, 검수 결과(review_result)는 NULL
+    (사용자 풀이 기록 보존). 단어 테스트는 reviewed와 관계없이 출제하므로 paused로 제외
+    - 원본에 다시 넣어도 paused는 그대로이므로 관리자 웹에서 출제 재개
   - 실제 자료 용례 문항은 `source.example_id`로 용례 후보(`learn_term_examples`)와 연결
     - 적재 전 검사: 후보가 있고, 용어·출처가 같고, 탈락 후보가 아니고, 다른 문항이 쓰지 않은 후보여야 함
     - 적재 시 연결한 후보를 used(question_key 기록)로, 문항이 다른 용례로 바뀌어 빠진 이전 후보는 candidate로 되돌림
@@ -414,8 +416,8 @@ def load(conn, items, results):
     links = example_links(items)
     with conn.cursor() as cur:
         cur.executemany(upsert_sql(), rows)
-        cur.execute('''UPDATE learn_questions SET reviewed = FALSE, review_result = NULL
-                       WHERE purpose = 'word' AND chapter_no = ANY(%s) AND reviewed
+        cur.execute('''UPDATE learn_questions SET paused = TRUE, reviewed = FALSE, review_result = NULL
+                       WHERE purpose = 'word' AND chapter_no = ANY(%s) AND (reviewed OR NOT paused)
                          AND NOT (question_key = ANY(%s))''', (chapters, keys))
         hidden = cur.rowcount
         # 문항이 다른 용례로 바뀌었으면 이전 후보를 다시 후보 상태로

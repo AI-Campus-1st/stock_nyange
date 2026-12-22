@@ -5,10 +5,11 @@
 - 작성 방식: generator 표기로 구분 (docs/quiz/quiz.md '문항 작성자 기록')
   - admin:<아이디> 관리자, template:<이름> 파이프라인 자동 생성, 그 밖의 값은 AI 모델 ID
 - 검수 결과(review_result): 통과(pass) / 수정 필요(revise) / 폐기(discard). 검수 메모(review_note)는 1칸 (덮어씀)
-  - 출제 여부(reviewed)는 통과일 때만 TRUE. reviewed_by(관리자 아이디), reviewed_at(지금)을 함께 기록, 감사 기록
+  - 검수 완료(reviewed)는 통과일 때만 TRUE. 도전 문항은 검수 완료만 출제하고, 단어 문항은 수정 필요·폐기가 아니면
+    미검수여도 출제 (db.serving_state). reviewed_by(관리자 아이디), reviewed_at(지금)을 함께 기록, 감사 기록
   - 통과가 아니어도 reviewed_at을 남김: 원본 재적재는 내용이 같고 reviewed_at이 있으면 DB 값을 유지하므로,
     비워 두면 재적재가 원본 값(검수 완료)으로 되돌림
-  - 내용이 바뀐 문항을 재적재하면 출제 여부는 원본 값, 검수 결과는 NULL(다시 검수), 메모는 유지
+  - 내용이 바뀐 문항을 재적재하면 검수 완료 여부는 원본 값, 검수 결과는 NULL(다시 검수), 메모는 유지
   - 검수 결과가 NULL인 행: 원본 파일에서 검수 완료로 적재했으면 '통과(원본)', 아니면 '미검수'로 봄 (review_of)
 - AI 검수 결과: 단어 문항 원본의 review_notes(출제 의도·변별력·풀이 소감·작성 모델). 적재 시 evidence 안에 들어감
   - 상세 화면에서 정답 근거와 나눠 따로 표시 (split_review_notes)
@@ -22,7 +23,7 @@ from datetime import date
 from admin_core.db import audit
 
 KINDS = {'word': '단어 문항', 'set': '자료 세트 문항', 'data': '실데이터 문항'}
-STATES = {'waiting': '출제 안 함', 'reviewed': '출제 중', 'paused': '출제 중지'}
+STATES = {'waiting': '출제 안 함', 'serving': '출제 중', 'paused': '출제 중지'}
 RESULTS = {'pass': '통과', 'revise': '수정 필요', 'discard': '폐기'}
 REVIEWS = {'none': '미검수', 'source': '통과(원본)', **RESULTS}  # 화면 표시·필터용 검수 결과 (review_of)
 GENERATOR_KINDS = {'ai': 'AI 작성', 'admin': '관리자 작성', 'template': '자동 생성'}
@@ -40,7 +41,9 @@ TYPE_NAMES = {'vol_pick': '변동폭 큰 종목', 'mdd_range': '최대낙폭 구
 KIND_SQL = {'word': "q.purpose = 'word'",
             'set': "q.purpose = 'challenge' AND q.set_id IS NOT NULL",
             'data': "q.purpose = 'challenge' AND q.set_id IS NULL"}
-STATE_SQL = {'paused': 'q.paused', 'reviewed': 'q.reviewed AND NOT q.paused', 'waiting': 'NOT q.reviewed AND NOT q.paused'}
+# db.serving_state와 같은 기준
+SERVED_SQL = "CASE WHEN q.purpose = 'word' THEN COALESCE(q.review_result, 'pass') = 'pass' ELSE q.reviewed END"
+STATE_SQL = {'paused': 'q.paused', 'serving': f'({SERVED_SQL}) AND NOT q.paused', 'waiting': f'NOT ({SERVED_SQL}) AND NOT q.paused'}
 REVIEW_SQL = {'none': 'q.review_result IS NULL AND NOT q.reviewed',
               'source': 'q.review_result IS NULL AND q.reviewed',
               **{k: f"q.review_result = '{k}'" for k in RESULTS}}

@@ -9,15 +9,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'admin'))
 from admin_core import db  # noqa: E402
 
 
-def row(purpose='word', reviewed=False, paused=False):
-    return {'purpose': purpose, 'reviewed': reviewed, 'paused': paused}
+def row(purpose='word', reviewed=False, paused=False, result=None):
+    return {'purpose': purpose, 'reviewed': reviewed, 'paused': paused, 'review_result': result}
 
 
 @pytest.mark.parametrize('q, expected', [
-    (row(reviewed=True), 'reviewed'),
+    (row(reviewed=True), 'serving'),
     (row(reviewed=True, paused=True), 'paused'),
-    (row(), 'waiting'),
-    (row('challenge', reviewed=True), 'reviewed'),
+    (row(), 'serving'),  # 단어 문항은 미검수여도 출제
+    (row(result='revise'), 'waiting'),
+    (row(result='discard'), 'waiting'),
+    (row('challenge', reviewed=True), 'serving'),
     (row('challenge', reviewed=True, paused=True), 'paused'),
     (row('challenge'), 'waiting'),
 ])

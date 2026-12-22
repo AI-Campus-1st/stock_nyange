@@ -1,4 +1,4 @@
-// 접고 펼치는 장 목록(도전 탭, 학습 탭 레슨 목록)에서 펼친 장 번호 목록을 이 브라우저(localStorage)에 기억
+// 접고 펼치는 장 목록(도전 탭, 학습 탭 맞힌 레슨)에서 펼친 장 번호 목록을 이 브라우저(localStorage)에 기억
 // - storageKey마다 따로 저장. 저장값이 없거나 깨졌으면 모두 접힘
 import { useState } from 'react'
 

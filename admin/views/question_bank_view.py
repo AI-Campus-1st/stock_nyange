@@ -3,7 +3,8 @@
 - 대상: 작성자(AI 모델·관리자·파이프라인 템플릿), 작성 방식, 출처와 관계없이 learn_questions의 모든 문항
 - 위쪽: 종류(단어 / 자료 세트 / 실데이터)별 검수 결과 문항 수
 - 필터: 종류, 챕터, 작성 방식, 작성자, 출제 상태, 검수 결과, 검색어(질문문·단어·문항 키·해설·자료·보기·세트 제목)
-- 검수 결과: 통과 / 수정 필요 / 폐기 (통과만 출제). 검수 메모는 문항마다 1칸 (팀 논의 결과 또는 담당자가 정리해 덮어씀)
+- 검수 결과: 통과 / 수정 필요 / 폐기. 도전 문항은 통과만 출제하고, 단어 문항은 수정 필요·폐기만 출제에서 제외
+  (미검수도 출제). 검수 메모는 문항마다 1칸 (팀 논의 결과 또는 담당자가 정리해 덮어씀)
   - 표에서 여러 문항을 골라 결과만 한 번에 기록 (표 머리의 칸으로 전체 선택, 메모는 그대로)
   - 고른 문항 1개는 결과와 메모를 함께 저장
 - 고른 문항 1개를 회원 앱 문항 화면 그대로 미리보기 (frontend/src/preview, 빌드 결과 admin/question_preview)
@@ -52,7 +53,8 @@ def pick(label, options, key, labels=None):
 
 def render():
     st.title('문제은행')
-    st.caption('작성자·작성 방식·출처와 관계없이 모든 문항을 보고 검수해요. 검수 완료이고 출제 중지가 아닌 문항만 회원에게 출제돼요')
+    st.caption('작성자·작성 방식·출처와 관계없이 모든 문항을 보고 검수해요. 도전 문항은 검수 완료만, 단어 문항은 '
+               '수정 필요·폐기가 아니면 미검수여도 출제돼요. 출제 중지한 문항은 출제되지 않아요')
     show_flash()
     with connection() as conn:
         counts = qb.summary(conn)
@@ -177,7 +179,7 @@ def detail(question_id):
         state = db.serving_state(q)
         if s is not None and not s['reviewed']:
             st.info('세트가 검수 전이라 문항 상태와 관계없이 출제 안 함')
-        getattr(st, {'paused': 'warning', 'reviewed': 'success', 'waiting': 'info'}[state])(qb.STATES[state])
+        getattr(st, {'paused': 'warning', 'serving': 'success', 'waiting': 'info'}[state])(qb.STATES[state])
         st.text(f'문항 {q["question_id"]} · {q["question_key"] or "(키 없음)"} · {q["chapter_no"]}장 · {q["qtype"]}'
                 + (f' · {q["level"]}/{q["stage"]}' if q['level'] else '') + (f' · {q["subcategory"]}' if q['subcategory'] else ''))
         st.text(f'작성자 {q["generator"]} ({qb.GENERATOR_KINDS[qb.generator_kind(q["generator"])]})'

@@ -238,7 +238,7 @@ def list_users(conn, query=None, status=None, limit=200):
                     COALESCE(lp.lessons, 0) AS lessons_completed, COALESCE(cp.posts, 0) AS posts,
                     l.completed_on
              FROM users u
-             LEFT JOIN (SELECT user_id, count(*) AS lessons FROM user_lesson_progress WHERE completed_at IS NOT NULL
+             LEFT JOIN (SELECT user_id, count(DISTINCT lesson_id) AS lessons FROM user_lesson_progress WHERE completed_at IS NOT NULL
                         GROUP BY user_id) lp ON lp.user_id = u.user_id
              LEFT JOIN (SELECT user_id, count(*) AS posts FROM community_posts GROUP BY user_id) cp ON cp.user_id = u.user_id
              LEFT JOIN user_learning l ON l.user_id = u.user_id
@@ -541,7 +541,7 @@ def list_question_reports(conn, status=None, limit=200):
     sql = '''SELECT r.report_id, r.created_at, r.reason, r.comment, r.status, r.admin_note, r.resolved_at,
                     r.assignee_id, a.display_name AS assignee, u.nickname,
                     q.question_id, q.purpose, q.chapter_no, q.term, q.qtype, q.prompt, q.choices, q.answer,
-                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.paused,
+                    q.explanation, q.source_url, q.reviewed, q.reviewed_by, q.reviewed_at, q.review_result, q.paused,
                     count(*) OVER (PARTITION BY r.question_id) AS same_question_reports
              FROM question_reports r JOIN learn_questions q ON q.question_id = r.question_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -575,20 +575,20 @@ def update_ticket(conn, admin, kind, report_id, status, assignee_id, note):
 
 def serving_state(q):
     '''문항 출제 상태 (백엔드 출제 조건과 같은 기준)
-    - paused: 관리자 출제 중지 / reviewed: 검수 완료로 출제 중 / waiting: 검수 전이라 출제 안 함
+    - paused: 관리자 출제 중지 / serving: 출제 중 / waiting: 검수 때문에 출제 안 함
+    - 단어 문항은 검수 완료 여부와 관계없이 출제하고 검수 결과가 수정 필요·폐기면 제외. 도전 문항은 검수 완료만 출제
     '''
     if q['paused']:
         return 'paused'
-    if q['reviewed']:
-        return 'reviewed'
-    return 'waiting'
+    served = q['review_result'] in (None, 'pass') if q['purpose'] == 'word' else q['reviewed']
+    return 'serving' if served else 'waiting'
 
 
 def set_question_serving(conn, admin, question_id, serve, reason):
     '''문항 출제 중지(serve = False) 또는 재개(True). 사유 필수
     - 중지: paused = TRUE (검수 여부는 그대로, 문항 재적재가 바꾸지 않음)
     - 재개: paused = FALSE만 바꿔 중지 전 출제 상태로 되돌림 (검수 여부·검수자·시각은 그대로)
-      - 검수 전(waiting) 문항은 재개해도 출제되지 않음
+      - 검수 때문에 출제하지 않는(waiting) 문항은 재개해도 출제되지 않음
     '''
     if not reason:
         return '사유를 입력해 주세요'

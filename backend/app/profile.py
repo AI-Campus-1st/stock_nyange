@@ -12,7 +12,7 @@
 - 달력: 한 달(month=YYYY-MM, 기본 이번 달)의 오늘의 레슨 완료일과 그 달에 걸친 주(월~일)별 완료일 수·목표 달성 여부(5일 이상)
 - 레슨 기록: 완료한 레슨을 최근 순으로 offset부터 limit개. 맞힌 수와 다시 나온 단어 수는 답안 기록(user_word_answers)으로 계산
   - 맞힌 수: 그 레슨 문제 중 시작일에 정답으로 기록된 문제 수
-  - 다시 나온 단어 수: 그 레슨 문제의 단어 중 시작일 전에 틀리거나 건너뛴 기록이 있는 단어 수
+  - 다시 나온 단어 수: 그 레슨 문제의 단어 중 시작일 전 마지막 답안이 오답·건너뛰기인 단어 수
 - 배지: 전체 배지 목록(app.badges.BADGES)과 받은 날·조건
 '''
 
@@ -110,7 +110,7 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
                                   lessons_total=len(c.lessons)))
     return Profile(graduated=row is not None and row.completed_on is not None,
                    completed_on=row.completed_on if row else None,
-                   study_days=len({p.learned_on for p in progress.rows.values() if p.completed_at is not None}),
+                   study_days=len({p.learned_on for p in progress.sessions if p.completed_at is not None}),
                    level=row.level if row else 1,
                    xp=row.xp if row else 0, level_xp=(row.xp if row else 0) % XP_PER_LEVEL,
                    level_xp_total=XP_PER_LEVEL, week=week_of(db, user_id, progress, today),
@@ -122,7 +122,7 @@ def profile(db: Session, user_id: int, today: date) -> Profile:
 def calendar(progress: Progress, month: date, streak_weeks: int) -> Calendar:
     '''month는 그 달 1일'''
     nxt = (month + timedelta(days=32)).replace(day=1)
-    done = sorted({p.learned_on for p in progress.rows.values()
+    done = sorted({p.learned_on for p in progress.sessions
                    if p.session_kind == 'today' and p.completed_at is not None})
     weeks = []
     monday = month - timedelta(days=month.weekday())
@@ -136,7 +136,7 @@ def calendar(progress: Progress, month: date, streak_weeks: int) -> Calendar:
 
 def lesson_logs(db: Session, user_id: int, progress: Progress, offset: int, limit: int) -> tuple[list[LessonLog], bool]:
     by_id = {lesson.lesson_id: lesson for lesson in progress.lessons}
-    rows = sorted((p for p in progress.rows.values() if p.completed_at is not None and p.lesson_id in by_id),
+    rows = sorted((p for p in progress.sessions if p.completed_at is not None and p.lesson_id in by_id),
                   key=lambda p: p.completed_at, reverse=True)
     page = rows[offset:offset + limit]
     qids = {q for p in page for q in p.question_ids}
@@ -144,15 +144,17 @@ def lesson_logs(db: Session, user_id: int, progress: Progress, offset: int, limi
              for q in db.scalars(select(LearnQuestion).where(LearnQuestion.question_id.in_(qids)))}
     answers = db.scalars(select(UserWordAnswer).where(
         UserWordAnswer.user_id == user_id,
-        UserWordAnswer.term.in_({t for t, _ in words.values()}))).all() if words else []
+        UserWordAnswer.term.in_({t for t, _ in words.values()}))
+        .order_by(UserWordAnswer.solved_on)).all() if words else []
     logs = []
     for p in page:
         lesson = by_id[p.lesson_id]
         mine = [words[q] for q in p.question_ids if q in words]
         correct = sum(a.question_id in p.question_ids and a.solved_on == p.learned_on and a.result == 'correct'
                       for a in answers)
-        retry = sum(any((a.term, a.category) == w and a.solved_on < p.learned_on and a.result != 'correct'
-                        for a in answers) for w in mine)
+        # 레슨 시작 전 마지막 답안이 오답·건너뛰기인 단어 (answers가 날짜순이라 마지막 값이 남음)
+        last = {(a.term, a.category): a.result for a in answers if a.solved_on < p.learned_on}
+        retry = sum(last.get(w, 'correct') != 'correct' for w in mine)
         logs.append(LessonLog(**progress.brief(lesson).model_dump(), learned_on=p.learned_on, kind=p.session_kind,
                               correct=correct, total=len(p.question_ids), retry_words=retry))
     return logs, len(rows) > offset + limit

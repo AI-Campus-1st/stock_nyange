@@ -508,7 +508,7 @@ CREATE TABLE learn_questions (
     reviewed        BOOLEAN      NOT NULL DEFAULT FALSE,
     reviewed_by     VARCHAR(30),
     reviewed_at     TIMESTAMPTZ,
-    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
+    review_result   VARCHAR(10)  CONSTRAINT ck_learn_questions_review_result CHECK (review_result IN ('pass', 'revise', 'discard')), -- 관리자 웹 검수 결과: 통과 / 수정 필요 / 폐기. pass일 때만 reviewed = TRUE. 단어 문항은 reviewed와 관계없이 출제하고 revise·discard만 제외. 원본 파일 검수 행과 검수 전은 NULL, 재적재로 내용이 바뀌면 NULL
     review_note     TEXT,                             -- 검수 메모 1칸 (덮어씀, 재적재로 내용이 바뀌어도 유지)
     paused          BOOLEAN      NOT NULL DEFAULT FALSE, -- 관리자 출제 중지. TRUE면 검수 여부와 관계없이 출제하지 않음 (재적재가 바꾸지 않음)
     created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
@@ -681,14 +681,16 @@ CREATE TABLE user_learning (
 -- - 시작할 때 테스트 5문제를 정해 고정 (user_words의 출제 순서 규칙 적용)
 -- - 오늘 추가 학습 횟수 = learned_on이 오늘이고 session_kind = 'extra'인 행 수 (최대 4)
 -- - 다시 보기는 기록하지 않음
+-- - 모든 레슨을 마친 뒤 반복하는 레슨은 회차(round_no)를 올린 새 행으로 기록
 CREATE TABLE user_lesson_progress (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     lesson_id       BIGINT       NOT NULL REFERENCES learn_lessons (lesson_id) ON DELETE CASCADE,
+    round_no        SMALLINT     NOT NULL DEFAULT 1 CHECK (round_no >= 1), -- 회차 (2 이상이면 반복 레슨)
     session_kind    VARCHAR(10)  NOT NULL CHECK (session_kind IN ('today', 'extra')), -- 오늘의 레슨 / 추가 학습
     learned_on      DATE         NOT NULL,            -- 시작일 (한국 시간 자정 기준)
     question_ids    BIGINT[]     NOT NULL CHECK (cardinality(question_ids) <= 5), -- 출제한 테스트 문항 (다시 나온 단어 포함, 고정 5문제)
     completed_at    TIMESTAMPTZ,                      -- 진행 중이면 NULL
-    PRIMARY KEY (user_id, lesson_id)
+    PRIMARY KEY (user_id, lesson_id, round_no)
 );
 CREATE INDEX idx_user_lesson_progress_day ON user_lesson_progress (user_id, learned_on);
 
@@ -702,10 +704,12 @@ CREATE TABLE user_mock_holdings (
     shares          NUMERIC(18, 6) NOT NULL           -- 소수 단위 수량 = 지급 금액 / 지급일 종가
 );
 
--- 단어별 학습 상태 (F-37, F-43 단어장): 단어 카드를 본 모든 단어
+-- 단어별 학습 상태 (F-37, F-43 단어장): 시작한 레슨에 정해진 모든 단어
 -- - 테스트 5문제 출제 순서: ① status = 'retry'이고 last_wrong_on < 오늘 (last_wrong_on 오래된 순)
---   ② status = 'untested' (learned_on, 레슨 순서, word_no 순)
--- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀌고 더 출제하지 않음
+--   ② 복습할 날이 된 status = 'correct' (복습할 날이 오래된 순, 최대 2개)
+--   ③ status = 'untested' (learned_on, 레슨 순서, word_no 순)
+-- - 오늘 틀린 단어는 다음 날부터 틀린 문항 그대로(retry_question_id) 출제, 맞히면 status = 'correct'로 바뀜
+-- - 복습할 날 = last_answered_on + 5일(correct_count 1) / 15일(2) / 30일(3). 같은 단어의 다른 문항으로 출제하고, 4 이상이면 출제하지 않음
 CREATE TABLE user_words (
     user_id         BIGINT       NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     term            TEXT         NOT NULL,

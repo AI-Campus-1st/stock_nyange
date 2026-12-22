@@ -30,7 +30,7 @@ export function toHomeData([d, account, challenge], sample) {
   return {
     graduated: d.graduated,
     week: toWeek(d.week),
-    // 모든 레슨을 마쳤으면 null
+    // 나올 레슨이 없으면 null
     todayLesson: t && {
       chapter: chapterName(t),
       no: t.seq,

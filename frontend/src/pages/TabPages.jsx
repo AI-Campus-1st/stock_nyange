@@ -74,7 +74,7 @@ function TodayLessonCard({ lesson, trial }) {
               <li key={w}>{w}</li>
             ))}
           </ul>
-          <p className="small">테스트 5문제 · 다시 나오는 단어 {lesson.retryCount}개</p>
+          <p className="small">테스트 {lesson.words.length}문제 · 다시 나오는 단어 {lesson.retryCount}개</p>
         </>
       )}
       <Link to="/lesson/today" className="button primary">
@@ -135,7 +135,7 @@ function ChapterProgressCard({ chapter }) {
   )
 }
 
-// SCR-01-E03 수료 후 카드 (E01·E02·E04·E05 대신 표시)
+// SCR-01-E03 수료 후 카드 (E05 아래)
 // - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형 중 예상 정답 확률이 목표에 가장 가까운 것, 모두 풀었으면 정답률이 가장 낮은 것
 //   - 추천할 문제가 없거나 불러오지 못했으면 도전 탭으로 안내
 function GraduatedCard({ info }) {
@@ -206,26 +206,23 @@ export function LearnPage() {
     )
   }
 
-  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도
-  // 수료 후는 E03 → E06
+  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도 → (수료 후) E03 → E06
+  // 레슨은 수료 여부와 관계없이 하나씩 계속 나오고, 맞힌 레슨은 맨 아래(LessonChapterList)에 접어 둠
   return (
     <section className="page">
       <h1 className="page-title">학습</h1>
-      {data.graduated ? (
+      <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
+      {data.todayLesson ? (
+        <TodayLessonCard lesson={data.todayLesson} />
+      ) : (
+        <Empty title="지금 나올 레슨이 없어요" hint="틀린 단어와 복습할 단어는 다음에 다시 나와요" />
+      )}
+      {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
+      {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
+      {data.graduated && (
         <>
           <GraduatedCard info={data.afterGraduation} />
           <GraduatedLinksCard info={data.afterGraduation} />
-        </>
-      ) : (
-        <>
-          <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
-          {data.todayLesson ? (
-            <TodayLessonCard lesson={data.todayLesson} />
-          ) : (
-            <Empty title="모든 레슨을 마쳤어요" hint="새 레슨이 추가되면 여기에 보여요" />
-          )}
-          {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
-          {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
         </>
       )}
       <LeaderboardCard board="learn" />
@@ -693,7 +690,7 @@ function ProfileSections({ data, user }) {
             </li>
           ))}
         </ol>
-        {/* 레슨 목록과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
+        {/* 맞힌 레슨과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
         <div className="panel-foot">
           <Link to="/learn" className="button small-button">
             학습으로

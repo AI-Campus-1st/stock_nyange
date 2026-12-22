@@ -1,7 +1,7 @@
 // 단어장 단어 상태 (user_words.status)
-// - untested: 단어 카드는 봤지만 아직 테스트에 안 나옴
+// - untested: 시작한 레슨의 단어지만 아직 답하지 않음 (틀린 문항·복습 문항에 밀려 카드와 테스트가 다음 레슨으로 넘어간 단어 포함)
 // - retry: 틀렸거나 건너뛰어 다음 테스트에 다시 나옴
-// - correct: 맞힘
+// - correct: 맞힘 (5일, 15일, 30일 뒤 같은 단어의 다른 문항으로 복습)
 export const STATUS_LABEL = { untested: '테스트 전', retry: '다시 나올 예정', correct: '맞힘' }
 
 // 상태 필터 탭 순서 (screen_spec SCR-03-E02)
