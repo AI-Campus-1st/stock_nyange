@@ -9,18 +9,18 @@
 | 항목 | 내용 |
 |---|---|
 | 실행일 | 2026-12-23 |
-| 기준 코드 | `c95e05b` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
+| 기준 코드 | `aa85c21` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
 | 실행 환경 | Windows 11, Python 3.12.10, pytest 9.2.0. `joblib`이 필요한 `test_ml_filter.py`, `test_train_community.py`는 Docker 컨테이너에서 실행 |
-| backend 테스트 | 342건 통과, 실패 0건 |
+| backend 테스트 | 350건 통과, 실패 0건 |
 | 파이프라인·관리자·마이그레이션 테스트 | 591건 통과, 실패 0건 |
-| CI | `c95e05b`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51255352566)) |
+| CI | `aa85c21`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51277509184)) |
 
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
-| 정상 | 31 | 3 | 1 | 35 |
-| 예외 | 21 | 6 | 1 | 28 |
+| 정상 | 33 | 3 | 1 | 37 |
+| 예외 | 22 | 6 | 1 | 29 |
 | 오류 | 4 | 0 | 0 | 4 |
-| 합계 | 56 | 9 | 2 | 67 |
+| 합계 | 59 | 9 | 2 | 70 |
 
 ### 확인 열의 뜻
 
@@ -103,6 +103,9 @@ cd backend && pytest -q
 | T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
 | T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
 | T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
+| T-66 | 예외 | 회사를 별칭('네이버')으로 묻거나, 분류 LLM이 회사명에 종목코드를 붙이거나 다른 회사의 코드를 준 질문 | 질문의 회사명을 먼저 찾고, 없을 때만 종목코드로 찾아 그 회사 자료로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_route_separates_company_name_and_code`, `test_company_name_is_looked_up_before_llm_code`, 실제 회사 인식 비교는 `docs/experiments.md` RAG-04 |
+| T-67 | 정상 | 회사의 최근 공시를 묻는 질문 (종류를 정한 질문, "최근 공시 알려줘") | 같은 종류의 최신 공시를 근거에 넣어 답변. 예전 결정을 고친 정정 공시는 새 결정으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_recent_question_adds_latest_filing`, `test_recent_filings_picks_latest_of_the_most_similar_kinds`, `test_asks_any_kind`, `test_cap_per_date`, 실제 답변 비교는 `docs/experiments.md` RAG-05 |
+| T-68 | 정상 | 회사를 별칭 '포스코', 'POSCO', '엔씨'로 묻는 질문 | '포스코'·'POSCO'는 POSCO홀딩스, '엔씨'는 NC의 공시로 답변. 자회사 포스코의 공시를 POSCO홀딩스의 내용으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_alias_is_looked_up_before_llm_code`, `test_prompt_names_company_when_question_uses_alias`, 실제 답변 비교는 `docs/experiments.md` RAG-06 |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -133,8 +136,8 @@ cd backend && pytest -q
 | T-44 | 정상 | 가상 활동·학습·주문 데이터로 통계 계산 | 활동 사용자 수, 이탈 판정, 이탈 직전 행동, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 통과 | `test_admin_analytics.py`: `test_active_series_windows`, `test_lifetimes_and_churn`, `test_churn_flags_and_stop_point`, `test_revenue_summary`, `test_admin_db.py`: `test_revenue_query_reads_paid_orders_only` |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 확인 | 제보 저장, 하루 11번째는 `429 RATE_LIMITED`, 관리자 화면에 새 제보 수 표시 | F-53 | 일부 통과 | `test_bug_reports.py`: `test_create_report`, `test_daily_limit_resets_at_kst_midnight` |
 | T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | 신고 저장, 재신고 `409 ALREADY_REPORTED`, 중지 문항은 출제되지 않음, 재개 후 다시 출제, 감사 기록 저장 | F-36, F-53 | 통과 | `test_question_reports.py`: `test_report_saved`, `test_already_reported`, `test_lessons.py`: `test_paused_retry_question_not_served`, `test_challenge.py`: `test_paused_challenge_not_served`, `test_admin_db.py`: `test_pause_and_resume_are_audited`, `test_lessons.py`: `test_resumed_question_served_again` |
-| T-66 | 정상 | 관리자가 빅카인즈 엑셀 업로드, 기간이 겹치는 기사 포함 | `load_raw.py news`와 같은 행으로 적재, 이미 있는 기사는 중복 없이 갱신, 감사 기록 저장 | F-53 | 통과 | `test_admin_news.py`: `test_rows_match_load_raw`, `test_save_counts_new_and_updated_and_audits` |
-| T-67 | 예외 | 칼럼이 빠진 엑셀, 식별자·일자가 깨진 행, 엑셀이 아닌 파일 업로드 | 사유를 표시하고 파일 전체를 적재하지 않음 | F-53 | 통과 | `test_admin_news.py`: `test_missing_column_is_rejected`, `test_one_broken_row_rejects_whole_file`, `test_empty_or_non_excel_file_is_rejected` |
+| T-69 | 정상 | 관리자가 빅카인즈 엑셀 업로드, 기간이 겹치는 기사 포함 | `load_raw.py news`와 같은 행으로 적재, 이미 있는 기사는 중복 없이 갱신, 감사 기록 저장 | F-53 | 통과 | `test_admin_news.py`: `test_rows_match_load_raw`, `test_save_counts_new_and_updated_and_audits` |
+| T-70 | 예외 | 칼럼이 빠진 엑셀, 식별자·일자가 깨진 행, 엑셀이 아닌 파일 업로드 | 사유를 표시하고 파일 전체를 적재하지 않음 | F-53 | 통과 | `test_admin_news.py`: `test_missing_column_is_rejected`, `test_one_broken_row_rejects_whole_file`, `test_empty_or_non_excel_file_is_rejected` |
 
 ### 2-7. 공통 오류 처리와 신규 기능
 
@@ -166,7 +169,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-03에서 측정. 거절 15/15, 학습 자료 근거 일치 15/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-06에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |

@@ -18,7 +18,18 @@ ADVICE_PATTERN = re.compile(
 
 TOPICS = {'finance', 'app_help', 'off_topic'}
 KINDS = {'concept', 'fact'}
-STOCK_CODE = re.compile(r'^\d{6}$')
+STOCK_CODE = re.compile(r'^\d{4}[0-9A-Z]\d$')  # 새 종목코드는 다섯째 자리에 영문자가 들어감 (예: 0001A0)
+NAME_WITH_CODE = re.compile(r'^(.+?)\s*[(\[]?\s*(\d{4}[0-9A-Z]\d)\s*[)\]]?$')  # '드래곤플라이(030350)'처럼 붙여 쓴 회사명과 코드
+
+COMPANY_MARK = re.compile(r'㈜|\(주\)|주식회사')  # 공시 회사명에는 없는 법인 표시
+
+# 공시 회사명과 다르고 분류 LLM이 종목코드를 빠뜨리는 별칭 → 종목코드. 영문은 대문자로 적음
+# '신한', 'KB'처럼 여러 회사를 뜻할 수 있는 이름은 넣지 않음
+STOCK_ALIASES = {
+    '포스코': '005490',  # POSCO홀딩스
+    'POSCO': '005490',
+    '엔씨': '036570',    # NC (옛 엔씨소프트)
+}
 
 
 @dataclass(frozen=True)
@@ -28,6 +39,7 @@ class Route:
     kind: str            # concept(개념 설명) / fact(회사·제도 사실)
     stock: str | None    # 회사명 또는 6자리 종목코드
     search_query: str    # 대화 맥락을 반영한 검색 질문
+    stock_code: str | None = None   # LLM이 아는 종목코드. 회사명으로 못 찾을 때만 씀 (별칭 '네이버' 등)
     keywords: tuple[str, ...] = ()  # 근거 본문에 그대로 나올 핵심 단어 (키워드 검색용)
 
 
@@ -45,14 +57,24 @@ def parse_route(raw: dict, question: str) -> Route:
     kind = raw.get('kind') if raw.get('kind') in KINDS else 'fact'
     advice = raw.get('advice') is True or is_advice_text(question)
     stock = raw.get('stock')
-    stock = stock.strip()[:40] if isinstance(stock, str) and stock.strip() else None
+    stock = COMPANY_MARK.sub('', stock).strip()[:40] or None if isinstance(stock, str) else None
+    code = raw.get('stock_code')
+    code = code.strip() if isinstance(code, str) and is_stock_code(code.strip()) else None
+    joined = NAME_WITH_CODE.match(stock) if stock else None
+    if joined:
+        stock, code = joined[1], code or joined[2]
     query = raw.get('search_query')
     query = query.strip()[:MAX_QUESTION_CHARS] if isinstance(query, str) and query.strip() else question
     words = raw.get('keywords') if isinstance(raw.get('keywords'), list) else []
     keywords = tuple(dict.fromkeys(w.strip() for w in words if isinstance(w, str) and 2 <= len(w.strip()) <= 20))[:MAX_KEYWORDS]
     if advice and topic == 'off_topic':
         topic = 'finance'  # 종목 매매 질문은 금융 질문이므로 차단 대신 거절 안내
-    return Route(topic=topic, advice=advice, kind=kind, stock=stock, search_query=query, keywords=keywords)
+    return Route(topic=topic, advice=advice, kind=kind, stock=stock, stock_code=code, search_query=query, keywords=keywords)
+
+
+def alias_code(name: str | None) -> str | None:
+    '''회사 별칭의 종목코드 (대소문자 무시). 표에 없으면 None'''
+    return STOCK_ALIASES.get(name.upper()) if name else None
 
 
 def is_stock_code(value: str) -> bool:

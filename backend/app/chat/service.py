@@ -34,11 +34,11 @@ from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
-from app.chat.guard import MAX_QUESTION_CHARS, is_stock_code, parse_route
+from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
-                                append_new, context_block, is_official, merge_glossary,
-                                keyword_anchor, merge_results, question_dates, rerank, scheduled_followup, source_cards, title_words, topic_extras,
+from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
+                                append_new, asks_any_kind, context_block, is_official, merge_glossary,
+                                keyword_anchor, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
@@ -129,7 +129,11 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     if route.topic == 'app_help' and not route.advice:
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
-    corp_code = retriever.find_corp(route.stock) if route.stock else None
+    # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
+    corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, alias_code(route.stock), route.stock_code]))), None)
+    # 보도자료 검색용 이름: 질문에 적힌 이름과 정식 회사명 (보도자료마다 '네이버', 'LG화학'처럼 쓰는 이름이 다름)
+    official = retriever.corp_name(corp_code) if corp_code else None
+    names = tuple(dict.fromkeys(n for n in (route.stock, official) if n and not is_stock_code(n)))
     # 다시 쓴 검색 질문과 원래 질문 둘 다 검색 (분류 LLM이 '코너스톤투자자' 같은 핵심 단어를 빼는 경우 대비)
     vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
     # 질문에 날짜가 있으면 그 회사의 그날 문서를 따로 검색해 합침 (같은 종류 공시가 많으면 일반 검색 후보에서 밀려남)
@@ -140,10 +144,9 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
                           + [retriever.search(v, None, SEARCH_LIMIT, no_disclosures=True) for v in vectors if not corp_code])
     # 회사 없는 질문은 핵심 단어를 2개 이상 담은 문서도 후보에 넣음 (긴 보도자료 중간의 '담보비율' 같은 단어는 의미 검색이 놓침)
     by_keyword = retriever.keyword_search(vectors[0], route.keywords, SEARCH_LIMIT) if not corp_code else []
-    # 보도자료는 회사 코드가 없어 회사로 좁힌 검색에서 빠지므로 회사명으로 따로 찾음. 종목코드로 물으면 회사명을 몰라 생략
-    name = route.stock if route.stock and not is_stock_code(route.stock) else None
-    press = retriever.press_search(vectors[0], name, dates, SEARCH_LIMIT) if name or dates else []
-    found = merge_results([found, by_keyword, [] if name else press])
+    # 보도자료는 회사 코드가 없어 회사로 좁힌 검색에서 빠지므로 회사명으로 따로 찾음
+    press = retriever.press_search(vectors[0], names, dates, SEARCH_LIMIT) if names or dates else []
+    found = merge_results([found, by_keyword, [] if names else press])
     if route.kind == 'fact':
         # 사실 질문(공시·제도·심화 문제)은 DB 자료로만 답함. 용어 사전 뜻풀이는 순위를 매기기 전에 뺌 (근거 자리를 차지하지 않게)
         found = [c for c in found if not c.source_key.startswith('glossary:')]
@@ -159,6 +162,9 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         # 회사 공시끼리는 유사도 차이가 작아 답이 든 공시가 밀려남. 핵심 단어를 담은 그 회사 공시를 더함 (날짜가 있으면 그날 문서를 이미 따로 검색)
         by_corp = retriever.corp_keyword_search(vectors[0], corp_code, title_words(route.keywords), SEARCH_LIMIT)
         chunks = append_new(chunks, [c for c in by_corp if c.score >= min_score], limit=MAX_CORP_KEYWORD)
+        if RECENT_PATTERN.search(question):
+            keys = recent_filings(retriever.filings(corp_code), found, asks_any_kind(title_words(route.keywords), names))
+            chunks = append_new(chunks, retriever.recent_chunks(vectors[0], corp_code, keys))
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
         chunks = keyword_anchor(chunks, [c for c in by_keyword if c.score >= min_score], tuple(route.keywords))
@@ -174,12 +180,14 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
             # 예정일 표기까지 맞으면 유사도 기준 없이 인정 (본문 한 문장이라 유사도가 기준 아래로 나옴)
             chunks = topic_extras(chunks, [c for c in later if due_dates or c.score >= min_score], limit=MAX_FOLLOWUPS)
 
+    company = _company_note(route.stock, official)
     if route.advice:
-        return _advice(question, route.search_query, chunks, llm, rating)
+        return _advice(question, route.search_query, chunks, llm, rating, company)
 
     if chunks:
         raw = llm.complete_json(prompts.with_depth(prompts.ANSWER_SYSTEM, rating),
-                                [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks)}], ANSWER_TOKENS)
+                                [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks, company)}],
+                                ANSWER_TOKENS)
         citations = valid_citations(raw.get('citations'), len(chunks))
         answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
         grounded = bool(answer.strip()) and bool(citations)
@@ -278,12 +286,12 @@ def _glossary_result(rows: list[dict]) -> ChatResult:
     return ChatResult(glossary.glossary_answer(rows), 'answer', [card], term_notes=glossary.term_notes(rows))
 
 
-def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float) -> ChatResult:
+def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float, company: str = '') -> ChatResult:
     '''매매 권유 질문: 거절 문구는 항상 맨 앞에 고정, 근거가 있으면 관련 내용만 덧붙임'''
     if not chunks:
         return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
     raw = llm.complete_json(prompts.with_depth(prompts.ADVICE_SYSTEM, rating),
-                            [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}], ANSWER_TOKENS)
+                            [{'role': 'user', 'content': _user_prompt(question, search_query, chunks, company)}], ANSWER_TOKENS)
     citations = valid_citations(raw.get('citations'), len(chunks))
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     if not answer.strip() or not citations:
@@ -297,7 +305,16 @@ def cited_keys(chunks, citations: list[int]) -> list[str]:
     return list(dict.fromkeys(chunks[n - 1].source_key for n in citations if chunks[n - 1].source_type != 'lesson'))
 
 
-def _user_prompt(question: str, search_query: str, chunks) -> str:
+def _company_note(asked: str | None, official: str | None) -> str:
+    '''별칭 표에 있는 이름으로 물었을 때 어느 회사인지 알리는 문구. 표에 없는 이름은 LLM이 준 코드가 틀렸을 수 있어 적지 않음
+    - '포스코'로 물으면 이름이 같은 비상장 자회사의 공시를 POSCO홀딩스의 것으로 답하는 경우 방지'''
+    if not official or not alias_code(asked) or asked == official:
+        return ''
+    return (f"\n\n[질문의 회사]\n{official} (질문의 '{asked}'는 이 회사를 가리킴. 제목에 '자회사의 주요경영사항'이 있는 공시는 "
+            f'자회사의 내용이므로 질문이 자회사를 물을 때만 씀)')
+
+
+def _user_prompt(question: str, search_query: str, chunks, company: str = '') -> str:
     # 오늘 날짜: 예정일이 지난 근거를 '예정이다'로 옮기지 않게 함 (ANSWER_SYSTEM 규칙)
     return (f'[오늘]\n{today_kst().isoformat()}\n\n[근거]\n{context_block(chunks)}\n\n[질문]\n{question}'
-            f'\n\n[질문 뜻]\n{search_query}')
+            f'\n\n[질문 뜻]\n{search_query}{company}')

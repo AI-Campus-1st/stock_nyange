@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.chat import prompts, state
+from app.chat.guard import is_stock_code, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
-from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User, UserSkill
 from tests.conftest import user_id_of
@@ -58,7 +59,10 @@ class FakeLLM:
 
 class FakeRetriever:
     def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
-                 by_press=None, by_corp=None):
+                 by_press=None, by_corp=None, official='가나전자',
+                 filed=(), recent=()):
+        self.filed, self.recent, self.recent_keys = list(filed), list(recent), None
+        self.official = official  # corp가 dict이면 회사명·종목코드 → corp_code, 아니면 항상 그 값
         self.by_corp, self.corp_words = by_corp or [], None
         self.by_press, self.press_args = by_press or [], None
         self.by_keyword, self.keywords = by_keyword or [], None
@@ -68,7 +72,10 @@ class FakeRetriever:
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
     def find_corp(self, stock):
-        return self.corp
+        return self.corp.get(stock) if isinstance(self.corp, dict) else self.corp
+
+    def corp_name(self, corp_code):
+        return self.official
 
     def completed_chapters(self, user_id):
         return set()
@@ -89,13 +96,20 @@ class FakeRetriever:
         self.followup_args = (after, dates)
         return self.by_followup
 
-    def press_search(self, vector, name, dates, limit):
-        self.press_args = (name, dates)
+    def press_search(self, vector, names, dates, limit):
+        self.press_args = (names, dates)
         return self.by_press
 
     def corp_keyword_search(self, vector, corp_code, words, limit):
         self.corp_words = words
         return self.by_corp
+
+    def filings(self, corp_code):
+        return self.filed
+
+    def recent_chunks(self, vector, corp_code, keys):
+        self.recent_keys = keys
+        return self.recent
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -459,8 +473,52 @@ def test_find_corp_falls_back_to_latest_disclosure(db_session):
     assert retriever.find_corp('SK') == '00181712'
     assert retriever.find_corp('011790') == '00139889'
     assert retriever.find_corp('없는회사') is None
+    assert retriever.corp_name('00139889') == 'SKC' and retriever.corp_name('없음') is None
     db.execute(text("INSERT INTO corp_master VALUES ('99999999', 'SK', '034730', '2009-11-11', NULL)"))
     assert retriever.find_corp('SK') == '99999999'  # corp_master가 있으면 먼저 사용
+
+
+def test_route_separates_company_name_and_code():
+    '''회사명에 붙은 종목코드와 법인 표시를 뗌. 코드만 있으면 그대로 두고, 형식이 다른 stock_code는 버림'''
+    def parsed(stock, code=None):
+        route = parse_route({'stock': stock, 'stock_code': code}, '질문')
+        return route.stock, route.stock_code
+    assert parsed('드래곤플라이(030350)') == ('드래곤플라이', '030350')
+    assert parsed('㈜세나테크놀로지') == parsed('세나테크놀로지(주)') == ('세나테크놀로지', None)
+    assert parsed('네이버', '035420') == ('네이버', '035420')
+    assert parsed('005930') == ('005930', None) and is_stock_code('0001A0')
+    assert parsed('신한제10호기업인수목적', 'NASDAQ') == ('신한제10호기업인수목적', None) and parsed('㈜') == (None, None)
+
+
+def test_company_name_is_looked_up_before_llm_code(client, use):
+    '''LLM이 적은 종목코드가 다른 회사 것이어도 질문의 회사명으로 찾고, 이름으로 못 찾는 별칭만 코드로 찾음'''
+    corps = {'가나전자': '00000001', '999999': '00000002'}
+    for stock, searched, names in (('가나전자', '00000001', ('가나전자',)), ('가나', '00000002', ('가나', '가나전자'))):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'disclosure')], corp=corps))
+        ask(client, f'{stock} 최근 공시 알려 줘')
+        assert set(retriever.searched) == {searched} and retriever.press_args[0] == names
+
+
+def test_company_alias_is_looked_up_before_llm_code(client, use):
+    '''별칭 표의 종목코드를 LLM이 준 코드보다 먼저 씀. 같은 이름의 회사가 있으면 그 회사가 먼저'''
+    for corps, stock, expected in (({'005490': '00000001', '999999': '00000002'}, '포스코', '00000001'),
+                                   ({'005490': '00000001'}, 'posco', '00000001'),
+                                   ({'포스코': '00000003', '005490': '00000001'}, '포스코', '00000003')):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'disclosure')], corp=corps))
+        ask(client, f'{stock} 공시 알려 줘')
+        assert set(retriever.searched) == {expected}
+
+
+def test_prompt_names_company_when_question_uses_alias(client, use):
+    '''별칭 표에 있는 이름으로 물을 때만 정식 회사명을 프롬프트에 적음'''
+    for stock, noted in (('포스코', True), ('가나', False), ('가나전자', False)):
+        llm, _ = use(FakeLLM({**ROUTE_FACT, 'stock': stock}, answer={'answer': '...', 'citations': [1]}),
+                     FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+        ask(client, f'{stock} 공시 알려 줘')
+        assert ('[질문의 회사]' in answer_prompt(llm)) == noted
+        assert ('가나전자 (질문의' in answer_prompt(llm)) == noted
 
 
 def test_with_heads_puts_disclosure_head_first_once():
@@ -664,7 +722,7 @@ def test_company_question_adds_press_with_company_name(client, use):
     llm, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...', 'citations': [7]}),
                          FakeRetriever(disclosures, corp='00000001', by_press=press + [chunk(20, 'press', score=0.2)]))
     body = ask(client, '가나전자는 코스닥에서 언제부터 거래가 시작됐어?').json()
-    assert retriever.press_args == ('가나전자', frozenset())
+    assert retriever.press_args == (('가나전자',), frozenset())
     assert body['answer_type'] == 'answer' and [s['label'] for s in body['sources']] == ['보도자료']
     prompt = answer_prompt(llm)
     assert all(f'보도 {n}' in prompt for n in (11, 12, 13)) and '보도 14' not in prompt and '문서 20' not in prompt
@@ -691,6 +749,44 @@ def test_company_keyword_search_skipped_with_date_or_without_company(client, use
         assert retriever.corp_words is None
 
 
+def filing(key, kind, day, corrected=False):
+    return Filing(key, kind, date.fromisoformat(day), corrected)
+
+
+def test_recent_filings_picks_latest_of_the_most_similar_kinds():
+    '''유사도가 높은 공시와 같은 종류 중 최신 공시. 최신이 옛 결정의 정정이면 정정이 아닌 최신 공시도 넣음'''
+    filings = [filing('1', '처분', '2025-01-02'), filing('2', '처분', '2025-04-30'), filing('3', '처분', '2026-03-23', True),
+               filing('4', '취득', '2024-05-01'), filing('5', '취득', '2026-02-01'), filing('6', '감사', '2026-12-01')]
+    found = [chunk(1, 'disclosure', score=0.6, key='1:table'), chunk(2, 'disclosure', score=0.5, key='4'),
+             chunk(3, 'disclosure', score=0.4, key='6'), chunk(4, 'press', score=0.9)]
+    assert recent_filings(filings, found, any_kind=False) == ['3', '2', '5']
+    assert recent_filings(filings, found, any_kind=True) == ['6', '3', '5']
+    assert recent_filings(filings, [], any_kind=False) == [] == recent_filings([], found, any_kind=True)
+
+
+def test_asks_any_kind():
+    assert asks_any_kind(('최근공시', '공시', '가나전자'), ('가나전자',)) and asks_any_kind((), ())
+    assert not asks_any_kind(('공시', '유상증자'), ())
+
+
+def test_cap_per_date():
+    '''같은 날 공시가 많아도 접수일마다 정해진 수까지'''
+    other = replace(chunk(9, 'disclosure'), published_at=date(2026, 1, 1))
+    assert [c.doc_id for c in cap_per_date([chunk(n, 'disclosure') for n in range(1, 4)] + [other], limit=2)] == [1, 2, 9]
+
+
+def test_recent_question_adds_latest_filing(client, use):
+    '''최근 공시를 물으면 최신 공시를 근거에 더함. 최근을 묻지 않거나 날짜가 있으면 생략'''
+    filed = [filing('1', '처분', '2025-01-02'), filing('2', '처분', '2026-04-30')]
+    for question, keys in (('가나전자 최근 자기주식 처분 이유가 뭐야?', ['2']), ('가나전자 자기주식 처분 이유가 뭐야?', None),
+                           ('가나전자가 2025년 1월 2일에 낸 최근 공시 알려 줘', None)):
+        llm, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['자기주식 처분']}, answer={'answer': '...', 'citations': [1]}),
+                             FakeRetriever([chunk(1, 'disclosure', key='1')], corp='00000001', filed=filed,
+                                           recent=[chunk(40, 'disclosure', score=0.2)]))
+        ask(client, question)
+        assert retriever.recent_keys == keys and ('문서 40' in answer_prompt(llm)) == bool(keys)
+
+
 def test_company_press_is_kept_after_glossary_merge(client, use):
     '''개념 질문은 사전 근거를 합치며 자르므로 회사 보도자료를 그 뒤에 붙임'''
     llm, _ = use(FakeLLM({**ROUTE_CONCEPT, 'stock': '가나전자'}, answer={'answer': '...', 'citations': [1]}),
@@ -708,7 +804,7 @@ def test_dated_question_without_company_prefers_press_of_that_day(client, use):
     llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
                          FakeRetriever(others, by_press=[asked, second]))
     body = ask(client, '2025년 11월 5일 매도사이드카는 몇 시에 발동됐어?').json()
-    assert retriever.press_args == (None, frozenset({date(2025, 11, 5)}))
+    assert retriever.press_args == ((), frozenset({date(2025, 11, 5)}))
     assert body['sources'][0]['published_at'] == '2025-11-05'
     assert '근거 내용 9' in answer_prompt(llm) and '같은 자료의 다음 청크' in answer_prompt(llm)
 
