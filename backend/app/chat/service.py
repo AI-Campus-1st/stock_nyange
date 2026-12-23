@@ -5,6 +5,8 @@
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
+   - 회사명이 있는 질문은 그 이름을 제목이나 본문에 담은 보도자료를 근거 뒤에 3청크까지 더함 (press_search)
+   - 회사 없이 날짜가 있는 질문은 그날 발표한 보도자료를 후보에 넣어 날짜 가중치를 주고, 순위에서 밀린 청크도 3청크까지 더함
    - 회사 없는 질문은 공시를 근거에서 빼고, 핵심 단어 2개 이상을 제목에 담은 보도자료를 근거 뒤에 2건까지 더함 (같은 주제의 시작·변경·종료 보도)
    - 키워드 검색 최상위 청크가 근거보다 핵심 단어를 많이 담으면 그 1건을 더함 (keyword_anchor)
    - 근거에 '예정' 보도자료가 있으면 그 뒤에 발표한 실제 시행·출범 보도자료를 1건 더함 (scheduled_followup)
@@ -32,9 +34,10 @@ from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
-from app.chat.guard import MAX_QUESTION_CHARS, parse_route
+from app.chat.guard import MAX_QUESTION_CHARS, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, SEARCH_LIMIT, SOURCE_LABELS, Retriever, context_block, is_official, merge_glossary,
+from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
+                                append_new, context_block, is_official, merge_glossary,
                                 keyword_anchor, merge_results, question_dates, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.config import get_settings
@@ -130,14 +133,17 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     # 다시 쓴 검색 질문과 원래 질문 둘 다 검색 (분류 LLM이 '코너스톤투자자' 같은 핵심 단어를 빼는 경우 대비)
     vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
     # 질문에 날짜가 있으면 그 회사의 그날 문서를 따로 검색해 합침 (같은 종류 공시가 많으면 일반 검색 후보에서 밀려남)
-    dates = question_dates(question) if corp_code else frozenset()
+    dates = question_dates(question)
     found = merge_results([retriever.search(v, corp_code, SEARCH_LIMIT) for v in vectors]
-                          + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if dates]
+                          + [retriever.search(v, corp_code, SEARCH_LIMIT, dates) for v in vectors if corp_code and dates]
                           # 회사 없는 질문은 공시를 뺀 검색을 더함 (공시 청크가 후보를 독점해 제도 보도자료가 못 들어오는 것 방지)
                           + [retriever.search(v, None, SEARCH_LIMIT, no_disclosures=True) for v in vectors if not corp_code])
     # 회사 없는 질문은 핵심 단어를 2개 이상 담은 문서도 후보에 넣음 (긴 보도자료 중간의 '담보비율' 같은 단어는 의미 검색이 놓침)
     by_keyword = retriever.keyword_search(vectors[0], route.keywords, SEARCH_LIMIT) if not corp_code else []
-    found = merge_results([found, by_keyword])
+    # 보도자료는 회사 코드가 없어 회사로 좁힌 검색에서 빠지므로 회사명으로 따로 찾음. 종목코드로 물으면 회사명을 몰라 생략
+    name = route.stock if route.stock and not is_stock_code(route.stock) else None
+    press = retriever.press_search(vectors[0], name, dates, SEARCH_LIMIT) if name or dates else []
+    found = merge_results([found, by_keyword, [] if name else press])
     if route.kind == 'fact':
         # 사실 질문(공시·제도·심화 문제)은 DB 자료로만 답함. 용어 사전 뜻풀이는 순위를 매기기 전에 뺌 (근거 자리를 차지하지 않게)
         found = [c for c in found if not c.source_key.startswith('glossary:')]
@@ -147,6 +153,8 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     chunks = with_heads(chunks, retriever.head_chunks([c.source_key for c in chunks if c.source_type == 'disclosure']))
     if route.kind != 'fact':
         chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
+    # 회사 공시나 제목이 같은 다른 날짜 보도자료가 순위를 채워 밀려나지 않게, 순위와 따로 골라 사전 근거까지 합친 뒤에 붙임
+    chunks = append_new(chunks, rerank(press, set(), min_score, top_k=MAX_MATCHED_PRESS, dates=dates))
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
         chunks = keyword_anchor(chunks, [c for c in by_keyword if c.score >= min_score], tuple(route.keywords))

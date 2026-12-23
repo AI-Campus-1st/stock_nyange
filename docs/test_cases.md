@@ -100,6 +100,7 @@ cd backend && pytest -q
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출 없음, 풀이 종료 후 사용 가능 | F-25 | 통과 | `test_chat.py`: `test_quiz_lock_blocks_chat_and_unlocks` |
 | T-50 | 정상 | RAG 자료 적재 재실행 | 바뀐 문서만 임베딩, 출제 중지 문항은 `public_docs`에서 삭제 | F-13 | 일부 통과 | `test_rag_docs.py`: `test_content_hash_changes_with_content_and_model` |
 | T-52 | 정상 | 사용자 점수 1099.99·1100·1299.99·1300인 회원의 질문 | 설명 깊이가 기초·보통·보통·심화로 적용 | F-13 | 통과 | `test_chat.py`: `test_answer_depth_follows_user_rating` |
+| T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -161,7 +162,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-01에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-02에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |
