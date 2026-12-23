@@ -506,6 +506,8 @@ def test_company_alias_is_looked_up_before_llm_code(client, use):
     '''별칭 표의 종목코드를 LLM이 준 코드보다 먼저 씀. 같은 이름의 회사가 있으면 그 회사가 먼저'''
     for corps, stock, expected in (({'005490': '00000001', '999999': '00000002'}, '포스코', '00000001'),
                                    ({'005490': '00000001'}, 'posco', '00000001'),
+                                   ({'247540': '00000001'}, '에코프로bm', '00000001'),
+                                   ({'YG PLUS': '00000003', '122870': '00000001'}, 'YG PLUS', '00000003'),
                                    ({'포스코': '00000003', '005490': '00000001'}, '포스코', '00000003')):
         _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
                            FakeRetriever([chunk(1, 'disclosure')], corp=corps))
