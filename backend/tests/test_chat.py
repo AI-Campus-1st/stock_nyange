@@ -500,6 +500,27 @@ def test_company_name_is_looked_up_before_llm_code(client, use):
         assert set(retriever.searched) == {searched} and retriever.press_args[0] == names
 
 
+def test_company_alias_is_looked_up_before_llm_code(client, use):
+    '''별칭 표의 종목코드를 LLM이 준 코드보다 먼저 씀. 같은 이름의 회사가 있으면 그 회사가 먼저'''
+    for corps, stock, expected in (({'005490': '00000001', '999999': '00000002'}, '포스코', '00000001'),
+                                   ({'005490': '00000001'}, 'posco', '00000001'),
+                                   ({'포스코': '00000003', '005490': '00000001'}, '포스코', '00000003')):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'disclosure')], corp=corps))
+        ask(client, f'{stock} 공시 알려 줘')
+        assert set(retriever.searched) == {expected}
+
+
+def test_prompt_names_company_when_question_uses_alias(client, use):
+    '''별칭 표에 있는 이름으로 물을 때만 정식 회사명을 프롬프트에 적음'''
+    for stock, noted in (('포스코', True), ('가나', False), ('가나전자', False)):
+        llm, _ = use(FakeLLM({**ROUTE_FACT, 'stock': stock}, answer={'answer': '...', 'citations': [1]}),
+                     FakeRetriever([chunk(1, 'disclosure')], corp='00000001'))
+        ask(client, f'{stock} 공시 알려 줘')
+        assert ('[질문의 회사]' in answer_prompt(llm)) == noted
+        assert ('가나전자 (질문의' in answer_prompt(llm)) == noted
+
+
 def test_with_heads_puts_disclosure_head_first_once():
     head = chunk(10, 'disclosure', score=0.0, key='disclosure:A')
     body1, body2 = chunk(11, 'disclosure', score=0.7, key='disclosure:A'), chunk(12, 'disclosure', score=0.6, key='disclosure:A')

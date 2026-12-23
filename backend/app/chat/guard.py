@@ -23,6 +23,14 @@ NAME_WITH_CODE = re.compile(r'^(.+?)\s*[(\[]?\s*(\d{4}[0-9A-Z]\d)\s*[)\]]?$')  #
 
 COMPANY_MARK = re.compile(r'㈜|\(주\)|주식회사')  # 공시 회사명에는 없는 법인 표시
 
+# 공시 회사명과 다르고 분류 LLM이 종목코드를 빠뜨리는 별칭 → 종목코드. 영문은 대문자로 적음
+# '신한', 'KB'처럼 여러 회사를 뜻할 수 있는 이름은 넣지 않음
+STOCK_ALIASES = {
+    '포스코': '005490',  # POSCO홀딩스
+    'POSCO': '005490',
+    '엔씨': '036570',    # NC (옛 엔씨소프트)
+}
+
 
 @dataclass(frozen=True)
 class Route:
@@ -62,6 +70,11 @@ def parse_route(raw: dict, question: str) -> Route:
     if advice and topic == 'off_topic':
         topic = 'finance'  # 종목 매매 질문은 금융 질문이므로 차단 대신 거절 안내
     return Route(topic=topic, advice=advice, kind=kind, stock=stock, stock_code=code, search_query=query, keywords=keywords)
+
+
+def alias_code(name: str | None) -> str | None:
+    '''회사 별칭의 종목코드 (대소문자 무시). 표에 없으면 None'''
+    return STOCK_ALIASES.get(name.upper()) if name else None
 
 
 def is_stock_code(value: str) -> bool:
