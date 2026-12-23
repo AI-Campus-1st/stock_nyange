@@ -8,7 +8,7 @@
 - 답변 본문에는 근거 번호([1])를 쓰지 않음. 출처는 citations로 받아 출처 카드로 표시
 '''
 
-PROMPT_VERSION = 'chat-v9'
+PROMPT_VERSION = 'chat-v10'
 
 # 냥이 캐릭터 말투 (답변 프롬프트 3개에 공통으로 붙임). 고정 문구도 같은 말투로 작성
 PERSONA = '''말투

@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
-from app.chat.guard import MAX_QUESTION_CHARS, is_stock_code, parse_route
+from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
@@ -129,8 +129,8 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     if route.topic == 'app_help' and not route.advice:
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
-    # 질문에 적힌 회사명을 먼저 찾고, 없을 때만 LLM이 아는 종목코드로 찾음 (LLM이 적은 코드는 다른 회사 것일 수 있음)
-    corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, route.stock_code]))), None)
+    # 질문에 적힌 회사명, 별칭 표, LLM이 아는 종목코드 순으로 찾음 (LLM이 적은 코드는 빠지거나 다른 회사 것일 수 있음)
+    corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, alias_code(route.stock), route.stock_code]))), None)
     # 보도자료 검색용 이름: 질문에 적힌 이름과 정식 회사명 (보도자료마다 '네이버', 'LG화학'처럼 쓰는 이름이 다름)
     official = retriever.corp_name(corp_code) if corp_code else None
     names = tuple(dict.fromkeys(n for n in (route.stock, official) if n and not is_stock_code(n)))
@@ -180,12 +180,14 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
             # 예정일 표기까지 맞으면 유사도 기준 없이 인정 (본문 한 문장이라 유사도가 기준 아래로 나옴)
             chunks = topic_extras(chunks, [c for c in later if due_dates or c.score >= min_score], limit=MAX_FOLLOWUPS)
 
+    company = _company_note(route.stock, official)
     if route.advice:
-        return _advice(question, route.search_query, chunks, llm, rating)
+        return _advice(question, route.search_query, chunks, llm, rating, company)
 
     if chunks:
         raw = llm.complete_json(prompts.with_depth(prompts.ANSWER_SYSTEM, rating),
-                                [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks)}], ANSWER_TOKENS)
+                                [{'role': 'user', 'content': _user_prompt(question, route.search_query, chunks, company)}],
+                                ANSWER_TOKENS)
         citations = valid_citations(raw.get('citations'), len(chunks))
         answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
         grounded = bool(answer.strip()) and bool(citations)
@@ -284,12 +286,12 @@ def _glossary_result(rows: list[dict]) -> ChatResult:
     return ChatResult(glossary.glossary_answer(rows), 'answer', [card], term_notes=glossary.term_notes(rows))
 
 
-def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float) -> ChatResult:
+def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float, company: str = '') -> ChatResult:
     '''매매 권유 질문: 거절 문구는 항상 맨 앞에 고정, 근거가 있으면 관련 내용만 덧붙임'''
     if not chunks:
         return ChatResult(prompts.ADVICE_REFUSAL, 'advice')
     raw = llm.complete_json(prompts.with_depth(prompts.ADVICE_SYSTEM, rating),
-                            [{'role': 'user', 'content': _user_prompt(question, search_query, chunks)}], ANSWER_TOKENS)
+                            [{'role': 'user', 'content': _user_prompt(question, search_query, chunks, company)}], ANSWER_TOKENS)
     citations = valid_citations(raw.get('citations'), len(chunks))
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     if not answer.strip() or not citations:
@@ -303,7 +305,16 @@ def cited_keys(chunks, citations: list[int]) -> list[str]:
     return list(dict.fromkeys(chunks[n - 1].source_key for n in citations if chunks[n - 1].source_type != 'lesson'))
 
 
-def _user_prompt(question: str, search_query: str, chunks) -> str:
+def _company_note(asked: str | None, official: str | None) -> str:
+    '''별칭 표에 있는 이름으로 물었을 때 어느 회사인지 알리는 문구. 표에 없는 이름은 LLM이 준 코드가 틀렸을 수 있어 적지 않음
+    - '포스코'로 물으면 이름이 같은 비상장 자회사의 공시를 POSCO홀딩스의 것으로 답하는 경우 방지'''
+    if not official or not alias_code(asked) or asked == official:
+        return ''
+    return (f"\n\n[질문의 회사]\n{official} (질문의 '{asked}'는 이 회사를 가리킴. 제목에 '자회사의 주요경영사항'이 있는 공시는 "
+            f'자회사의 내용이므로 질문이 자회사를 물을 때만 씀)')
+
+
+def _user_prompt(question: str, search_query: str, chunks, company: str = '') -> str:
     # 오늘 날짜: 예정일이 지난 근거를 '예정이다'로 옮기지 않게 함 (ANSWER_SYSTEM 규칙)
     return (f'[오늘]\n{today_kst().isoformat()}\n\n[근거]\n{context_block(chunks)}\n\n[질문]\n{question}'
-            f'\n\n[질문 뜻]\n{search_query}')
+            f'\n\n[질문 뜻]\n{search_query}{company}')
