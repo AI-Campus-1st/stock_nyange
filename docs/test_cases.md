@@ -9,24 +9,24 @@
 | 항목 | 내용 |
 |---|---|
 | 실행일 | 2026-12-23 |
-| 기준 코드 | `d3b3298` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
+| 기준 코드 | `c95e05b` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
 | 실행 환경 | Windows 11, Python 3.12.10, pytest 9.2.0. `joblib`이 필요한 `test_ml_filter.py`, `test_train_community.py`는 Docker 컨테이너에서 실행 |
-| backend 테스트 | 334건 통과, 실패 0건 |
+| backend 테스트 | 342건 통과, 실패 0건 |
 | 파이프라인·관리자·마이그레이션 테스트 | 591건 통과, 실패 0건 |
-| CI | `d3b3298`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51222462478)) |
+| CI | `c95e05b`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51255352566)) |
 
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
-| 정상 | 27 | 3 | 2 | 32 |
+| 정상 | 31 | 3 | 1 | 35 |
 | 예외 | 21 | 6 | 1 | 28 |
 | 오류 | 4 | 0 | 0 | 4 |
-| 합계 | 52 | 9 | 3 | 64 |
+| 합계 | 56 | 9 | 2 | 67 |
 
 ### 확인 열의 뜻
 
 | 값 | 뜻 |
 |---|---|
-| 통과 | 기대 결과를 자동 테스트로 확인 |
+| 통과 | 기대 결과를 자동 테스트 또는 브라우저 수동 확인(3-1)으로 확인 |
 | 일부 통과 | 기대 결과 중 일부만 자동 테스트로 확인. 남은 부분은 3절에 기재 |
 | 미확인 | 확인한 기록 없음. 확인 방법은 3절에 기재 |
 
@@ -94,12 +94,15 @@ cd backend && pytest -q
 | T-20 | 예외 | 근거 문서가 없는 질문 | 사실 질문은 거절, 개념 질문은 일반 설명임을 표시하고 설명 | F-16 | 일부 통과 | `test_chat.py`: `test_fact_without_evidence_is_refused`, `test_concept_without_evidence_gets_general_explanation` |
 | T-21 | 예외 | 매매 권유 질문 | 권유 거절. LLM이 놓쳐도 규칙으로 거절 | F-18 | 일부 통과 | `test_chat.py`: `test_advice_detected_by_rule_even_if_llm_misses`, `test_advice_without_evidence_only_refuses` |
 | T-22 | 정상 | 배운 개념 질문 | [학습 자료] 출처로 답변 | F-13, F-14 | 일부 통과 | `test_chat.py`: `test_grounded_answer_with_source_cards` |
-| T-25 | 정상 | 챗봇 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 미확인 | - |
+| T-25 | 정상 | 챗봇 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 통과 | 브라우저 수동 확인 (3-1) |
 | T-40 | 예외 | 비로그인 사용자의 챗봇 질문 | `401` 응답 | F-25 | 통과 | `test_chat.py`: `test_requires_login` |
 | T-48 | 예외 | 주식·금융과 무관한 질문, 앱 사용법 질문 | 잡담은 검색 없이 차단 문구, 앱 사용법은 고정 안내 | F-13 | 통과 | `test_chat.py`: `test_off_topic_is_blocked_without_search`, `test_app_help_returns_fixed_guide` |
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출 없음, 풀이 종료 후 사용 가능 | F-25 | 통과 | `test_chat.py`: `test_quiz_lock_blocks_chat_and_unlocks` |
 | T-50 | 정상 | RAG 자료 적재 재실행 | 바뀐 문서만 임베딩, 출제 중지 문항은 `public_docs`에서 삭제 | F-13 | 일부 통과 | `test_rag_docs.py`: `test_content_hash_changes_with_content_and_model` |
 | T-52 | 정상 | 사용자 점수 1099.99·1100·1299.99·1300인 회원의 질문 | 설명 깊이가 기초·보통·보통·심화로 적용 | F-13 | 통과 | `test_chat.py`: `test_answer_depth_follows_user_rating` |
+| T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
+| T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
+| T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -130,8 +133,8 @@ cd backend && pytest -q
 | T-44 | 정상 | 가상 활동·학습·주문 데이터로 통계 계산 | 활동 사용자 수, 이탈 판정, 이탈 직전 행동, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 통과 | `test_admin_analytics.py`: `test_active_series_windows`, `test_lifetimes_and_churn`, `test_churn_flags_and_stop_point`, `test_revenue_summary`, `test_admin_db.py`: `test_revenue_query_reads_paid_orders_only` |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 확인 | 제보 저장, 하루 11번째는 `429 RATE_LIMITED`, 관리자 화면에 새 제보 수 표시 | F-53 | 일부 통과 | `test_bug_reports.py`: `test_create_report`, `test_daily_limit_resets_at_kst_midnight` |
 | T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | 신고 저장, 재신고 `409 ALREADY_REPORTED`, 중지 문항은 출제되지 않음, 재개 후 다시 출제, 감사 기록 저장 | F-36, F-53 | 통과 | `test_question_reports.py`: `test_report_saved`, `test_already_reported`, `test_lessons.py`: `test_paused_retry_question_not_served`, `test_challenge.py`: `test_paused_challenge_not_served`, `test_admin_db.py`: `test_pause_and_resume_are_audited`, `test_lessons.py`: `test_resumed_question_served_again` |
-| T-63 | 정상 | 관리자가 빅카인즈 엑셀 업로드, 기간이 겹치는 기사 포함 | `load_raw.py news`와 같은 행으로 적재, 이미 있는 기사는 중복 없이 갱신, 감사 기록 저장 | F-53 | 통과 | `test_admin_news.py`: `test_rows_match_load_raw`, `test_save_counts_new_and_updated_and_audits` |
-| T-64 | 예외 | 칼럼이 빠진 엑셀, 식별자·일자가 깨진 행, 엑셀이 아닌 파일 업로드 | 사유를 표시하고 파일 전체를 적재하지 않음 | F-53 | 통과 | `test_admin_news.py`: `test_missing_column_is_rejected`, `test_one_broken_row_rejects_whole_file`, `test_empty_or_non_excel_file_is_rejected` |
+| T-66 | 정상 | 관리자가 빅카인즈 엑셀 업로드, 기간이 겹치는 기사 포함 | `load_raw.py news`와 같은 행으로 적재, 이미 있는 기사는 중복 없이 갱신, 감사 기록 저장 | F-53 | 통과 | `test_admin_news.py`: `test_rows_match_load_raw`, `test_save_counts_new_and_updated_and_audits` |
+| T-67 | 예외 | 칼럼이 빠진 엑셀, 식별자·일자가 깨진 행, 엑셀이 아닌 파일 업로드 | 사유를 표시하고 파일 전체를 적재하지 않음 | F-53 | 통과 | `test_admin_news.py`: `test_missing_column_is_rejected`, `test_one_broken_row_rejects_whole_file`, `test_empty_or_non_excel_file_is_rejected` |
 
 ### 2-7. 공통 오류 처리와 신규 기능
 
@@ -155,7 +158,7 @@ cd backend && pytest -q
 
 | ID | 확인 방법 | 결과 |
 |---|---|---|
-| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | |
+| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | 통과 (2026-12-23, 로컬 DB). 질문 11개와 출처 카드 유지. 새로 고침 후에도 복원되나 웹 검색 질문 앞의 "일반 정보 찾아보기:"는 표시되지 않음 |
 | T-26 | 배포용 빌드로 한 번 접속 → 개발자 도구 Network를 Offline으로 변경 → 새로고침 → 앱 틀과 연결 안내 표시 확인. Cache Storage에 `/api` 응답이 없는지 확인 | |
 | T-29 | 로그아웃 상태에서 오른쪽 위 사람 아이콘 선택 → "로그인하면 열려요" 표시 확인 (API의 `401` 응답은 자동 테스트로 확인) | |
 
@@ -163,7 +166,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-01에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-03에서 측정. 거절 15/15, 학습 자료 근거 일치 15/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |

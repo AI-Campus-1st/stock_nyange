@@ -57,7 +57,10 @@ class FakeLLM:
 
 
 class FakeRetriever:
-    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None):
+    def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
+                 by_press=None, by_corp=None):
+        self.by_corp, self.corp_words = by_corp or [], None
+        self.by_press, self.press_args = by_press or [], None
         self.by_keyword, self.keywords = by_keyword or [], None
         self.by_title, self.title_words = by_title or [], None
         self.by_followup, self.followup_args = by_followup or [], None
@@ -85,6 +88,14 @@ class FakeRetriever:
     def followup_search(self, vector, words, after, dates, limit):
         self.followup_args = (after, dates)
         return self.by_followup
+
+    def press_search(self, vector, name, dates, limit):
+        self.press_args = (name, dates)
+        return self.by_press
+
+    def corp_keyword_search(self, vector, corp_code, words, limit):
+        self.corp_words = words
+        return self.by_corp
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -269,8 +280,32 @@ def test_rerank_threshold_and_completed_chapter_boost():
 
 def test_citation_and_card_helpers():
     assert valid_citations([1, '2', True, 3, 1, 0], 3) == [1, 3]
-    chunks = [chunk(1, 'disclosure', key='A'), chunk(2, 'disclosure', key='A')]
-    assert len(source_cards(chunks, [1, 2])) == 1  # 같은 공시의 청크 2개는 카드 1장
+
+
+def test_source_cards_merge_by_original_link():
+    '''같은 공시의 본문 청크와 항목 표는 카드 1장(먼저 인용한 번호), 다른 공시는 따로'''
+    body = replace(chunk(1, 'disclosure', key='20261201000340'), url='https://example.org/A')
+    table = replace(chunk(2, 'disclosure', key='20261201000340:table'), url='https://example.org/A')
+    chunks = [body, replace(body, doc_id=3), table, chunk(4, 'disclosure', key='20261201000341')]
+    assert [c['n'] for c in source_cards(chunks, [3, 1, 2, 4])] == [3, 4]
+
+
+class ReasoningLLM(FakeLLM):
+    '''추론 토큰이 한도에 포함되는 모델 흉내: 분류에 필요한 토큰보다 한도가 작으면 빈 응답이라 실패'''
+    ROUTER_USAGE = 399  # 실제 분류 호출에서 측정한 최대 사용량 (추론 토큰 포함)
+
+    def complete_json(self, system, messages, max_tokens):
+        if system == prompts.ROUTER_SYSTEM and max_tokens < self.ROUTER_USAGE:
+            raise LLMUnavailable('JSON이 아닌 응답')
+        return super().complete_json(system, messages, max_tokens)
+
+
+def test_router_token_limit_leaves_room_for_reasoning(client, use):
+    '''분류 한도가 추론 토큰까지 감당해 503 없이 답변까지 진행'''
+    llm = ReasoningLLM(ROUTE_CONCEPT, answer={'answer': '설명 [1]', 'citations': [1]})
+    use(llm, FakeRetriever([chunk(1)]))
+    response = ask(client, '유상증자가 뭐야?')
+    assert response.status_code == 200 and llm.kinds()[0] == 'router'
 
 
 def test_missing_openai_settings_returns_503(client, monkeypatch):
@@ -615,6 +650,75 @@ def test_keyword_anchor_adds_top_keyword_chunk_only_when_missing():
     three = ('개인투자자', '공매도', '담보비율')
     assert [c.doc_id for c in keyword_anchor([guide], [hit], three)] == [5, 3]
     assert keyword_anchor([hit], [guide], three) == [hit]
+
+
+def answer_prompt(llm):
+    return str(next(m for s, m in llm.calls if s.startswith(prompts.ANSWER_SYSTEM)))
+
+
+def test_company_question_adds_press_with_company_name(client, use):
+    '''회사 공시가 근거 자리를 모두 채워도 회사명이 든 보도자료를 3청크까지 뒤에 더함 (유사도 기준 미만 제외)'''
+    disclosures = [chunk(n, 'disclosure', score=0.80) for n in range(1, 8)]
+    press = [replace(chunk(n, 'press', score=0.50 - n / 1000), title=f'보도 {n}', published_at=date(2026, 9, n - 10))
+             for n in range(11, 15)]
+    llm, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...', 'citations': [7]}),
+                         FakeRetriever(disclosures, corp='00000001', by_press=press + [chunk(20, 'press', score=0.2)]))
+    body = ask(client, '가나전자는 코스닥에서 언제부터 거래가 시작됐어?').json()
+    assert retriever.press_args == ('가나전자', frozenset())
+    assert body['answer_type'] == 'answer' and [s['label'] for s in body['sources']] == ['보도자료']
+    prompt = answer_prompt(llm)
+    assert all(f'보도 {n}' in prompt for n in (11, 12, 13)) and '보도 14' not in prompt and '문서 20' not in prompt
+
+
+def test_company_question_adds_disclosures_with_keywords(client, use):
+    '''지정 전 예고 공시가 상위를 채워도 핵심 단어를 담은 그 회사 공시를 3청크까지 뒤에 더함 (이미 있는 청크와 유사도 기준 미만 제외)'''
+    ranked = [chunk(n, 'disclosure', score=0.80) for n in range(1, 8)]
+    by_corp = [ranked[0], chunk(20, 'disclosure', score=0.2)] + [chunk(n, 'disclosure', score=0.37) for n in range(11, 15)]
+    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['관리종목 지정일']}, answer={'answer': '...', 'citations': [7]}),
+                         FakeRetriever(ranked, corp='00000001', by_corp=by_corp))
+    assert ask(client, '가나전자는 왜 관리종목으로 지정됐어?').json()['answer_type'] == 'answer'
+    assert retriever.corp_words == ('관리종목', '지정')
+    prompt = answer_prompt(llm)
+    assert all(f'문서 {n}' in prompt for n in (11, 12, 13)) and '문서 14' not in prompt and '문서 20' not in prompt
+
+
+def test_company_keyword_search_skipped_with_date_or_without_company(client, use):
+    '''날짜가 있으면 그날 문서를 따로 검색하고, 회사가 없으면 좁힐 회사가 없어 생략'''
+    for corp, question in (('00000001', '가나전자가 2026년 8월 14일에 낸 공시 알려 줘'), (None, '가나전자는 왜 관리종목으로 지정됐어?')):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['관리종목']}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'press')], corp=corp))
+        ask(client, question)
+        assert retriever.corp_words is None
+
+
+def test_company_press_is_kept_after_glossary_merge(client, use):
+    '''개념 질문은 사전 근거를 합치며 자르므로 회사 보도자료를 그 뒤에 붙임'''
+    llm, _ = use(FakeLLM({**ROUTE_CONCEPT, 'stock': '가나전자'}, answer={'answer': '...', 'citations': [1]}),
+                 FakeRetriever([chunk(n, 'disclosure', score=0.80) for n in range(1, 8)], corp='00000001',
+                               glossary=[chunk(30, key='glossary:상장:a')], by_press=[chunk(9, 'press', score=0.50)]))
+    ask(client, '가나전자 상장이 무슨 의미야?')
+    assert '문서 9' in answer_prompt(llm)
+
+
+def test_dated_question_without_company_prefers_press_of_that_day(client, use):
+    '''회사 없는 질문은 그날 발표한 보도자료를 후보에 넣고, 제목이 같은 다른 날짜 자료보다 앞에 둠'''
+    asked = replace(chunk(9, 'press', score=0.60), published_at=date(2025, 11, 5))
+    second = replace(asked, doc_id=10, content='같은 자료의 다음 청크', score=0.45)  # 날짜 가중치를 더해도 순위에서 밀림
+    others = [replace(chunk(n, 'press', score=0.65), published_at=date(2026, 1, n)) for n in range(1, 8)]
+    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
+                         FakeRetriever(others, by_press=[asked, second]))
+    body = ask(client, '2025년 11월 5일 매도사이드카는 몇 시에 발동됐어?').json()
+    assert retriever.press_args == (None, frozenset({date(2025, 11, 5)}))
+    assert body['sources'][0]['published_at'] == '2025-11-05'
+    assert '근거 내용 9' in answer_prompt(llm) and '같은 자료의 다음 청크' in answer_prompt(llm)
+
+
+def test_press_search_skipped_without_name_and_date(client, use):
+    '''종목코드로 물었거나 회사명·날짜가 없으면 보도자료를 따로 찾지 않음'''
+    for route in ({**ROUTE_FACT, 'stock': '005930'}, {**ROUTE_FACT, 'stock': None}):
+        _, retriever = use(FakeLLM(route, answer={'answer': '...', 'citations': [1]}), FakeRetriever([chunk(1, 'press')]))
+        ask(client, '최근 공시 알려줘')
+        assert retriever.press_args is None
 
 
 def test_answer_prompt_includes_today(client, use, monkeypatch):
