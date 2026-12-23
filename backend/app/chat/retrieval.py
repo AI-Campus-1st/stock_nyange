@@ -24,6 +24,7 @@ MAX_PRESS_CHUNKS_PER_DOC = 2  # 같은 보도자료(같은 날짜·제목, 기�
 TITLE_SUFFIXES = '일|기간|시점|날짜'  # 제목 검색 전 핵심 단어 끝에서 떼는 날짜·기간 접미어
 MAX_FOLLOWUPS = 1         # '예정' 근거 뒤에 더하는 실제 시행·출범 보도자료 수
 MAX_TOPIC_EXTRAS = 2      # 회사 없는 질문에 더하는 같은 주제 보도자료 수 (기간·경과 질문의 시작·변경·종료 자료 보완)
+MAX_MATCHED_PRESS = 3     # 질문의 회사명이 들었거나 질문 날짜에 발표한 보도자료를 근거 뒤에 더하는 최대 청크 수 (신규상장·사이드카처럼 공시에 없는 사실 보완)
 DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
 RECENCY_BOOST = 0.03      # 사실 질문에서 오늘 발표한 공시·보도자료 가중치. RECENCY_DAYS에 걸쳐 0까지 줄어듦
 RECENCY_DAYS = 730        # 최신 가중치가 0이 되는 경과 일수 (2년 지난 자료는 유사도로만 비교)
@@ -63,6 +64,8 @@ class Retriever(Protocol):
 
     def followup_search(self, query_vector: list[float], words: tuple[str, ...], after: date, dates: tuple[str, ...],
                         limit: int) -> list[Chunk]: ...
+
+    def press_search(self, query_vector: list[float], name: str | None, dates: frozenset[date], limit: int) -> list[Chunk]: ...
 
     def find_term(self, candidates: list[str]) -> list[dict]: ...
 
@@ -176,6 +179,12 @@ def topic_extras(chunks: list[Chunk], related: list[Chunk], limit: int = MAX_TOP
             seen.add(press_key(c))
             out.append(c)
     return out
+
+
+def append_new(chunks: list[Chunk], extras: list[Chunk]) -> list[Chunk]:
+    '''근거에 없는 청크만 뒤에 붙임'''
+    ids = {c.doc_id for c in chunks}
+    return chunks + [c for c in extras if c.doc_id not in ids]
 
 
 def scheduled_followup(chunks: list[Chunk]) -> tuple[date, tuple[str, ...]] | None:
@@ -382,6 +391,25 @@ class PgVectorRetriever:
                ORDER BY (embedding <=> CAST(:q AS vector)) + 0 LIMIT :limit'''
         ), {'q': vector, 'w': list(words), 'after': after, 'd': list(dates), 'need': 1 if dates else min(2, len(words)),
             'limit': limit}).mappings()
+        return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def press_search(self, query_vector: list[float], name: str | None, dates: frozenset[date] = frozenset(),
+                     limit: int = SEARCH_LIMIT) -> list[Chunk]:
+        '''회사명을 제목이나 본문에 담은 보도자료 청크. 회사명이 없으면 발표일이 dates인 보도자료 청크 (유사도 순)
+        - 보도자료는 corp_code가 없어 회사로 좁힌 search에서 빠지고, 거래소 발표는 제목이 같은 다른 날짜 자료가 많아 그날 자료가 밀려남
+        - 회사명과 날짜가 모두 있으면 그날 자료를 앞에 둠
+        - 유사도 정렬에 + 0을 붙여 HNSW 인덱스를 쓰지 않음 (인덱스 후보 안에서만 걸러 결과가 비는 것 방지)
+        shortcut: 회사명은 보도자료 본문을 훑음 (keyword_search와 같은 비용), 보도자료가 크게 늘면 pg_trgm GIN 인덱스 추가'''
+        if not name and not dates:
+            return []
+        where = '(strpos(title, :name) > 0 OR strpos(content, :name) > 0)' if name else 'published_at = ANY(:dates)'
+        vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
+        rows = self.db.execute(text(
+            f'''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
+                       1 - (embedding <=> CAST(:q AS vector)) AS score, FALSE AS official
+                FROM public_docs WHERE source_type = 'press' AND {where}
+                ORDER BY published_at = ANY(CAST(:dates AS date[])) DESC, (embedding <=> CAST(:q AS vector)) + 0 LIMIT :limit'''
+        ), {'q': vector, 'name': name, 'dates': sorted(dates), 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
     def head_chunks(self, source_keys: list[str]) -> list[Chunk]:
