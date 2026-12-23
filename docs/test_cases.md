@@ -105,7 +105,7 @@ cd backend && pytest -q
 | T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
 | T-66 | 예외 | 회사를 별칭('네이버')으로 묻거나, 분류 LLM이 회사명에 종목코드를 붙이거나 다른 회사의 코드를 준 질문 | 질문의 회사명을 먼저 찾고, 없을 때만 종목코드로 찾아 그 회사 자료로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_route_separates_company_name_and_code`, `test_company_name_is_looked_up_before_llm_code`, 실제 회사 인식 비교는 `docs/experiments.md` RAG-04 |
 | T-67 | 정상 | 회사의 최근 공시를 묻는 질문 (종류를 정한 질문, "최근 공시 알려줘") | 같은 종류의 최신 공시를 근거에 넣어 답변. 예전 결정을 고친 정정 공시는 새 결정으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_recent_question_adds_latest_filing`, `test_recent_filings_picks_latest_of_the_most_similar_kinds`, `test_asks_any_kind`, `test_cap_per_date`, 실제 답변 비교는 `docs/experiments.md` RAG-05 |
-| T-68 | 정상 | 회사를 별칭 '포스코', 'POSCO', '엔씨'로 묻는 질문 | '포스코'·'POSCO'는 POSCO홀딩스, '엔씨'는 NC의 공시로 답변. 자회사 포스코의 공시를 POSCO홀딩스의 내용으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_alias_is_looked_up_before_llm_code`, `test_prompt_names_company_when_question_uses_alias`, 실제 답변 비교는 `docs/experiments.md` RAG-06 |
+| T-68 | 정상 | 회사를 별칭 '포스코', 'POSCO', '엔씨', 'NC소프트', '삼성바이오', '에코프로BM', 'YG'로 묻는 질문 | 별칭 표에 연결한 회사의 공시로 답변. 이름이 비슷한 'YG PLUS'는 그 회사로 답변. 자회사 포스코의 공시를 POSCO홀딩스의 내용으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_alias_is_looked_up_before_llm_code`, `test_prompt_names_company_when_question_uses_alias`, 실제 답변 비교는 `docs/experiments.md` RAG-06 |
 
 ### 2-4. 커뮤니티 (심화)
 
