@@ -46,7 +46,7 @@ from app.learn import today_kst
 from app.sectors import add_signals, sectors_of_stocks
 from app.skill import DEFAULT_RATING, user_rating
 
-ROUTER_TOKENS = 300
+ROUTER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 분류 결과가 비어 503이 됨
 LEARNING_PUBLISHER = '스톡냥이 학습 자료'  # 파이프라인 rag_docs와 같은 값
 ANSWER_TOKENS = 3000  # 추론 토큰 포함. 모자라면 추론만 하고 답변이 비어 503이 됨
 
