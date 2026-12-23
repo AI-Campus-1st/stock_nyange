@@ -17,16 +17,16 @@
 
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
-| 정상 | 26 | 3 | 2 | 31 |
+| 정상 | 30 | 3 | 1 | 34 |
 | 예외 | 20 | 6 | 1 | 27 |
 | 오류 | 4 | 0 | 0 | 4 |
-| 합계 | 50 | 9 | 3 | 62 |
+| 합계 | 54 | 9 | 2 | 65 |
 
 ### 확인 열의 뜻
 
 | 값 | 뜻 |
 |---|---|
-| 통과 | 기대 결과를 자동 테스트로 확인 |
+| 통과 | 기대 결과를 자동 테스트 또는 브라우저 수동 확인(3-1)으로 확인 |
 | 일부 통과 | 기대 결과 중 일부만 자동 테스트로 확인. 남은 부분은 3절에 기재 |
 | 미확인 | 확인한 기록 없음. 확인 방법은 3절에 기재 |
 
@@ -94,7 +94,7 @@ cd backend && pytest -q
 | T-20 | 예외 | 근거 문서가 없는 질문 | 사실 질문은 거절, 개념 질문은 일반 설명임을 표시하고 설명 | F-16 | 일부 통과 | `test_chat.py`: `test_fact_without_evidence_is_refused`, `test_concept_without_evidence_gets_general_explanation` |
 | T-21 | 예외 | 매매 권유 질문 | 권유 거절. LLM이 놓쳐도 규칙으로 거절 | F-18 | 일부 통과 | `test_chat.py`: `test_advice_detected_by_rule_even_if_llm_misses`, `test_advice_without_evidence_only_refuses` |
 | T-22 | 정상 | 배운 개념 질문 | [학습 자료] 출처로 답변 | F-13, F-14 | 일부 통과 | `test_chat.py`: `test_grounded_answer_with_source_cards` |
-| T-25 | 정상 | 챗봇 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 미확인 | - |
+| T-25 | 정상 | 챗봇 대화 → 닫기 → 화면 이동 → 다시 열기 | 대화 유지 | F-25 | 통과 | 브라우저 수동 확인 (3-1) |
 | T-40 | 예외 | 비로그인 사용자의 챗봇 질문 | `401` 응답 | F-25 | 통과 | `test_chat.py`: `test_requires_login` |
 | T-48 | 예외 | 주식·금융과 무관한 질문, 앱 사용법 질문 | 잡담은 검색 없이 차단 문구, 앱 사용법은 고정 안내 | F-13 | 통과 | `test_chat.py`: `test_off_topic_is_blocked_without_search`, `test_app_help_returns_fixed_guide` |
 | T-49 | 예외 | 문제 풀이 중 챗봇 질문 | `409 QUIZ_IN_PROGRESS`, LLM 호출 없음, 풀이 종료 후 사용 가능 | F-25 | 통과 | `test_chat.py`: `test_quiz_lock_blocks_chat_and_unlocks` |
@@ -102,6 +102,7 @@ cd backend && pytest -q
 | T-52 | 정상 | 사용자 점수 1099.99·1100·1299.99·1300인 회원의 질문 | 설명 깊이가 기초·보통·보통·심화로 적용 | F-13 | 통과 | `test_chat.py`: `test_answer_depth_follows_user_rating` |
 | T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
 | T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
+| T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -155,7 +156,7 @@ cd backend && pytest -q
 
 | ID | 확인 방법 | 결과 |
 |---|---|---|
-| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | |
+| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | 통과 (2026-12-23, 로컬 DB). 질문 11개와 출처 카드 유지. 새로 고침 후에도 복원되나 웹 검색 질문 앞의 "일반 정보 찾아보기:"는 표시되지 않음 |
 | T-26 | 배포용 빌드로 한 번 접속 → 개발자 도구 Network를 Offline으로 변경 → 새로고침 → 앱 틀과 연결 안내 표시 확인. Cache Storage에 `/api` 응답이 없는지 확인 | |
 | T-29 | 로그아웃 상태에서 오른쪽 위 사람 아이콘 선택 → "로그인하면 열려요" 표시 확인 (API의 `401` 응답은 자동 테스트로 확인) | |
 
@@ -163,7 +164,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-02에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-03에서 측정. 거절 15/15, 학습 자료 근거 일치 15/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |

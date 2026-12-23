@@ -36,7 +36,7 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
+from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
                                 append_new, context_block, is_official, merge_glossary,
                                 keyword_anchor, merge_results, question_dates, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
@@ -155,6 +155,10 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         chunks = merge_glossary(retriever.glossary_chunks(f'{question} {route.search_query}'), chunks)
     # 회사 공시나 제목이 같은 다른 날짜 보도자료가 순위를 채워 밀려나지 않게, 순위와 따로 골라 사전 근거까지 합친 뒤에 붙임
     chunks = append_new(chunks, rerank(press, set(), min_score, top_k=MAX_MATCHED_PRESS, dates=dates))
+    if corp_code and not dates:
+        # 회사 공시끼리는 유사도 차이가 작아 답이 든 공시가 밀려남. 핵심 단어를 담은 그 회사 공시를 더함 (날짜가 있으면 그날 문서를 이미 따로 검색)
+        by_corp = retriever.corp_keyword_search(vectors[0], corp_code, title_words(route.keywords), SEARCH_LIMIT)
+        chunks = append_new(chunks, [c for c in by_corp if c.score >= min_score], limit=MAX_CORP_KEYWORD)
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
         chunks = keyword_anchor(chunks, [c for c in by_keyword if c.score >= min_score], tuple(route.keywords))

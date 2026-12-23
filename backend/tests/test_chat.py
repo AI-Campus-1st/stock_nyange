@@ -58,7 +58,8 @@ class FakeLLM:
 
 class FakeRetriever:
     def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
-                 by_press=None):
+                 by_press=None, by_corp=None):
+        self.by_corp, self.corp_words = by_corp or [], None
         self.by_press, self.press_args = by_press or [], None
         self.by_keyword, self.keywords = by_keyword or [], None
         self.by_title, self.title_words = by_title or [], None
@@ -91,6 +92,10 @@ class FakeRetriever:
     def press_search(self, vector, name, dates, limit):
         self.press_args = (name, dates)
         return self.by_press
+
+    def corp_keyword_search(self, vector, corp_code, words, limit):
+        self.corp_words = words
+        return self.by_corp
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -663,6 +668,27 @@ def test_company_question_adds_press_with_company_name(client, use):
     assert body['answer_type'] == 'answer' and [s['label'] for s in body['sources']] == ['보도자료']
     prompt = answer_prompt(llm)
     assert all(f'보도 {n}' in prompt for n in (11, 12, 13)) and '보도 14' not in prompt and '문서 20' not in prompt
+
+
+def test_company_question_adds_disclosures_with_keywords(client, use):
+    '''지정 전 예고 공시가 상위를 채워도 핵심 단어를 담은 그 회사 공시를 3청크까지 뒤에 더함 (이미 있는 청크와 유사도 기준 미만 제외)'''
+    ranked = [chunk(n, 'disclosure', score=0.80) for n in range(1, 8)]
+    by_corp = [ranked[0], chunk(20, 'disclosure', score=0.2)] + [chunk(n, 'disclosure', score=0.37) for n in range(11, 15)]
+    llm, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['관리종목 지정일']}, answer={'answer': '...', 'citations': [7]}),
+                         FakeRetriever(ranked, corp='00000001', by_corp=by_corp))
+    assert ask(client, '가나전자는 왜 관리종목으로 지정됐어?').json()['answer_type'] == 'answer'
+    assert retriever.corp_words == ('관리종목', '지정')
+    prompt = answer_prompt(llm)
+    assert all(f'문서 {n}' in prompt for n in (11, 12, 13)) and '문서 14' not in prompt and '문서 20' not in prompt
+
+
+def test_company_keyword_search_skipped_with_date_or_without_company(client, use):
+    '''날짜가 있으면 그날 문서를 따로 검색하고, 회사가 없으면 좁힐 회사가 없어 생략'''
+    for corp, question in (('00000001', '가나전자가 2026년 8월 14일에 낸 공시 알려 줘'), (None, '가나전자는 왜 관리종목으로 지정됐어?')):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['관리종목']}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'press')], corp=corp))
+        ask(client, question)
+        assert retriever.corp_words is None
 
 
 def test_company_press_is_kept_after_glossary_merge(client, use):
