@@ -285,6 +285,24 @@ def test_source_cards_merge_by_original_link():
     assert [c['n'] for c in source_cards(chunks, [3, 1, 2, 4])] == [3, 4]
 
 
+class ReasoningLLM(FakeLLM):
+    '''추론 토큰이 한도에 포함되는 모델 흉내: 분류에 필요한 토큰보다 한도가 작으면 빈 응답이라 실패'''
+    ROUTER_USAGE = 399  # 실제 분류 호출에서 측정한 최대 사용량 (추론 토큰 포함)
+
+    def complete_json(self, system, messages, max_tokens):
+        if system == prompts.ROUTER_SYSTEM and max_tokens < self.ROUTER_USAGE:
+            raise LLMUnavailable('JSON이 아닌 응답')
+        return super().complete_json(system, messages, max_tokens)
+
+
+def test_router_token_limit_leaves_room_for_reasoning(client, use):
+    '''분류 한도가 추론 토큰까지 감당해 503 없이 답변까지 진행'''
+    llm = ReasoningLLM(ROUTE_CONCEPT, answer={'answer': '설명 [1]', 'citations': [1]})
+    use(llm, FakeRetriever([chunk(1)]))
+    response = ask(client, '유상증자가 뭐야?')
+    assert response.status_code == 200 and llm.kinds()[0] == 'router'
+
+
 def test_missing_openai_settings_returns_503(client, monkeypatch):
     '''가짜 LLM 없이 키·모델이 비어 있으면 OpenAI를 부르지 않고 503'''
     monkeypatch.setenv('OPENAI_API_KEY', '')
