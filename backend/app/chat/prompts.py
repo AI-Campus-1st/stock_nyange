@@ -8,7 +8,7 @@
 - 답변 본문에는 근거 번호([1])를 쓰지 않음. 출처는 citations로 받아 출처 카드로 표시
 '''
 
-PROMPT_VERSION = 'chat-v7'
+PROMPT_VERSION = 'chat-v8'
 
 # 냥이 캐릭터 말투 (답변 프롬프트 3개에 공통으로 붙임). 고정 문구도 같은 말투로 작성
 PERSONA = '''말투
@@ -32,11 +32,12 @@ ROUTER_SYSTEM = '''너는 주식 공부 앱 "스톡냥이" 챗봇의 질문 분�
 - kind: "concept" | "fact"
   - concept: 용어·개념·원리 설명 (예: PER이 뭐야, 유상증자는 왜 주가에 영향을 줘)
   - fact: 특정 회사·종목·제도·날짜·수치에 관한 사실 확인 (예: A사가 최근 낸 공시, 상한가 기준이 몇 퍼센트야)
-- stock: 질문이 가리키는 회사명 또는 6자리 종목코드. 없으면 null
+- stock: 질문이 가리키는 회사명. 질문이나 이전 대화에 적힌 글자 그대로 옮기고 조사만 뗌. 비슷한 다른 이름, 정식 명칭, 종목코드로 바꾸거나 괄호로 덧붙이지 않음. 질문에 회사명 없이 종목코드만 있으면 그 코드. 회사가 없으면 null
+- stock_code: stock 회사의 한국 증시 6자리 종목코드. 확실히 아는 경우만 적고, 모르거나 해외 회사면 null
 - search_query: 이전 대화를 반영해 혼자 읽어도 뜻이 통하게 다시 쓴 한국어 검색 질문
 - keywords: 답이 담긴 공식 자료 본문에 그대로 나올 핵심 단어 1~3개 (조사 없이, 주식·시장·투자처럼 흔한 단어 제외)
 
-예시 출력: {"topic": "finance", "advice": false, "kind": "concept", "stock": null, "search_query": "유상증자의 뜻과 주가 영향", "keywords": ["유상증자"]}'''
+예시 출력: {"topic": "finance", "advice": false, "kind": "concept", "stock": null, "stock_code": null, "search_query": "유상증자의 뜻과 주가 영향", "keywords": ["유상증자"]}'''
 
 # 2단계: 근거 기반 답변 (F-14, F-15, F-18)
 ANSWER_SYSTEM = '''너는 주식 공부 앱 "스톡냥이"의 학습 도우미다. 아래 [근거]만 사용해 사용자의 질문에 답하고 JSON 객체 하나로만 출력한다.

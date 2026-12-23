@@ -54,6 +54,8 @@ class Chunk:
 class Retriever(Protocol):
     def find_corp(self, stock: str) -> str | None: ...
 
+    def corp_name(self, corp_code: str) -> str | None: ...
+
     def completed_chapters(self, user_id: int) -> set[int]: ...
 
     def search(self, query_vector: list[float], corp_code: str | None, limit: int,
@@ -66,7 +68,7 @@ class Retriever(Protocol):
     def followup_search(self, query_vector: list[float], words: tuple[str, ...], after: date, dates: tuple[str, ...],
                         limit: int) -> list[Chunk]: ...
 
-    def press_search(self, query_vector: list[float], name: str | None, dates: frozenset[date], limit: int) -> list[Chunk]: ...
+    def press_search(self, query_vector: list[float], names: tuple[str, ...], dates: frozenset[date], limit: int) -> list[Chunk]: ...
 
     def corp_keyword_search(self, query_vector: list[float], corp_code: str, words: tuple[str, ...], limit: int) -> list[Chunk]: ...
 
@@ -307,6 +309,12 @@ class PgVectorRetriever:
             f'SELECT corp_code FROM raw_disclosures WHERE {column} = :v ORDER BY rcept_dt DESC LIMIT 1'
         ), {'v': stock}).scalar()
 
+    def corp_name(self, corp_code: str) -> str | None:
+        '''가장 최근 공시에 적힌 회사명'''
+        return self.db.execute(text(
+            'SELECT corp_name FROM raw_disclosures WHERE corp_code = :c ORDER BY rcept_dt DESC LIMIT 1'
+        ), {'c': corp_code}).scalar()
+
     def completed_chapters(self, user_id: int) -> set[int]:
         '''모든 레슨을 완료한 챕터 번호'''
         rows = self.db.execute(text(
@@ -396,23 +404,24 @@ class PgVectorRetriever:
             'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
-    def press_search(self, query_vector: list[float], name: str | None, dates: frozenset[date] = frozenset(),
+    def press_search(self, query_vector: list[float], names: tuple[str, ...], dates: frozenset[date] = frozenset(),
                      limit: int = SEARCH_LIMIT) -> list[Chunk]:
-        '''회사명을 제목이나 본문에 담은 보도자료 청크. 회사명이 없으면 발표일이 dates인 보도자료 청크 (유사도 순)
+        '''회사명(names 중 하나)을 제목이나 본문에 담은 보도자료 청크. 회사명이 없으면 발표일이 dates인 보도자료 청크 (유사도 순)
         - 보도자료는 corp_code가 없어 회사로 좁힌 search에서 빠지고, 거래소 발표는 제목이 같은 다른 날짜 자료가 많아 그날 자료가 밀려남
         - 회사명과 날짜가 모두 있으면 그날 자료를 앞에 둠
         - 유사도 정렬에 + 0을 붙여 HNSW 인덱스를 쓰지 않음 (인덱스 후보 안에서만 걸러 결과가 비는 것 방지)
         shortcut: 회사명은 보도자료 본문을 훑음 (keyword_search와 같은 비용), 보도자료가 크게 늘면 pg_trgm GIN 인덱스 추가'''
-        if not name and not dates:
+        if not names and not dates:
             return []
-        where = '(strpos(title, :name) > 0 OR strpos(content, :name) > 0)' if name else 'published_at = ANY(:dates)'
+        where = ('EXISTS (SELECT 1 FROM unnest(CAST(:names AS text[])) n WHERE strpos(title, n) > 0 OR strpos(content, n) > 0)'
+                 if names else 'published_at = ANY(:dates)')
         vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
         rows = self.db.execute(text(
             f'''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no,
                        1 - (embedding <=> CAST(:q AS vector)) AS score, FALSE AS official
                 FROM public_docs WHERE source_type = 'press' AND {where}
                 ORDER BY published_at = ANY(CAST(:dates AS date[])) DESC, (embedding <=> CAST(:q AS vector)) + 0 LIMIT :limit'''
-        ), {'q': vector, 'name': name, 'dates': sorted(dates), 'limit': limit}).mappings()
+        ), {'q': vector, 'names': list(names), 'dates': sorted(dates), 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
 
     def corp_keyword_search(self, query_vector: list[float], corp_code: str, words: tuple[str, ...],

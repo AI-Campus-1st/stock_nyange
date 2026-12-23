@@ -18,9 +18,9 @@
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
 | 정상 | 30 | 3 | 1 | 34 |
-| 예외 | 20 | 6 | 1 | 27 |
+| 예외 | 21 | 6 | 1 | 28 |
 | 오류 | 4 | 0 | 0 | 4 |
-| 합계 | 54 | 9 | 2 | 65 |
+| 합계 | 55 | 9 | 2 | 66 |
 
 ### 확인 열의 뜻
 
@@ -103,6 +103,7 @@ cd backend && pytest -q
 | T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
 | T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
 | T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
+| T-66 | 예외 | 회사를 별칭('네이버')으로 묻거나, 분류 LLM이 회사명에 종목코드를 붙이거나 다른 회사의 코드를 준 질문 | 질문의 회사명을 먼저 찾고, 없을 때만 종목코드로 찾아 그 회사 자료로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_route_separates_company_name_and_code`, `test_company_name_is_looked_up_before_llm_code`, 실제 회사 인식 비교는 `docs/experiments.md` RAG-04 |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -164,7 +165,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-03에서 측정. 거절 15/15, 학습 자료 근거 일치 15/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-04에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |

@@ -129,7 +129,11 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
     if route.topic == 'app_help' and not route.advice:
         return ChatResult(prompts.APP_HELP_MESSAGE, 'app_help')
 
-    corp_code = retriever.find_corp(route.stock) if route.stock else None
+    # 질문에 적힌 회사명을 먼저 찾고, 없을 때만 LLM이 아는 종목코드로 찾음 (LLM이 적은 코드는 다른 회사 것일 수 있음)
+    corp_code = next(filter(None, map(retriever.find_corp, filter(None, [route.stock, route.stock_code]))), None)
+    # 보도자료 검색용 이름: 질문에 적힌 이름과 정식 회사명 (보도자료마다 '네이버', 'LG화학'처럼 쓰는 이름이 다름)
+    official = retriever.corp_name(corp_code) if corp_code else None
+    names = tuple(dict.fromkeys(n for n in (route.stock, official) if n and not is_stock_code(n)))
     # 다시 쓴 검색 질문과 원래 질문 둘 다 검색 (분류 LLM이 '코너스톤투자자' 같은 핵심 단어를 빼는 경우 대비)
     vectors = llm.embed(list(dict.fromkeys([route.search_query, question])))
     # 질문에 날짜가 있으면 그 회사의 그날 문서를 따로 검색해 합침 (같은 종류 공시가 많으면 일반 검색 후보에서 밀려남)
@@ -140,10 +144,9 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
                           + [retriever.search(v, None, SEARCH_LIMIT, no_disclosures=True) for v in vectors if not corp_code])
     # 회사 없는 질문은 핵심 단어를 2개 이상 담은 문서도 후보에 넣음 (긴 보도자료 중간의 '담보비율' 같은 단어는 의미 검색이 놓침)
     by_keyword = retriever.keyword_search(vectors[0], route.keywords, SEARCH_LIMIT) if not corp_code else []
-    # 보도자료는 회사 코드가 없어 회사로 좁힌 검색에서 빠지므로 회사명으로 따로 찾음. 종목코드로 물으면 회사명을 몰라 생략
-    name = route.stock if route.stock and not is_stock_code(route.stock) else None
-    press = retriever.press_search(vectors[0], name, dates, SEARCH_LIMIT) if name or dates else []
-    found = merge_results([found, by_keyword, [] if name else press])
+    # 보도자료는 회사 코드가 없어 회사로 좁힌 검색에서 빠지므로 회사명으로 따로 찾음
+    press = retriever.press_search(vectors[0], names, dates, SEARCH_LIMIT) if names or dates else []
+    found = merge_results([found, by_keyword, [] if names else press])
     if route.kind == 'fact':
         # 사실 질문(공시·제도·심화 문제)은 DB 자료로만 답함. 용어 사전 뜻풀이는 순위를 매기기 전에 뺌 (근거 자리를 차지하지 않게)
         found = [c for c in found if not c.source_key.startswith('glossary:')]
