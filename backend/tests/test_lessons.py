@@ -11,7 +11,7 @@ from app.learn import complete_lesson, latest_progress
 from app.lessons import (AnswerIn, Progress, chapters, grade, learn_today, review_lesson, review_on, review_questions,
                          start_lesson, word_queue)
 from app.models import (CoinLedger, Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion,
-                        UserLessonProgress, UserWord, UserWordAnswer, WeeklyPoint)
+                        UserLearning, UserLessonProgress, UserWord, UserWordAnswer, WeeklyPoint)
 from tests.conftest import user_id_of
 
 DAY = date(2026, 12, 9)  # 수요일
@@ -486,3 +486,71 @@ def test_lesson_locks_chat_until_complete(client, db_session, user):
     answer_api(client, body)
     assert client.post(f"/api/learn/lessons/{body['lesson_id']}/complete").status_code == 200
     assert not locked()
+
+
+def test_extra_start_is_recorded_and_uses_one_chance(user, db_session):
+    '''추가 학습은 session_kind = 'extra'로 저장되고, 마치면 남은 횟수가 4회에서 3회로 줄어듦 (T-04)'''
+    with db_session() as db:
+        finish(db, user, start(db, user))
+        assert learn_today(db, user, DAY).extra_remaining == 4
+        extra = start(db, user, 'next', 'extra')
+        assert latest_progress(db, user, extra.lesson_id).session_kind == 'extra'
+        finish(db, user, extra)
+        assert learn_today(db, user, DAY).extra_remaining == 3
+
+
+def test_after_extra_limit_review_and_next_day_lesson_open(user, db_session):
+    '''추가 학습 4회를 모두 써도 다시 보기는 가능하고, 다음 날 오늘의 레슨이 열림 (T-05)'''
+    with db_session() as db:
+        first = start(db, user)
+        finish(db, user, first)
+        for i in range(4):
+            db.add(UserLessonProgress(user_id=user, lesson_id=1000 + i, session_kind='extra', learned_on=DAY,
+                                      question_ids=[], completed_at=datetime(2026, 12, 9, tzinfo=timezone.utc)))
+        db.commit()
+        assert code_of(lambda: start(db, user, 'next', 'extra')) == 'EXTRA_LIMIT_REACHED'
+        assert terms(review_lesson(db, user, first.lesson_id).words) == WORDS[(1, 1)]
+        nxt = start(db, user, day=DAY + timedelta(days=1))
+        assert (nxt.seq, nxt.kind) == (2, 'today')
+
+
+def test_word_missed_today_not_in_same_day_extra(user, db_session):
+    '''오늘 틀린 단어는 같은 날 추가 학습에 나오지 않고 다음 날부터 나옴 (T-09)'''
+    with db_session() as db:
+        first = start(db, user)
+        finish(db, user, first, answer='2')  # 5개 모두 틀림
+        extra = start(db, user, 'next', 'extra')
+        assert terms(extra.questions) == ['시가', '체결'] and not any(q.retry for q in extra.questions)
+        assert set(terms(word_queue(db, user, DAY))).isdisjoint(WORDS[(1, 1)])
+        assert terms(word_queue(db, user, DAY + timedelta(days=1)))[:5] == WORDS[(1, 1)]
+
+
+def test_graduated_flag_with_repeat_lesson(user, db_session):
+    '''수료 사용자의 학습 홈은 graduated = true와 함께 반복 레슨을 오늘의 레슨으로 응답 (T-14)'''
+    with db_session() as db:
+        for i in range(3):  # 1·2장 레슨 3개를 하루에 하나씩 모두 완료
+            finish_next(db, user, DAY + timedelta(days=i))
+        assert learn_today(db, user, DAY + timedelta(days=2)).graduated is False  # 수료일 기록 전
+        row = db.get(UserLearning, user) or UserLearning(user_id=user, badges=[])
+        row.completed_on = DAY + timedelta(days=2)
+        db.add(row)
+        word = db.get(UserWord, (user, '주식', CAT[1]))
+        word.status, word.last_wrong_on = 'retry', DAY + timedelta(days=2)
+        db.commit()
+        home = learn_today(db, user, DAY + timedelta(days=3))
+        assert home.graduated is True
+        assert '주식' in home.today_lesson.words and home.today_lesson.completed is False
+
+
+def test_resumed_question_served_again(user, db_session):
+    '''출제 중지한 문항을 재개하면(paused = False) 중지 전처럼 다시 출제 (T-47)'''
+    with db_session() as db:
+        questions = db.scalars(select(LearnQuestion).where(LearnQuestion.term == '코스피')).all()
+        for q in questions:
+            q.paused = True
+        db.commit()
+        assert '코스피' not in learn_today(db, user, DAY).today_lesson.words
+        for q in questions:
+            q.paused = False
+        db.commit()
+        assert '코스피' in terms(start(db, user).questions)

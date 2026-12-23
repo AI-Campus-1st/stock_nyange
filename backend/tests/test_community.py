@@ -3,6 +3,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 from app.analyst import KST
@@ -386,3 +387,19 @@ def test_reports(board, db_session):
         post, comment = db.get(CommunityPost, post_id), db.get(CommunityComment, comment_id)
         assert (post.report_count, comment.report_count) == (1, 1)
         assert post.last_reported_at is not None and comment.last_reported_at is not None
+
+
+def test_requires_login(board):
+    '''비로그인 사용자의 목록·상세·작성·댓글·좋아요·신고 요청은 모두 401 (T-34)'''
+    post_id = write(board).json()['post_id']
+    guest, url = TestClient(app), f'/api/community/posts/{post_id}'
+    responses = [
+        guest.get('/api/community/posts'),
+        guest.get(url),
+        write(guest),
+        guest.post(f'{url}/comments', json={'body': '댓글'}),
+        guest.post(f'{url}/like'),
+        guest.post('/api/community/reports', json={'post_id': post_id, 'reason': 'advice'}),
+    ]
+    assert [r.status_code for r in responses] == [401] * 6
+    assert {r.json()['error']['code'] for r in responses} == {'UNAUTHORIZED'}

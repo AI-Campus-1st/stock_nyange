@@ -2,8 +2,11 @@
 
 from datetime import date, timedelta
 
+from fastapi.testclient import TestClient
+
 from app.badges import BADGES
 from app.lessons import AnswerIn, grade
+from app.main import app
 from app.models import UserLearning
 from app.profile import learning, profile
 from tests.test_lessons import DAY, finish, start, user  # noqa: F401 (user는 픽스처)
@@ -76,3 +79,10 @@ def test_api_routes(client, user, db_session):
     body = client.get('/api/me/learning', params={'month': '2026-12', 'limit': 1}).json()
     assert len(body['lessons']) == 1 and body['has_more'] is True
     assert client.get('/api/me/learning', params={'month': '2026-13'}).status_code in (400, 422)
+
+
+def test_requires_login(client):
+    '''비로그인 사용자의 프로필·학습 기록 요청은 401 (T-29)'''
+    for path in ('/api/me/profile', '/api/me/learning'):
+        res = TestClient(app).get(path)
+        assert res.status_code == 401 and res.json()['error']['code'] == 'UNAUTHORIZED'
