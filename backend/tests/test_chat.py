@@ -15,7 +15,7 @@ from app.chat.guard import is_stock_code, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
-from app.chat.retrieval import KEYWORD_BOOST, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
+from app.chat.retrieval import KEYWORD_BOOST, Filing, asks_any_kind, cap_per_date, recent_filings, MAX_PRESS_CHUNKS_PER_DOC, RECENCY_BOOST, Chunk, press_key, keyword_anchor, scheduled_followup, title_words, topic_extras, PgVectorRetriever, english_in, get_retriever_factory, merge_glossary, merge_results, pick_glossary, question_dates, recency, rerank, source_cards, valid_citations, with_heads
 from app.config import get_settings
 from app.models import ServerSession, User, UserSkill
 from tests.conftest import user_id_of
@@ -59,7 +59,9 @@ class FakeLLM:
 
 class FakeRetriever:
     def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
-                 by_press=None, by_corp=None, official='가나전자'):
+                 by_press=None, by_corp=None, official='가나전자',
+                 filed=(), recent=()):
+        self.filed, self.recent, self.recent_keys = list(filed), list(recent), None
         self.official = official  # corp가 dict이면 회사명·종목코드 → corp_code, 아니면 항상 그 값
         self.by_corp, self.corp_words = by_corp or [], None
         self.by_press, self.press_args = by_press or [], None
@@ -101,6 +103,13 @@ class FakeRetriever:
     def corp_keyword_search(self, vector, corp_code, words, limit):
         self.corp_words = words
         return self.by_corp
+
+    def filings(self, corp_code):
+        return self.filed
+
+    def recent_chunks(self, vector, corp_code, keys):
+        self.recent_keys = keys
+        return self.recent
 
     def find_term(self, candidates):
         return next((self.terms[c] for c in candidates if c in self.terms), [])
@@ -717,6 +726,44 @@ def test_company_keyword_search_skipped_with_date_or_without_company(client, use
                            FakeRetriever([chunk(1, 'press')], corp=corp))
         ask(client, question)
         assert retriever.corp_words is None
+
+
+def filing(key, kind, day, corrected=False):
+    return Filing(key, kind, date.fromisoformat(day), corrected)
+
+
+def test_recent_filings_picks_latest_of_the_most_similar_kinds():
+    '''유사도가 높은 공시와 같은 종류 중 최신 공시. 최신이 옛 결정의 정정이면 정정이 아닌 최신 공시도 넣음'''
+    filings = [filing('1', '처분', '2025-01-02'), filing('2', '처분', '2025-04-30'), filing('3', '처분', '2026-03-23', True),
+               filing('4', '취득', '2024-05-01'), filing('5', '취득', '2026-02-01'), filing('6', '감사', '2026-12-01')]
+    found = [chunk(1, 'disclosure', score=0.6, key='1:table'), chunk(2, 'disclosure', score=0.5, key='4'),
+             chunk(3, 'disclosure', score=0.4, key='6'), chunk(4, 'press', score=0.9)]
+    assert recent_filings(filings, found, any_kind=False) == ['3', '2', '5']
+    assert recent_filings(filings, found, any_kind=True) == ['6', '3', '5']
+    assert recent_filings(filings, [], any_kind=False) == [] == recent_filings([], found, any_kind=True)
+
+
+def test_asks_any_kind():
+    assert asks_any_kind(('최근공시', '공시', '가나전자'), ('가나전자',)) and asks_any_kind((), ())
+    assert not asks_any_kind(('공시', '유상증자'), ())
+
+
+def test_cap_per_date():
+    '''같은 날 공시가 많아도 접수일마다 정해진 수까지'''
+    other = replace(chunk(9, 'disclosure'), published_at=date(2026, 1, 1))
+    assert [c.doc_id for c in cap_per_date([chunk(n, 'disclosure') for n in range(1, 4)] + [other], limit=2)] == [1, 2, 9]
+
+
+def test_recent_question_adds_latest_filing(client, use):
+    '''최근 공시를 물으면 최신 공시를 근거에 더함. 최근을 묻지 않거나 날짜가 있으면 생략'''
+    filed = [filing('1', '처분', '2025-01-02'), filing('2', '처분', '2026-04-30')]
+    for question, keys in (('가나전자 최근 자기주식 처분 이유가 뭐야?', ['2']), ('가나전자 자기주식 처분 이유가 뭐야?', None),
+                           ('가나전자가 2025년 1월 2일에 낸 최근 공시 알려 줘', None)):
+        llm, retriever = use(FakeLLM({**ROUTE_FACT, 'keywords': ['자기주식 처분']}, answer={'answer': '...', 'citations': [1]}),
+                             FakeRetriever([chunk(1, 'disclosure', key='1')], corp='00000001', filed=filed,
+                                           recent=[chunk(40, 'disclosure', score=0.2)]))
+        ask(client, question)
+        assert retriever.recent_keys == keys and ('문서 40' in answer_prompt(llm)) == bool(keys)
 
 
 def test_company_press_is_kept_after_glossary_merge(client, use):

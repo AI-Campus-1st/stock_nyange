@@ -36,9 +36,9 @@ from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
 from app.chat.guard import MAX_QUESTION_CHARS, is_stock_code, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
-from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
-                                append_new, context_block, is_official, merge_glossary,
-                                keyword_anchor, merge_results, question_dates, rerank, scheduled_followup, source_cards, title_words, topic_extras,
+from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
+                                append_new, asks_any_kind, context_block, is_official, merge_glossary,
+                                keyword_anchor, merge_results, question_dates, recent_filings, rerank, scheduled_followup, source_cards, title_words, topic_extras,
                                 valid_citations, with_heads)
 from app.config import get_settings
 from app.errors import AppError
@@ -162,6 +162,9 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         # 회사 공시끼리는 유사도 차이가 작아 답이 든 공시가 밀려남. 핵심 단어를 담은 그 회사 공시를 더함 (날짜가 있으면 그날 문서를 이미 따로 검색)
         by_corp = retriever.corp_keyword_search(vectors[0], corp_code, title_words(route.keywords), SEARCH_LIMIT)
         chunks = append_new(chunks, [c for c in by_corp if c.score >= min_score], limit=MAX_CORP_KEYWORD)
+        if RECENT_PATTERN.search(question):
+            keys = recent_filings(retriever.filings(corp_code), found, asks_any_kind(title_words(route.keywords), names))
+            chunks = append_new(chunks, retriever.recent_chunks(vectors[0], corp_code, keys))
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
         chunks = keyword_anchor(chunks, [c for c in by_keyword if c.score >= min_score], tuple(route.keywords))
