@@ -106,3 +106,17 @@ def test_complete_response_word_coins(user, db_session):
         answer(db, user, extra, ans='2')  # 모두 오답
         done = complete_lesson(db, user, extra.lesson_id, DAY)
         assert 'word_correct' not in [c.reason for c in done.coins]
+
+
+def test_xp_and_badges_kept_after_streak_breaks(user, db_session):
+    '''연속 달성이 끊겨 1부터 다시 시작해도 경험치·레벨·배지는 그대로 (T-28)'''
+    badges = [{'code': 'streak_2', 'earned_on': '2026-12-18'}]
+    with db_session() as db:
+        db.add(UserLearning(user_id=user, xp=250, level=3, badges=badges, streak_weeks=2, last_achieved_week=MON))
+        db.commit()
+        row = db.get(UserLearning, user)
+        assert current_streak(row, MON + timedelta(days=14)) == 0
+        update_streak(db, user, MON + timedelta(days=18), 5)
+        db.commit()
+        db.refresh(row)
+        assert (row.streak_weeks, row.xp, row.level, row.badges) == (1, 250, 3, badges)

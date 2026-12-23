@@ -193,3 +193,15 @@ def test_balance():
     picked = bq.balance(qs, per_label=10)
     assert sorted(q['answer'] for q in picked) == [1] * 10 + [2] * 5
     assert bq.balance(list(reversed(qs)), per_label=10) == picked  # 입력 순서와 관계없이 같은 선택
+
+
+def test_jump_cause_explanation_has_no_causal_claim():
+    '''해설은 같은 시기에 나온 공시라고만 적고 원인으로 단정하지 않음. 상승·하락 모두 확인 (T-15)'''
+    for daily_return in (-0.1276, 0.1276):
+        jump = SimpleNamespace(**{**vars(JUMP), 'daily_return': daily_return})
+        q, _ = bq.build_jump_cause(jump, disclosures(BASE), CAL)
+        assert q['evidence']['cause']['rcept_no'] == JUMP.cause_rcept_no
+        assert '원인으로 단정할 수 없음' in q['explanation']
+        rest = q['explanation'].replace('원인으로 단정할 수 없음', '')
+        for phrase in ('원인', '때문', '인해', '영향으로', '탓'):
+            assert phrase not in rest

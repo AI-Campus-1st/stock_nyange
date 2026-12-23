@@ -15,9 +15,11 @@ from app.auth import SESSION_COOKIE, now_utc, token_hash
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.models import (BugReport, LearnChapter, LearnLesson, LoginAttempt, ServerSession, User, UserLearning,
-                        UserLessonProgress, UserWallet, WithdrawalSurvey)
+from app.models import (BugReport, CoinLedger, LearnChapter, LearnLesson, LoginAttempt, RewardStockOption, ServerSession,
+                        User, UserLearning, UserLessonProgress, UserMockHolding, UserWallet, UserWatchlist, UserWord,
+                        UserWordAnswer, WithdrawalSurvey)
 from app.passwords import hash_password
+from app.store.service import award_coins
 
 PASSWORD = 'nyang-pass-1'
 
@@ -406,3 +408,36 @@ def test_withdraw_rules(web):
     assert withdraw(web, {'reasons': ['내용이 어려워요']}).status_code == 422  # 코드만 허용
     assert withdraw(web, {'comment': '가' * 501}).status_code == 422
     assert web.get('/api/me/account').json()['logged_in'] is True  # 거절되면 계정 유지
+
+
+def test_withdraw_deletes_words_watchlist_and_rewards(web, db_session, fk_on):
+    '''탈퇴하면 단어장·답안 기록·관심 종목·모의 계좌·코인 내역도 삭제. 다른 회원의 행은 유지 (T-23)'''
+    tables = (UserWord, UserWordAnswer, UserWatchlist, UserMockHolding, CoinLedger)
+    today = now_utc().date()
+    signup(web, '냥이2')
+    web.post('/api/auth/logout')
+    signup(web)
+    with db_session() as db:
+        db.add(RewardStockOption(stock_code='005930', selection_rule='test'))
+        db.flush()
+        ids = {name: db.scalar(select(User.user_id).where(User.nickname == name)) for name in ('냥이1', '냥이2')}
+        for uid in ids.values():
+            db.add(UserWord(user_id=uid, term='코스피', category='주식·시장', learned_on=today))
+            db.flush()
+            db.add(UserWordAnswer(user_id=uid, term='코스피', category='주식·시장', solved_on=today, result='wrong'))
+            db.add(UserWatchlist(user_id=uid, stock_code='005930', added_on=today))
+            db.add(UserMockHolding(user_id=uid, stock_code='005930', granted_on=today, grant_amount=1000000,
+                                   grant_price=70000, shares=14))
+        db.commit()
+        for uid in ids.values():
+            award_coins(db, uid, 'lesson_complete', 'lesson:1')
+        db.commit()
+
+    def counts(uid):
+        with db_session() as db:
+            return [db.scalar(select(func.count()).select_from(m).where(m.user_id == uid)) for m in tables]
+
+    assert counts(ids['냥이1']) == [1] * 5
+    assert withdraw(web).status_code == 204
+    assert counts(ids['냥이1']) == [0] * 5
+    assert counts(ids['냥이2']) == [1] * 5
