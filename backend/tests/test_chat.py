@@ -769,8 +769,13 @@ def test_recent_filings_picks_latest_of_the_most_similar_kinds():
 
 
 def test_asks_any_kind():
-    assert asks_any_kind(('최근공시', '공시', '가나전자'), ('가나전자',)) and asks_any_kind((), ())
-    assert not asks_any_kind(('공시', '유상증자'), ())
+    '''종류를 정하지 않은 질문 판별. 핵심 단어에 질문에 없는 종류가 붙어도 질문 문장으로 판별'''
+    names = ('가나전자',)
+    assert asks_any_kind('가나전자가 최근 발표한 것 알려 줘', ('최근공시', '공시', '가나전자'), names)
+    for question in ('가나전자 최근 공시 알려줘', '가나전자 최신 공시 내용이 뭐야?', '가나전자에서 요즘 낸 공시 있어?', '가나전자의 마지막 공시는 뭐였어?'):
+        assert asks_any_kind(question, ('공시', '주요사항보고서'), names)
+    for question in ('가나전자 최근 유상증자 공시 알려줘', '가나전자 최근 불성실공시 이유가 뭐야?', '가나전자가 최근 자사주 샀어?'):
+        assert not asks_any_kind(question, ('공시', '자기주식'), names)
 
 
 def test_cap_per_date():

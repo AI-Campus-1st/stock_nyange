@@ -211,9 +211,22 @@ RECENT_PATTERN = re.compile(r'최근|최신|요즘|마지막')
 ANY_KIND = re.compile(r'(?:최근|최신|주요|공시|내용|목록|자료|소식)+')
 
 
-def asks_any_kind(words: tuple[str, ...], names: tuple[str, ...]) -> bool:
-    '''회사명을 뺀 핵심 단어에 공시 종류가 없는지 ('최근 공시 알려 줘' → 공시)'''
-    return all(ANY_KIND.fullmatch(w) for w in words if w not in names)
+# 공시 종류를 담지 않은 질문 단어: ANY_KIND 단어와 조사, 묻는 말
+ANY_KIND_TOKEN = re.compile(
+    r'(?:최근|최신|요즘|마지막|가장|제일|주요|공시|내용|목록|자료|소식)+'
+    r'(?:에|의|은|는|이|가|을|를|들|로|으로|엔|에는|한|했어|된|야|이야|좀)?'
+    r'|(?:알려|말해|보여|정리해|요약해|설명해)(?:줘|줄래|주세요)?|주세요|에서|에서는'
+    r'|무슨|어떤|뭐가|뭐야|뭐니|뭐지|뭔지|뭐였어|뭐였지|뭐있어|무엇|무엇이야|있어|있니|있나|있었어|나온|나왔어|올라온|올린')
+
+
+def asks_any_kind(question: str, words: tuple[str, ...], names: tuple[str, ...]) -> bool:
+    '''공시 종류를 정하지 않은 질문인지 ('최근 공시 알려 줘'). 질문 문장과 핵심 단어 중 하나라도 회사명을 빼고 종류가 없으면 True
+    - 분류 LLM이 질문에 없는 '전자공시', '주요사항보고서'를 핵심 단어로 덧붙일 때가 있어 질문 문장도 직접 확인'''
+    for name in sorted(names, key=len, reverse=True):
+        question = question.replace(name, ' ')
+    tokens = [t for t in re.findall(r'[0-9A-Za-z가-힣]+', question) if len(t) >= 2]
+    return (all(ANY_KIND_TOKEN.fullmatch(t) for t in tokens)
+            or all(ANY_KIND.fullmatch(w) for w in words if w not in names))
 
 
 def recent_filings(filings: list[Filing], found: list[Chunk], any_kind: bool) -> list[str]:

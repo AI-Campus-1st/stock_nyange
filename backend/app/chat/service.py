@@ -163,7 +163,7 @@ def _answer(question: str, context: list[dict], user_id: int, llm: LLMClient, re
         by_corp = retriever.corp_keyword_search(vectors[0], corp_code, title_words(route.keywords), SEARCH_LIMIT)
         chunks = append_new(chunks, [c for c in by_corp if c.score >= min_score], limit=MAX_CORP_KEYWORD)
         if RECENT_PATTERN.search(question):
-            keys = recent_filings(retriever.filings(corp_code), found, asks_any_kind(title_words(route.keywords), names))
+            keys = recent_filings(retriever.filings(corp_code), found, asks_any_kind(question, title_words(route.keywords), names))
             chunks = append_new(chunks, retriever.recent_chunks(vectors[0], corp_code, keys))
     if not corp_code:
         # 의미 검색 상위가 관계없는 자료로 차면 핵심 단어를 담은 자료를 1건 보장 (뒤의 '예정' 후속 검색 기준도 이 자료로 잡힘)
