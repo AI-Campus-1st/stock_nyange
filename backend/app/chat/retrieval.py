@@ -26,6 +26,9 @@ MAX_FOLLOWUPS = 1         # '예정' 근거 뒤에 더하는 실제 시행·출�
 MAX_TOPIC_EXTRAS = 2      # 회사 없는 질문에 더하는 같은 주제 보도자료 수 (기간·경과 질문의 시작·변경·종료 자료 보완)
 MAX_MATCHED_PRESS = 3     # 질문의 회사명이 들었거나 질문 날짜에 발표한 보도자료를 근거 뒤에 더하는 최대 청크 수 (신규상장·사이드카처럼 공시에 없는 사실 보완)
 MAX_CORP_KEYWORD = 3      # 회사 질문의 핵심 단어를 담은 그 회사 공시를 근거 뒤에 더하는 최대 청크 수 (제목에 없는 지정 사실처럼 의미 검색 순위가 낮은 공시 보완)
+MAX_RECENT_KINDS = 2      # '최근' 질문에서 최신 공시를 찾는 공시 종류 수 (유사도 1위 종류가 '신탁계약 해지'처럼 질문과 다른 경우 대비)
+MAX_RECENT_DATES = 3      # 종류를 정하지 않은 '최근 공시 알려 줘'에 넣는 최신 접수일 수
+MAX_RECENT_CHUNKS = 4     # 최신 공시의 접수일마다 넣는 최대 청크 수 (공시마다 3청크까지)
 DATE_BOOST = 0.1          # 질문에 적힌 날짜와 발표일이 같은 문서 가중치 (같은 회사의 비슷한 공시 중 그날 공시 우선)
 RECENCY_BOOST = 0.03      # 사실 질문에서 오늘 발표한 공시·보도자료 가중치. RECENCY_DAYS에 걸쳐 0까지 줄어듦
 RECENCY_DAYS = 730        # 최신 가중치가 0이 되는 경과 일수 (2년 지난 자료는 유사도로만 비교)
@@ -51,6 +54,14 @@ class Chunk:
     official: bool = False  # 공시·보도자료 원문을 담은 학습 자료 (심화 문제: 실제 자료 지문 포함)
 
 
+@dataclass(frozen=True)
+class Filing:
+    key: str              # 접수번호 (public_docs.source_key, 항목 표는 뒤에 ':table')
+    kind: str             # 보고서명에서 [기재정정] 같은 머리표와 공백을 뺀 공시 종류
+    filed_on: date
+    corrected: bool       # 정정 공시 여부
+
+
 class Retriever(Protocol):
     def find_corp(self, stock: str) -> str | None: ...
 
@@ -71,6 +82,10 @@ class Retriever(Protocol):
     def press_search(self, query_vector: list[float], names: tuple[str, ...], dates: frozenset[date], limit: int) -> list[Chunk]: ...
 
     def corp_keyword_search(self, query_vector: list[float], corp_code: str, words: tuple[str, ...], limit: int) -> list[Chunk]: ...
+
+    def filings(self, corp_code: str) -> list[Filing]: ...
+
+    def recent_chunks(self, query_vector: list[float], corp_code: str, keys: list[str]) -> list[Chunk]: ...
 
     def find_term(self, candidates: list[str]) -> list[dict]: ...
 
@@ -190,6 +205,45 @@ def append_new(chunks: list[Chunk], extras: list[Chunk], limit: int | None = Non
     '''근거에 없는 청크만 뒤에 붙임. limit을 주면 그 수까지'''
     ids = {c.doc_id for c in chunks}
     return chunks + [c for c in extras if c.doc_id not in ids][:limit]
+
+
+RECENT_PATTERN = re.compile(r'최근|최신|요즘|마지막')
+ANY_KIND = re.compile(r'(?:최근|최신|주요|공시|내용|목록|자료|소식)+')
+
+
+def asks_any_kind(words: tuple[str, ...], names: tuple[str, ...]) -> bool:
+    '''회사명을 뺀 핵심 단어에 공시 종류가 없는지 ('최근 공시 알려 줘' → 공시)'''
+    return all(ANY_KIND.fullmatch(w) for w in words if w not in names)
+
+
+def recent_filings(filings: list[Filing], found: list[Chunk], any_kind: bool) -> list[str]:
+    '''최신 공시의 접수번호. 비슷한 공시끼리는 유사도 차이가 작아 최신 공시가 근거에서 밀려나는 경우 보완
+    - 유사도가 높은 공시의 종류 MAX_RECENT_KINDS개마다 가장 늦은 접수일의 공시. any_kind면 종류와 관계없이 늦은 접수일 MAX_RECENT_DATES일
+    - 질문 단어로 종류를 고르지 않는 이유: '인수'한 회사가 '타법인주식및출자증권양수결정'에 있는 것처럼 공시 용어가 질문과 다름
+    - 가장 늦은 공시가 정정이면 정정이 아닌 최신 공시도 넣음 (몇 년 전 결정을 고친 정정 공시를 새 결정으로 답하지 않게)'''
+    if any_kind:
+        days = sorted({f.filed_on for f in filings}, reverse=True)[:MAX_RECENT_DATES]
+        return [f.key for day in days for f in filings if f.filed_on == day]
+    kind_of = {f.key: f.kind for f in filings}
+    ranked = sorted((c for c in found if c.source_type == 'disclosure'), key=lambda c: c.score, reverse=True)
+    kinds = dict.fromkeys(kind_of[k] for k in (c.source_key.split(':')[0] for c in ranked) if k in kind_of)
+    keys = []
+    for kind in list(kinds)[:MAX_RECENT_KINDS]:
+        same = [f for f in filings if f.kind == kind]
+        days = {max(f.filed_on for f in same), max((f.filed_on for f in same if not f.corrected), default=None)} - {None}
+        keys += [f.key for day in sorted(days, reverse=True) for f in same if f.filed_on == day]
+    return keys
+
+
+def cap_per_date(chunks: list[Chunk], limit: int = MAX_RECENT_CHUNKS) -> list[Chunk]:
+    '''접수일마다 앞에서부터 limit개만 남김'''
+    count: dict[date, int] = {}
+    out = []
+    for c in chunks:
+        count[c.published_at] = count.get(c.published_at, 0) + 1
+        if count[c.published_at] <= limit:
+            out.append(c)
+    return out
 
 
 def scheduled_followup(chunks: list[Chunk]) -> tuple[date, tuple[str, ...]] | None:
@@ -443,6 +497,30 @@ class PgVectorRetriever:
                ORDER BY m.hits DESC, (embedding <=> CAST(:q AS vector)) + 0 LIMIT :limit'''
         ), {'q': vector, 'w': list(words), 'corp': corp_code, 'limit': limit}).mappings()
         return [Chunk(**{**r, 'score': float(r['score'])}) for r in rows]
+
+    def filings(self, corp_code: str) -> list[Filing]:
+        '''그 회사 공시 중 근거로 적재된 공시의 종류와 접수일'''
+        rows = self.db.execute(text(
+            '''SELECT r.rcept_no AS key, r.report_nm, r.rcept_dt AS filed_on FROM raw_disclosures r
+               WHERE r.corp_code = :corp AND r.rcept_no IN
+                     (SELECT source_key FROM public_docs WHERE source_type = 'disclosure' AND corp_code = :corp)'''
+        ), {'corp': corp_code}).mappings()
+        return [Filing(r['key'], re.sub(r'\[[^\]]*\]|\s', '', r['report_nm']), r['filed_on'], '정정]' in r['report_nm']) for r in rows]
+
+    def recent_chunks(self, query_vector: list[float], corp_code: str, keys: list[str]) -> list[Chunk]:
+        '''접수번호가 keys인 공시마다 본문과 항목 표의 첫 청크, 유사도가 가장 높은 청크. 늦은 접수일 순, 같은 날은 공시마다 1청크씩 먼저
+        - 금액·목적은 첫 청크에 있는데 유사도로만 고르면 '전환가액 조정' 같은 부속 조항이 뽑힘'''
+        if not keys:
+            return []
+        vector = '[' + ','.join(f'{v:.7f}' for v in query_vector) + ']'
+        rows = self.db.execute(text(
+            '''SELECT doc_id, source_type, source_key, content, title, url, published_at, publisher, chapter_no, 1 - dist AS score, FALSE AS official
+               FROM (SELECT *, row_number() OVER (PARTITION BY split_part(source_key, ':', 1) ORDER BY chunk_index = 0 DESC, dist) AS rn
+                     FROM (SELECT *, embedding <=> CAST(:q AS vector) AS dist FROM public_docs
+                           WHERE source_type = 'disclosure' AND corp_code = :corp AND split_part(source_key, ':', 1) = ANY(:keys)) d) r
+               WHERE rn <= 3 ORDER BY published_at DESC, rn, dist'''
+        ), {'q': vector, 'corp': corp_code, 'keys': keys}).mappings()
+        return cap_per_date([Chunk(**{**r, 'score': float(r['score'])}) for r in rows])
 
     def head_chunks(self, source_keys: list[str]) -> list[Chunk]:
         '''공시들의 머리 청크(chunk_index 0). 유사도는 with_heads가 채움'''
