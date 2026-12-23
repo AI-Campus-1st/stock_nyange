@@ -14,7 +14,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import security
+from . import news, security
 from .signals import NEWS_LOOKBACK_DAYS
 
 try:
@@ -226,6 +226,43 @@ def save_word(conn, admin, word, original_key=None):
         audit(conn, admin, 'glossary_edit', 'glossary', f'{word["term"]}|{word["category"]}', changed)
     conn.commit()
     return None
+
+
+# ---------------------------------------------------------------------------
+# 뉴스 (빅카인즈 엑셀 업로드)
+# ---------------------------------------------------------------------------
+
+
+def news_status(conn):
+    '''수집 뉴스 현황: 기사 수, 첫 기사·마지막 기사 날짜, 마지막 적재 시각'''
+    return conn.execute('''SELECT count(*) AS total, min(news_date) AS first_date, max(news_date) AS last_date,
+                                  max(collected_at) AS loaded_at FROM raw_news''').fetchone()
+
+
+def save_news(conn, admin, rows, file_name):
+    '''news.read_rows가 만든 행을 raw_news에 upsert하고 결과(새 기사 수, 갱신 기사 수, 기간) 반환
+
+    - 임시 테이블에 COPY로 한 번에 넣은 뒤 raw_news로 옮김 (load_raw.py upsert와 같은 방식)
+    - 이미 있는 뉴스 식별자는 새 파일 내용으로 갱신하므로 기간이 겹치는 파일을 올려도 중복 없음
+    - 식별자 순서로 넣어, 두 관리자가 같은 기간을 동시에 올려도 서로의 행 잠금을 기다리다 멈추지 않게 함
+    '''
+    cols = ', '.join(news.COLUMNS)
+    updates = ', '.join(f'{c} = EXCLUDED.{c}' for c in news.COLUMNS if c != 'news_id')
+    with conn.cursor() as cur:
+        cur.execute('CREATE TEMP TABLE tmp_raw_news (LIKE raw_news INCLUDING DEFAULTS) ON COMMIT DROP')
+        with cur.copy(f'COPY tmp_raw_news ({cols}) FROM STDIN') as copy:
+            for row in rows:
+                copy.write_row(row)
+        cur.execute('SELECT count(*) AS n FROM raw_news WHERE news_id IN (SELECT news_id FROM tmp_raw_news)')
+        updated = cur.fetchone()['n']
+        cur.execute(f'''INSERT INTO raw_news ({cols}) SELECT DISTINCT ON (news_id) {cols} FROM tmp_raw_news ORDER BY news_id
+                        ON CONFLICT (news_id) DO UPDATE SET {updates}, collected_at = now()''')
+        inserted = cur.rowcount - updated
+    dates = [row[news.COLUMNS.index('news_date')] for row in rows]
+    result = {'inserted': inserted, 'updated': updated, 'from': min(dates).isoformat(), 'to': max(dates).isoformat()}
+    audit(conn, admin, 'news_upload', 'news', file_name, result)
+    conn.commit()
+    return result
 
 
 # ---------------------------------------------------------------------------

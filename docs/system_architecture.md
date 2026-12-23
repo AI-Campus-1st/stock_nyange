@@ -25,7 +25,7 @@ flowchart LR
         S4[금융위·금감원·거래소<br/>정부·정책 보도자료]
         S5[한국은행 ECOS<br/>국고채 금리 예시]
         S6[FinanceDataReader<br/>상장폐지]
-        S7[빅카인즈<br/>과거 뉴스 파일 1회]
+        S7[빅카인즈<br/>뉴스 엑셀 파일]
         S8[pykrx<br/>과거 수정주가·2015~2019 지수]
         S9[미래에셋증권 리서치<br/>애널리스트 의견 심화]
     end
@@ -88,7 +88,7 @@ flowchart LR
 | 파이프라인 실행 | `pipeline/run_all.py` | 주기별 단계 순차 실행 (`--schedule daily / weekly / community / news / local`) | - | `pipeline_runs`, 로그 파일 |
 | Backend API | `backend/` | 오늘의 레슨·추가 학습 열림(하루 최대 4회), 단어 테스트 5문제 출제(틀린 단어 우선)·채점, 단어장, 도전 출제·채점, 진도·보상·수료·모의 계좌, 관심 종목, 업종 대장주 비교 조회, 오늘의 뉴스·업종 선택, 주간 리더보드, 애널리스트 의견·업종 관심도 조회(심화), 냥이 꾸미기 스토어·코인 지갑·코인 충전(결제 공급자 인터페이스), RAG 챗봇, 세션·계정 관리, 커뮤니티 글·댓글·좋아요·신고와 등록 시 금칙어·머신러닝·LLM 게시물 판별(심화) | DB, VectorDB, LLM API, 결제 대행사(후속) | JSON 응답 |
 | Frontend | `frontend/` | PWA. 하단 탭 [학습](오늘의 레슨, 추가 학습, 수료 후 카드) [단어장] [홈](오늘의 뉴스, 관심 업종) [도전], 프로필(오른쪽 위 사람 아이콘. 학습 현황, 챕터 지도, 학습 기록, 모의 계좌, 관심 종목, [냥이 꾸미기] 버튼), 레슨(단어 카드·단어 테스트), 냥이 꾸미기(스토어·옷장)·코인 충전, 수료, 업종 대장주 비교, 계정(오른쪽 위 톱니바퀴 버튼, 로그인), 플로팅 챗봇. 심화 하단 탭 맨 오른쪽 [커뮤니티](전체·종목별 게시판, 글·댓글·좋아요·신고) | Backend API | 화면 |
-| 관리자 웹 | `admin/` | Streamlit. 사용자 통계, 매출, 버그 제보, 문제은행 검수, 용어 사전, 회원 계정, 커뮤니티 관리, 감사 기록 | DB | 화면, DB 수정 |
+| 관리자 웹 | `admin/` | Streamlit. 사용자 통계, 매출, 버그 제보, 문제은행 검수, 용어 사전, 빅카인즈 뉴스 업로드, 회원 계정, 커뮤니티 관리, 감사 기록 | DB, 빅카인즈 엑셀 | 화면, DB 수정 |
 | 공통 | `shared/` | 용어 사전, 단어 문제·자료 세트 원본, 꾸미기 아이템·코인·배지 보상 값, 커뮤니티 금칙어·판별 기준, 상장 규정 기준값 | - | - |
 | DB | `docker-compose.yml`의 `db` | PostgreSQL 16 + pgvector, Docker 볼륨 `db_data`로 영속화 | - | - |
 
@@ -111,7 +111,7 @@ flowchart LR
 | 30분 (`community`) | `scan_community` | 커뮤니티 글·댓글 재판별 (심화) |
 | 매일 08:00 (`news`) | `build_news_briefs` | 오늘의 뉴스 카드와 문제 생성 → `news_briefs`, `news_brief_questions` |
 | 국내 IP 환경 (`local`) | `collect_kind`, `collect_kind_managed_list`, `collect_delisting_audit`, `collect_press_krx` | 관리종목 지정 공시 이력·현재 목록, 상장폐지 종목 감사의견, 한국거래소 보도자료 |
-| 수동 | `load_raw.py`(뉴스·용어 사전 등), `price_jumps.py`, `build_questions.py`, `word_questions.py`, `challenge_sets.py`, `lessons.py` | 빅카인즈 뉴스 1회 적재, 급변일 탐지(120거래일 변동성의 3배 이상), 도전 문항·단어 문제·자료 세트·레슨 적재 |
+| 수동 | `load_raw.py`(뉴스·용어 사전 등), `price_jumps.py`, `build_questions.py`, `word_questions.py`, `challenge_sets.py`, `lessons.py` | 빅카인즈 뉴스 일괄 적재(추가분은 관리자 웹 뉴스 업로드), 급변일 탐지(120거래일 변동성의 3배 이상), 도전 문항·단어 문제·자료 세트·레슨 적재 |
 
 - 업종 대장주 비교 화면은 대상 종목을 뺀 상위 3종목이 필요해 `mart_sector_leaders` 대신 `stock_sectors`로 조회할 때 계산하고, 재무비율도 조회할 때 계산 (`backend/app/peers.py`)
 - 종목 기준 정보(`corp_master`) 정리와 공시 LLM 분류·요약은 미구현. 위험 유형은 규칙 라벨(`disclosure_rule_labels.py`)과 사람 라벨 사용

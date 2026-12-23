@@ -35,7 +35,7 @@
 ├── frontend/               # PWA (React + Vite): 홈·단어장·도전·프로필·커뮤니티 탭, 레슨, 계정·관심 종목·대장주 비교·수료 화면, 플로팅 챗봇, 냥이 꾸미기
 │   ├── src/preview/        #   관리자 웹 문제은행용 회원 화면 미리보기 (npm run build:preview → admin/question_preview/)
 │   └── nginx.conf          #   배포용 정적 파일·API 프록시 설정
-├── admin/                  # 관리자 웹 (Streamlit, 별도 포트): 홈, 사용자 통계, 매출, 버그 제보, 문제은행, 용어 사전, 회원 계정, 커뮤니티 관리, 내 계정·감사 기록
+├── admin/                  # 관리자 웹 (Streamlit, 별도 포트): 홈, 사용자 통계, 매출, 버그 제보, 문제은행, 용어 사전, 뉴스 업로드, 회원 계정, 커뮤니티 관리, 내 계정·감사 기록
 ├── shared/                 # 공통 데이터·설정: 용어 사전(glossary_terms.csv), 단어 문항(word_questions/), 도전 자료 세트(challenge_sets/), 상장 규정, 꾸미기 아이템(store_items.json), 커뮤니티 금칙어·판별 설정
 ├── data/                   # 로컬 데이터 (git 미포함)
 └── tests/                  # pipeline·admin·마이그레이션 테스트

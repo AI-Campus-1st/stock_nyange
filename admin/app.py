@@ -3,7 +3,7 @@
 - 대상: 운영 관리자만. 일반 회원 계정으로는 로그인할 수 없음 (admin_users 테이블의 관리자 계정만)
 - 실행: docker compose --profile admin up -d admin → http://127.0.0.1:8502 (포트는 .env ADMIN_PORT, 기본 8502)
   - 직접 실행: 저장소 루트에서 streamlit run admin/app.py
-- 화면: 홈 / 사용자 통계 / 매출 / 버그 제보 / 문제은행 / 용어 사전 / 회원 계정 / 커뮤니티 관리 / 내 계정·감사 기록
+- 화면: 홈 / 사용자 통계 / 매출 / 버그 제보 / 문제은행 / 용어 사전 / 뉴스 업로드 / 회원 계정 / 커뮤니티 관리 / 내 계정·감사 기록
 - 새 앱 버그 제보·문항 신고가 있으면 사이드바 메뉴에 합계를 표시하고 로그인 직후 알림
 - 일정 시간(IDLE_MINUTES) 동안 조작이 없으면 자동 로그아웃
 - 화면을 다시 그릴 때마다 관리자 계정을 다시 조회해, 비활성화됐거나 비밀번호가 바뀌었으면 로그아웃
@@ -16,8 +16,8 @@ import psycopg
 import streamlit as st
 
 from admin_core import db
-from views import (account_view, bugs_view, community_view, glossary_view, home_view, question_bank_view, revenue_view,
-                   stats_view, users_view)
+from views import (account_view, bugs_view, community_view, glossary_view, home_view, news_view, question_bank_view,
+                   revenue_view, stats_view, users_view)
 
 IDLE_MINUTES = 30
 
@@ -98,6 +98,7 @@ def main():
         st.Page(bugs_view.render, title=f'버그 제보 ({new_bugs})' if new_bugs else '버그 제보', url_path='bugs'),
         st.Page(question_bank_view.render, title='문제은행', url_path='questions'),
         st.Page(glossary_view.render, title='용어 사전', url_path='glossary'),
+        st.Page(news_view.render, title='뉴스 업로드', url_path='news'),
         st.Page(users_view.render, title='회원 계정', url_path='users'),
         st.Page(community_view.render, title='커뮤니티 관리', url_path='community'),
         st.Page(account_view.render, title='내 계정·감사 기록', url_path='account'),
