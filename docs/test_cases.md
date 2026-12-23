@@ -101,6 +101,7 @@ cd backend && pytest -q
 | T-50 | 정상 | RAG 자료 적재 재실행 | 바뀐 문서만 임베딩, 출제 중지 문항은 `public_docs`에서 삭제 | F-13 | 일부 통과 | `test_rag_docs.py`: `test_content_hash_changes_with_content_and_model` |
 | T-52 | 정상 | 사용자 점수 1099.99·1100·1299.99·1300인 회원의 질문 | 설명 깊이가 기초·보통·보통·심화로 적용 | F-13 | 통과 | `test_chat.py`: `test_answer_depth_follows_user_rating` |
 | T-63 | 정상 | 회사명 또는 날짜가 있는 보도자료 질문 (신규상장 회사의 거래 시작일, 특정일의 사이드카 발동 시각) | 회사명이 든 보도자료나 그날 발표한 보도자료를 근거로 [보도자료] 출처와 함께 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_press_with_company_name`, `test_dated_question_without_company_prefers_press_of_that_day` |
+| T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
 
 ### 2-4. 커뮤니티 (심화)
 
