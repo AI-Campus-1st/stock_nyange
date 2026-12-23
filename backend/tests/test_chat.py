@@ -440,6 +440,8 @@ def test_web_search_after_no_evidence(client, use):
     assert [(s['label'], s['url'], s['published_at']) for s in body['sources']] == [('웹 검색', 'https://regulation.krx.co.kr/a.jsp', '')]
     assert body['remaining_today'] == first['remaining_today'] - 1 and llm.kinds() == ['router', 'web']
     assert llm.calls[-1][1] == [{'role': 'user', 'content': '상한가 기준이 몇 퍼센트야?'}]  # 질문만 전송
+    # 화면은 이 값으로 새로 고침 뒤에도 웹 검색 질문을 구분
+    assert [t['answer_type'] for t in client.get('/api/chat/history').json()] == ['no_evidence', 'web']
 
 
 def test_web_search_requires_no_evidence_offer(client, use):

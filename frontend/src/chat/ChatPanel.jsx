@@ -47,7 +47,11 @@ export default function ChatPanel({ open, onClose }) {
     api
       .chatHistory()
       .then((turns) => {
-        if (alive) setMessages(turns.map((t) => ({ id: nextId++, question: t.question, status: 'done', turn: t })))
+        if (!alive) return
+        // 웹 검색 답변(answer_type 'web')은 웹 검색 요청에만 저장되므로, 질문 앞 "일반 정보 찾아보기:" 표시도 함께 복원
+        setMessages(
+          turns.map((t) => ({ id: nextId++, question: t.question, web: t.answer_type === 'web', status: 'done', turn: t })),
+        )
       })
       .catch(() => {})
       .finally(() => alive && setLoaded(true))
