@@ -46,8 +46,9 @@ public_docs (pgvector)
 * 용어마다 최고 수준(하수 / 중수 / 고수) 지정
   * 판단 기준은 `docs/quiz/quiz.md` '용어별 최고 수준' 표
   * 고수는 '도전' 탭 자료 세트 제작 시 확정하므로, 이번 작업에서는 하수 / 중수까지만 지정하고 고수 후보만 표시
-* 지정 결과는 `shared/glossary_terms.csv`의 `최고 수준` 칼럼(하수 / 중수, 고수는 도전 자료 세트 적재 시 지정)에 기록하고 `load_raw.py glossary`로 `glossary.max_level`에 적재
-  * 칼럼이 비어 있으면 DB 값을 유지하고, DB 값이 고수면 CSV 값으로 낮추지 않음
+* 지정 결과는 `shared/glossary_terms.csv`의 `최고 수준` 칼럼(하수 / 중수)에 기록하고 `load_raw.py glossary`로 `glossary.max_level`에 적재
+  * 칼럼이 비어 있으면 DB 값을 유지
+  * 고수는 도전 자료 세트 적재 시 별도 열(`glossary.has_challenge`)에 기록
 * 여러 분류에 중복된 용어(거래정지, 투자주의종목, 투자경고종목, 투자위험종목, 자기자본이익률, 시가배당률, 총자산이익률)는 (용어, 분류) 단위로 문항을 따로 작성
   * 분류마다 다른 맥락의 용례를 사용해 같은 문항이 두 분류에 중복되지 않게 함
 
@@ -202,7 +203,7 @@ public_docs (pgvector)
 | `learn_questions.stage` | CHECK (인식 / 이해 / 적용 / 해석) 추가 | 중수 = 이해 단계 |
 | `learn_questions` 난이도·단계 대응 | CHECK 추가: 하수 = 인식, 중수 = 이해, 고수 = 적용·해석 | 난이도와 단계 불일치 차단 |
 | `learn_questions` 단어 문항 조건 | CHECK 추가: `purpose = 'word'`이면 `question_key`·`term`·`level`·`stage` 필수, 하수는 `meaning` / `blank`, 중수는 `result` | 적재 단계에서 형식 오류 차단 |
-| `glossary.max_level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수 / 고수) | 용어별 최고 수준 |
+| `glossary.max_level` | `VARCHAR(4)` 추가, CHECK (하수 / 중수, Alembic 0029 기준) | 용어별 최고 수준. 고수 여부는 `glossary.has_challenge` (Alembic 0029) |
 
 * 용례 후보 풀 (Alembic 0005, `migrations/versions/0005_term_examples.py`)
 

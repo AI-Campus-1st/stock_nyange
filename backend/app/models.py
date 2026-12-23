@@ -308,7 +308,7 @@ class Glossary(Base):
     '''용어 사전 (load_raw.py glossary·관리자 웹이 작성, 백엔드는 조회만). 같은 용어가 분류마다 따로 있을 수 있어 (용어, 분류)가 기본 키'''
 
     __tablename__ = 'glossary'
-    __table_args__ = (CheckConstraint("max_level IN ('하수', '중수', '고수')", name='ck_glossary_max_level'),
+    __table_args__ = (CheckConstraint("max_level IN ('하수', '중수')", name='ck_glossary_max_level'),
                       CheckConstraint("difficulty IN ('하', '중', '상')", name='ck_glossary_difficulty'))
 
     term: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -320,6 +320,7 @@ class Glossary(Base):
     card: Mapped[dict | None] = mapped_column(JsonData)
     frequency: Mapped[int | None] = mapped_column(Integer)
     max_level: Mapped[str | None] = mapped_column(String(4))
+    has_challenge: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # 출제 가능 도전 세트의 선수 용어 여부
     source: Mapped[str | None] = mapped_column(Text)  # 쉬운 풀이의 출처 ('; '로 병기)
     quiz_target: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)  # 레슨·단어 문항 출제 대상 여부
     difficulty: Mapped[str | None] = mapped_column(String(1))  # 용어 난이도 하 / 중 / 상 (docs/quiz/term_difficulty.md)

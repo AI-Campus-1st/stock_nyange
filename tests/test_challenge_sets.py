@@ -12,13 +12,13 @@ cs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cs)
 
 
-def word(subcategory, chapter, max_level=None):
-    return {'subcategory': subcategory, 'max_level': max_level, 'chapter': chapter}
+def word(subcategory, chapter):
+    return {'subcategory': subcategory, 'chapter': chapter}
 
 
 GLOSSARY = {('유상증자', '기업·공시'): word('자본 변동', 3), ('지분 희석', '기업·공시'): word('자본 변동', 3),
-            ('지분율', '기업·공시'): word('주주·지배구조', 3, '중수'), ('주주배정', '기업·공시'): word('자본 변동', 3),
-            ('차입금', '기업·공시'): word('재무·실적', 3, '하수'), ('상한가', '주식·시장'): word('매매·거래제도', 1)}
+            ('지분율', '기업·공시'): word('주주·지배구조', 3), ('주주배정', '기업·공시'): word('자본 변동', 3),
+            ('차입금', '기업·공시'): word('재무·실적', 3), ('상한가', '주식·시장'): word('매매·거래제도', 1)}
 
 PASSAGE = ('2차전지 소재 기업 한빛소재가 2,000억 원 규모의 주주배정 유상증자를 결정했다고 27일 공시했다. '
            '새로 발행하는 주식은 1,000만 주로, 현재 발행 주식 4,000만 주의 4분의 1에 해당한다. '
@@ -306,12 +306,46 @@ def test_report_coverage_counts_short_subcategories(capsys):
     assert '1장 주식·시장 > 매매·거래제도: 2세트 (공시 0, 보도자료 2) - 목표 5세트까지 3세트 부족' in out
 
 
-def test_max_level_changes():
-    eligible = {('유상증자', '기업·공시'), ('지분율', '기업·공시')}
-    current = {('지분율', '기업·공시'), ('차입금', '기업·공시'), ('지분 희석', '기업·공시')}
-    promote, revert = cs.max_level_changes(eligible, current, GLOSSARY)
-    assert promote == [('유상증자', '기업·공시')]
-    assert revert == [('지분 희석', '기업·공시', None), ('차입금', '기업·공시', '하수')]
+class FakeConn:
+    '''연결과 커서를 겸함. 실행한 SQL을 기록하고, 용어 사전 갱신은 지정 2개와 해제 1개가 바뀐 것으로 응답'''
+    rowcount = 0
+
+    def __init__(self):
+        self.sqls, self.rows = [], []
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def execute(self, sql, params=()):
+        self.sqls.append(sql)
+        self.rows = [(True,), (False,), (True,)] if 'UPDATE glossary' in sql else []
+        return self
+
+    def executemany(self, sql, rows):
+        self.sqls.append(sql)
+
+    def fetchall(self):
+        return self.rows
+
+    def commit(self):
+        pass
+
+
+def test_load_marks_prereq_terms_without_changing_max_level():
+    '''선수 용어는 has_challenge로만 표시하고, 사람이 정한 최고 수준(max_level)은 덮어쓰지 않음'''
+    conn, items = FakeConn(), [('f', 1, make_set())]
+    done = cs.load(conn, items, cs.check_all(items, GLOSSARY)[0])
+    updates = [s for s in conn.sqls if 'UPDATE glossary' in s]
+    assert len(updates) == 1 and 'SET has_challenge = NOT has_challenge' in updates[0]
+    assert f'WHERE has_challenge <> ((term, category) IN ({cs.ELIGIBLE_PREREQ_SQL}))' in updates[0]
+    assert not any('max_level' in s for s in conn.sqls)
+    assert (done['promoted'], done['reverted']) == (2, 1)
 
 
 def test_shared_challenge_files_pass():

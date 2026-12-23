@@ -34,7 +34,7 @@ DB 자료 (raw_disclosures, raw_press_releases) + mart_disclosure_labels
 learn_challenge_sets + learn_questions (PostgreSQL)
    │  ⑤ 적재: set_key, question_key 기준 upsert
    ▼
-glossary.max_level 갱신
+glossary.has_challenge 갱신
       ⑥ 검수 완료 세트의 선수 용어를 '고수'로 확정
 ```
 
@@ -215,7 +215,7 @@ glossary.max_level 갱신
 | 사실 정확성 | 해설의 제도 설명과 계산이 정확함 |
 
 ### ⑤ DB 적재
-* 스크립트: `pipeline/process/challenge_sets.py load` (검사 통과 후 적재, Alembic 0006 적용 필요)
+* 스크립트: `pipeline/process/challenge_sets.py load` (검사 통과 후 적재, `alembic upgrade head` 적용 필요)
 * 적재 규칙
   * 세트 키는 `set_key`, 문항 키는 `question_key`. 재적재해도 `set_id`·`question_id`가 바뀌지 않아 `user_challenge_attempts`, `question_reports` 참조 유지
   * 원본 파일에서 빠진 세트·문항은 지우지 않고 `reviewed = FALSE`로 전환 (풀이 기록 보존)
@@ -264,9 +264,10 @@ glossary.max_level 갱신
 | `generator` | `generator` | 작성자: AI 모델 ID 또는 `admin:<관리자 아이디>` (내부 관리용) |
 
 ### ⑥ 용어별 최고 수준 반영
-* 적재 스크립트가 출제 조건을 충족한 세트의 검수 완료 문항에서 선수 용어를 집계해 해당 (용어, 분류)의 `glossary.max_level`을 '고수'로 갱신
-* 출제 중지나 원본 삭제로 그 용어를 선수 용어로 쓰는 출제 가능 세트가 없어지면 `shared/glossary_terms.csv`의 최고 수준(하수 / 중수)으로 되돌림
-* `shared/glossary_terms.csv`에는 `docs/quiz/quiz_prod_plan.md` ①대로 하수 / 중수와 고수 후보만 표시하고, 고수 확정 값은 DB에서 계산 (`docs/quiz/quiz.md`의 '고수 배정 여부는 DB에 탑재된 자료에 따라 달라지므로 자료가 추가되면 재검토' 기준과 일치)
+* 적재 스크립트가 출제 조건을 충족한 세트의 검수 완료 문항에서 선수 용어를 집계해 해당 (용어, 분류)의 `glossary.has_challenge`를 TRUE로 갱신 (고수 확정)
+* 출제 중지나 원본 삭제로 그 용어를 선수 용어로 쓰는 출제 가능 세트가 없어지면 다음 적재 때 FALSE로 되돌림
+* 단어 문항의 최고 수준(`glossary.max_level`, 하수 / 중수)은 바꾸지 않음. 레슨 순서와 단어 문항 기준은 이 값을 사용
+* `shared/glossary_terms.csv`에는 `docs/quiz/quiz_prod_plan.md` ①대로 하수 / 중수만 기록하고, 고수 확정 값은 DB에서 계산 (`docs/quiz/quiz.md`의 '고수 배정 여부는 DB에 탑재된 자료에 따라 달라지므로 자료가 추가되면 재검토' 기준과 일치)
 
 ## 6. 원본 세트 파일 형식
 * 경로: `shared/challenge_sets/1_stock.jsonl`, `2_finance.jsonl`, `3_disclosure.jsonl` (챕터별 1파일, 1줄 = 세트 1개)
@@ -346,7 +347,7 @@ glossary.max_level 갱신
 | 2 | 스크립트 정리: 자료 후보 선정, 자동 검사, 적재, 현황 집계 | `select_challenge_sources.py`, `challenge_sets.py check / load / status` (완료) |
 | 3 | 3장 하위 분류별 5세트: 시가총액 순 후보 상위 5건으로 제작 | C3-003~C3-022 (20세트, 60문항) (완료) |
 | 4 | 보도자료로 1장·2장 하위 분류별 5세트 제작 (아래 절차) | 1장 4개·2장 5개 하위 분류 × 5세트 (C1-001~C1-010, C2-001~C2-010 완료, 하위 분류별 2~3세트 추가 필요) |
-| 5 | 최고 수준 반영 확인: 고수 확정 용어 목록 점검 | `glossary.max_level` 고수 용어 목록 |
+| 5 | 최고 수준 반영 확인: 고수 확정 용어 목록 점검 | `glossary.has_challenge`가 TRUE인 용어 목록 |
 | 6 | 품질 점검: 사용자 풀이 결과로 정답률·오답 분포 확인 | 품질 기록 (`docs/experiments.md`) |
 
 * 3장을 먼저 진행하는 이유: 공시 원문 본문 추출 단계(`pipeline/process/disclosure_body.py`)가 먼저 준비됨

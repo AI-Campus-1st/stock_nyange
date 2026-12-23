@@ -8,7 +8,7 @@
   - `raw_news`: `data/raw/bigkinds/*.xlsx` (검색어 `코스피`)
   - `glossary`: `shared/glossary_terms.csv` (1~3장 용어 사전, 키는 (용어, 분류))
     - 옛 구조(기본 키가 용어 하나)의 DB는 `migrate_glossary_pk.py`를 먼저 1회 실행
-    - `최고 수준` 칼럼(하수 / 중수 / 고수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지, DB 값이 고수면 유지
+    - `최고 수준` 칼럼(하수 / 중수)이 있으면 `max_level`에 적재. 비어 있으면 DB 값 유지
     - `출처` 칼럼은 `source`, `출제 대상` 칼럼(T / F)은 `quiz_target`에 적재. `출제 대상` 칼럼이 없으면 T
   - `learn_chapters`: `shared/glossary_terms.csv`의 `챕터` 칼럼(예: `1장 주식`)에서 챕터 번호와 이름 추출
   - `raw_press_releases`: `data/raw/fss/press/list.jsonl` + 첨부 PDF 본문 `.txt` (금감원 보도자료, source `fss`)
@@ -60,7 +60,7 @@ KRX_PRICE_DIR = ROOT / 'data' / 'raw' / 'krx' / 'daily'
 PYKRX_DIR = ROOT / 'data' / 'raw' / 'pykrx'
 FSC_INDEX_DIR = ROOT / 'data' / 'raw' / 'fsc' / 'index'
 GLOSSARY_CATEGORIES = {'주식·시장', '금융·경제', '기업·공시'}  # docs/quiz/quiz.md 출제 분류
-GLOSSARY_LEVELS = {'하수', '중수', '고수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 지정되며 관리자 웹 CSV 내보내기에 포함될 수 있음
+GLOSSARY_LEVELS = {'하수', '중수'}  # 최고 수준. 고수는 도전 자료 세트 적재 시 glossary.has_challenge로 계산
 GLOSSARY_QUIZ_TARGET = {'T': True, 'F': False}  # 출제 대상 칼럼 값
 GLOSSARY_DIFFICULTIES = {'하', '중', '상'}  # 용어 난이도 (docs/quiz/term_difficulty.md 3-1)
 CHAPTER_PATTERN = re.compile(r'^(\d+)장\s+(\S.*)$')  # 예: 1장 주식
@@ -285,7 +285,7 @@ def glossary_rows(path=GLOSSARY_PATH):
     - 같은 (용어, 분류)가 두 번 나오면 오류 (CSV를 고쳐야 함)
     - 분류는 docs/quiz/quiz.md의 3개 분류만 허용
     - 자료 빈도가 비어 있으면 None (DB에 이미 계산된 빈도가 있으면 유지)
-    - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수 / 고수만 허용
+    - 최고 수준은 `최고 수준` 칼럼이 없거나 비어 있으면 None, 값은 하수 / 중수만 허용
     - 출처는 `출처` 칼럼이 없거나 비어 있으면 None
     - 출제 대상은 `출제 대상` 칼럼이 없으면 True, 칼럼이 있으면 T / F만 허용 (빈 값 불가)
     - 용어 난이도는 `용어 난이도` 칼럼이 없거나 비어 있으면 None, 값은 하 / 중 / 상만 허용
@@ -367,8 +367,7 @@ def load_glossary(conn):
         ON CONFLICT (term, category) DO UPDATE SET
             subcategory = EXCLUDED.subcategory, english = EXCLUDED.english, explanation = EXCLUDED.explanation,
             source_hint = EXCLUDED.source_hint, frequency = COALESCE(EXCLUDED.frequency, glossary.frequency),
-            max_level = CASE WHEN glossary.max_level = '고수' THEN '고수'
-                             ELSE COALESCE(EXCLUDED.max_level, glossary.max_level) END,
+            max_level = COALESCE(EXCLUDED.max_level, glossary.max_level),
             source = EXCLUDED.source, quiz_target = EXCLUDED.quiz_target, difficulty = EXCLUDED.difficulty,
             updated_at = now()
     '''

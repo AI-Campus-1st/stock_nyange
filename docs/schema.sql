@@ -400,7 +400,8 @@ CREATE TABLE glossary (
     source_hint     TEXT,                             -- 주로 나오는 자료 예시 (시황 뉴스, 공시명 등)
     card            JSONB,                            -- 단어 카드 예시 (그림·차트·공시 예시, 관련 단어). 레슨 단어만
     frequency       INTEGER,                          -- DB 자료(뉴스·공시·보도자료) 출현 빈도. 챕터 안 출제 순서에서 단어 난이도 6단계 다음 기준
-    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수', '고수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 미지정이면 NULL
+    max_level       VARCHAR(4)   CONSTRAINT ck_glossary_max_level CHECK (max_level IN ('하수', '중수')), -- 용어별 최고 수준 (docs/quiz/quiz.md). 고수는 has_challenge로 구분, 미지정이면 NULL
+    has_challenge   BOOLEAN      NOT NULL DEFAULT FALSE, -- 출제 가능 도전 세트의 선수 용어 여부 (고수). pipeline/process/challenge_sets.py load가 계산
     source          TEXT,                             -- 쉬운 풀이의 출처. 여러 곳이면 '; '로 병기, LLM이 고쳐 쓴 풀이는 출처 뒤에 '(LLM 수정)'. 유사한 출처가 없으면 NULL
     quiz_target     BOOLEAN      NOT NULL DEFAULT TRUE, -- 레슨 단어·단어 문항 출제 대상 여부. FALSE면 툴팁·챗봇·RAG에만 사용
     difficulty      VARCHAR(1)   CONSTRAINT ck_glossary_difficulty CHECK (difficulty IN ('하', '중', '상')), -- 용어 난이도 (docs/quiz/term_difficulty.md). 같은 용어는 분류가 달라도 같은 값, 미지정이면 NULL
