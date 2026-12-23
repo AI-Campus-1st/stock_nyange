@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.chat import prompts, state
+from app.chat.guard import is_stock_code, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
@@ -58,7 +59,8 @@ class FakeLLM:
 
 class FakeRetriever:
     def __init__(self, chunks, corp=None, terms=None, glossary=None, heads=None, by_keyword=None, by_title=None, by_followup=None,
-                 by_press=None, by_corp=None):
+                 by_press=None, by_corp=None, official='가나전자'):
+        self.official = official  # corp가 dict이면 회사명·종목코드 → corp_code, 아니면 항상 그 값
         self.by_corp, self.corp_words = by_corp or [], None
         self.by_press, self.press_args = by_press or [], None
         self.by_keyword, self.keywords = by_keyword or [], None
@@ -68,7 +70,10 @@ class FakeRetriever:
         self.terms, self.glossary = terms or {}, glossary or []  # terms: 공백 없는 단어 → 사전 행 목록
 
     def find_corp(self, stock):
-        return self.corp
+        return self.corp.get(stock) if isinstance(self.corp, dict) else self.corp
+
+    def corp_name(self, corp_code):
+        return self.official
 
     def completed_chapters(self, user_id):
         return set()
@@ -89,8 +94,8 @@ class FakeRetriever:
         self.followup_args = (after, dates)
         return self.by_followup
 
-    def press_search(self, vector, name, dates, limit):
-        self.press_args = (name, dates)
+    def press_search(self, vector, names, dates, limit):
+        self.press_args = (names, dates)
         return self.by_press
 
     def corp_keyword_search(self, vector, corp_code, words, limit):
@@ -459,8 +464,31 @@ def test_find_corp_falls_back_to_latest_disclosure(db_session):
     assert retriever.find_corp('SK') == '00181712'
     assert retriever.find_corp('011790') == '00139889'
     assert retriever.find_corp('없는회사') is None
+    assert retriever.corp_name('00139889') == 'SKC' and retriever.corp_name('없음') is None
     db.execute(text("INSERT INTO corp_master VALUES ('99999999', 'SK', '034730', '2009-11-11', NULL)"))
     assert retriever.find_corp('SK') == '99999999'  # corp_master가 있으면 먼저 사용
+
+
+def test_route_separates_company_name_and_code():
+    '''회사명에 붙은 종목코드와 법인 표시를 뗌. 코드만 있으면 그대로 두고, 형식이 다른 stock_code는 버림'''
+    def parsed(stock, code=None):
+        route = parse_route({'stock': stock, 'stock_code': code}, '질문')
+        return route.stock, route.stock_code
+    assert parsed('드래곤플라이(030350)') == ('드래곤플라이', '030350')
+    assert parsed('㈜세나테크놀로지') == parsed('세나테크놀로지(주)') == ('세나테크놀로지', None)
+    assert parsed('네이버', '035420') == ('네이버', '035420')
+    assert parsed('005930') == ('005930', None) and is_stock_code('0001A0')
+    assert parsed('신한제10호기업인수목적', 'NASDAQ') == ('신한제10호기업인수목적', None) and parsed('㈜') == (None, None)
+
+
+def test_company_name_is_looked_up_before_llm_code(client, use):
+    '''LLM이 적은 종목코드가 다른 회사 것이어도 질문의 회사명으로 찾고, 이름으로 못 찾는 별칭만 코드로 찾음'''
+    corps = {'가나전자': '00000001', '999999': '00000002'}
+    for stock, searched, names in (('가나전자', '00000001', ('가나전자',)), ('가나', '00000002', ('가나', '가나전자'))):
+        _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
+                           FakeRetriever([chunk(1, 'disclosure')], corp=corps))
+        ask(client, f'{stock} 최근 공시 알려 줘')
+        assert set(retriever.searched) == {searched} and retriever.press_args[0] == names
 
 
 def test_with_heads_puts_disclosure_head_first_once():
@@ -664,7 +692,7 @@ def test_company_question_adds_press_with_company_name(client, use):
     llm, retriever = use(FakeLLM(ROUTE_FACT, answer={'answer': '...', 'citations': [7]}),
                          FakeRetriever(disclosures, corp='00000001', by_press=press + [chunk(20, 'press', score=0.2)]))
     body = ask(client, '가나전자는 코스닥에서 언제부터 거래가 시작됐어?').json()
-    assert retriever.press_args == ('가나전자', frozenset())
+    assert retriever.press_args == (('가나전자',), frozenset())
     assert body['answer_type'] == 'answer' and [s['label'] for s in body['sources']] == ['보도자료']
     prompt = answer_prompt(llm)
     assert all(f'보도 {n}' in prompt for n in (11, 12, 13)) and '보도 14' not in prompt and '문서 20' not in prompt
@@ -708,7 +736,7 @@ def test_dated_question_without_company_prefers_press_of_that_day(client, use):
     llm, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': None}, answer={'answer': '...', 'citations': [1]}),
                          FakeRetriever(others, by_press=[asked, second]))
     body = ask(client, '2025년 11월 5일 매도사이드카는 몇 시에 발동됐어?').json()
-    assert retriever.press_args == (None, frozenset({date(2025, 11, 5)}))
+    assert retriever.press_args == ((), frozenset({date(2025, 11, 5)}))
     assert body['sources'][0]['published_at'] == '2025-11-05'
     assert '근거 내용 9' in answer_prompt(llm) and '같은 자료의 다음 청크' in answer_prompt(llm)
 
