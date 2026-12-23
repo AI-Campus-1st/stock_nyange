@@ -275,8 +275,14 @@ def test_rerank_threshold_and_completed_chapter_boost():
 
 def test_citation_and_card_helpers():
     assert valid_citations([1, '2', True, 3, 1, 0], 3) == [1, 3]
-    chunks = [chunk(1, 'disclosure', key='A'), chunk(2, 'disclosure', key='A')]
-    assert len(source_cards(chunks, [1, 2])) == 1  # 같은 공시의 청크 2개는 카드 1장
+
+
+def test_source_cards_merge_by_original_link():
+    '''같은 공시의 본문 청크와 항목 표는 카드 1장(먼저 인용한 번호), 다른 공시는 따로'''
+    body = replace(chunk(1, 'disclosure', key='20261201000340'), url='https://example.org/A')
+    table = replace(chunk(2, 'disclosure', key='20261201000340:table'), url='https://example.org/A')
+    chunks = [body, replace(body, doc_id=3), table, chunk(4, 'disclosure', key='20261201000341')]
+    assert [c['n'] for c in source_cards(chunks, [3, 1, 2, 4])] == [3, 4]
 
 
 def test_missing_openai_settings_returns_503(client, monkeypatch):

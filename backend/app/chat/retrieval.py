@@ -273,14 +273,14 @@ def valid_citations(raw, chunk_count: int) -> list[int]:
 
 
 def source_cards(chunks: list[Chunk], citations: list[int]) -> list[dict]:
-    '''인용한 근거의 출처 카드 (F-14). 같은 문서의 여러 청크는 카드 1장으로 합침'''
+    '''인용한 근거의 출처 카드 (F-14). 원문 주소가 같으면 카드 1장으로 합침
+    - source_key로 비교하면 같은 공시의 본문(접수번호)과 항목 표(접수번호:table)가 카드 2장이 됨'''
     cards, seen = [], set()
     for n in citations:
         c = chunks[n - 1]
-        key = (c.source_type, c.source_key)
-        if key in seen:
+        if c.url in seen:
             continue
-        seen.add(key)
+        seen.add(c.url)
         cards.append({'n': n, 'source_type': c.source_type, 'label': SOURCE_LABELS[c.source_type], 'title': c.title,
                       'publisher': c.publisher, 'published_at': c.published_at.isoformat(), 'url': c.url})
     return cards
