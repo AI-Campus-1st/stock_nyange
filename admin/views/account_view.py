@@ -10,7 +10,7 @@ from views.common import admin, connection, kst
 ACTIONS = ['전체', 'login', 'login_failed', 'glossary_add', 'glossary_edit', 'user_view', 'user_temp_password', 'user_suspend',
            'user_activate', 'community_user_view', 'restriction_add', 'restriction_revoke', 'post_rescan_request',
            'admin_password_change', 'admin_create', 'bug_report_update', 'question_report_update', 'question_pause',
-           'question_resume']
+           'question_resume', 'news_upload']
 
 
 def render():

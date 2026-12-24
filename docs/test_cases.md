@@ -8,19 +8,19 @@
 
 | 항목 | 내용 |
 |---|---|
-| 실행일 | 2026-12-23 |
-| 기준 코드 | `cfb3372` (develop)에 자동 테스트 14건을 추가한 상태 |
-| 실행 환경 | Windows 11, Python 3.12.10, pytest 9.2.0 |
-| backend 테스트 | 334건 통과, 실패 0건 |
-| 파이프라인·관리자·마이그레이션 테스트 | 583건 통과, 실패 0건 |
-| CI | `cfb3372`의 GitHub Actions 통과. 추가한 14건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51001268109)) |
+| 실행일 | 2026-12-24 |
+| 기준 코드 | `00017fa` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
+| 실행 환경 | Windows 11, Python 3.12.10, pytest 9.2.0. `joblib`이 필요한 `test_ml_filter.py`, `test_train_community.py`는 Docker 컨테이너에서 실행 |
+| backend 테스트 | 350건 통과, 실패 0건 |
+| 파이프라인·관리자·마이그레이션 테스트 | 607건 통과, 실패 0건 |
+| CI | `00017fa`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51470721044)) |
 
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
-| 정상 | 32 | 3 | 1 | 36 |
-| 예외 | 21 | 6 | 1 | 28 |
+| 정상 | 33 | 3 | 1 | 37 |
+| 예외 | 22 | 6 | 1 | 29 |
 | 오류 | 4 | 0 | 0 | 4 |
-| 합계 | 57 | 9 | 2 | 68 |
+| 합계 | 59 | 9 | 2 | 70 |
 
 ### 확인 열의 뜻
 
@@ -136,6 +136,8 @@ cd backend && pytest -q
 | T-44 | 정상 | 가상 활동·학습·주문 데이터로 통계 계산 | 활동 사용자 수, 이탈 판정, 이탈 직전 행동, 잔존율, 결제 완료 주문만 매출 합산 | F-53 | 통과 | `test_admin_analytics.py`: `test_active_series_windows`, `test_lifetimes_and_churn`, `test_churn_flags_and_stop_point`, `test_revenue_summary`, `test_admin_db.py`: `test_revenue_query_reads_paid_orders_only` |
 | T-45 | 정상 | 회원이 버그 제보 → 관리자 확인 | 제보 저장, 하루 11번째는 `429 RATE_LIMITED`, 관리자 화면에 새 제보 수 표시 | F-53 | 일부 통과 | `test_bug_reports.py`: `test_create_report`, `test_daily_limit_resets_at_kst_midnight` |
 | T-47 | 정상 | 회원이 문항 신고 → 관리자가 출제 중지 → 재개 | 신고 저장, 재신고 `409 ALREADY_REPORTED`, 중지 문항은 출제되지 않음, 재개 후 다시 출제, 감사 기록 저장 | F-36, F-53 | 통과 | `test_question_reports.py`: `test_report_saved`, `test_already_reported`, `test_lessons.py`: `test_paused_retry_question_not_served`, `test_challenge.py`: `test_paused_challenge_not_served`, `test_admin_db.py`: `test_pause_and_resume_are_audited`, `test_lessons.py`: `test_resumed_question_served_again` |
+| T-69 | 정상 | 관리자가 빅카인즈 엑셀 업로드, 기간이 겹치는 기사 포함 | `load_raw.py news`와 같은 행으로 적재, 이미 있는 기사는 중복 없이 갱신, 감사 기록 저장 | F-53 | 통과 | `test_admin_news.py`: `test_rows_match_load_raw`, `test_save_counts_new_and_updated_and_audits` |
+| T-70 | 예외 | 칼럼이 빠진 엑셀, 식별자·일자가 깨진 행, 엑셀이 아닌 파일 업로드 | 사유를 표시하고 파일 전체를 적재하지 않음 | F-53 | 통과 | `test_admin_news.py`: `test_missing_column_is_rejected`, `test_one_broken_row_rejects_whole_file`, `test_empty_or_non_excel_file_is_rejected` |
 
 ### 2-7. 공통 오류 처리와 신규 기능
 
