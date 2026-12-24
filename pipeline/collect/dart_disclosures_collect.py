@@ -19,6 +19,7 @@
 - 증분 수집 (`run_all.py --schedule daily`)
   - 최근 7일과 겹치는 월은 "끝난 구간"이어도 매번 다시 조회 (이번 달은 매일 새 공시가 추가되므로). 이미 저장한 접수번호는 다시 저장하지 않음
   - 원문 단계는 새로 추가된 목록 중 원문이 없는 공시만 호출
+  - 원문이 접수보다 늦게 올라오는 공시가 있어, 최근 7일 안에 접수된 공시는 '원문 없음' 응답이 있어도 다시 요청
   - 한도에 닿으면 다음 날까지 대기하지 않고 종료 (`wait_on_limit=False`), 다음 실행 때 이어서 수집
 - 실행: 저장소 루트에서 `.venv/Scripts/python pipeline/collect/dart_disclosures_collect.py`
   - `--stage list` 또는 `--stage docs`로 단계 지정, 시험 실행은 `--max-calls 20`
@@ -50,7 +51,7 @@ DOC_STATUS_PATH = OUT_DIR / 'doc_status.jsonl'
 COUNT_PATH = OUT_DIR / 'call_count.json'
 
 START = date(2021, 12, 1)
-REFRESH_DAYS = 7  # 오늘부터 이 일수 이전과 겹치는 월은 매번 다시 조회
+REFRESH_DAYS = 7  # 오늘부터 이 일수 이전과 겹치는 월은 매번 다시 조회. 원문이 없던 공시를 다시 요청하는 기간도 같음
 LISTED_CLASSES = ('Y', 'K', 'N')
 ALL_TYPES = tuple('ABCDEFGHIJ')
 DELISTED_TYPES = ('B', 'I')  # 기타(E) 법인은 주요사항·거래소 공시만 조회
@@ -222,7 +223,7 @@ def doc_task(counter, name, item, state):
         path = DOC_DIR / item['rcept_dt'][:4] / f"{item['rcept_no']}.zip"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    else:
+    elif item['rcept_no'] not in state['no_doc']:  # 다시 요청한 공시는 이미 기록되어 있음
         append(DOC_STATUS_PATH, {'rcept_no': item['rcept_no'], 'status': status})
 
 
@@ -294,12 +295,26 @@ def stage_list(counter, wait_on_limit=True):
     run_stage('공시 목록', tasks, list_task, counter, state, wait_on_limit)
 
 
+def doc_targets(items, saved, no_doc, retry_from):
+    '''원문을 요청할 공시 목록 (최신 접수번호부터)
+
+    - items: 공시 목록, saved: 원문을 받은 접수번호, no_doc: 원문이 없다고 응답한 접수번호
+    - no_doc이어도 retry_from 이후 접수된 공시는 다시 요청 (원문이 접수보다 늦게 올라오는 경우)
+    '''
+    retry = retry_from.strftime('%Y%m%d')
+    targets = [r for r in items
+               if (r['pblntf_ty'] == 'B' or (r['pblntf_ty'] == 'I' and any(w in r['report_nm'] for w in RISK_WORDS)))
+               and r['rcept_no'] not in saved
+               and (r['rcept_no'] not in no_doc or r['rcept_dt'] >= retry)]
+    return sorted(targets, key=lambda r: r['rcept_no'], reverse=True)
+
+
 def stage_docs(counter, wait_on_limit=True):
-    have = {p.stem for p in DOC_DIR.glob('*/*.zip')} | {r['rcept_no'] for r in read_jsonl(DOC_STATUS_PATH)}
-    items = [r for r in read_jsonl(LIST_PATH)
-             if r['pblntf_ty'] == 'B' or (r['pblntf_ty'] == 'I' and any(w in r['report_nm'] for w in RISK_WORDS))]
-    items = sorted((r for r in items if r['rcept_no'] not in have), key=lambda r: r['rcept_no'], reverse=True)
-    run_stage('공시 원문', items, doc_task, counter, {}, wait_on_limit)
+    saved = {p.stem for p in DOC_DIR.glob('*/*.zip')}
+    no_doc = {r['rcept_no'] for r in read_jsonl(DOC_STATUS_PATH)}
+    retry_from = datetime.now(KST).date() - timedelta(days=REFRESH_DAYS)
+    items = doc_targets(read_jsonl(LIST_PATH), saved, no_doc, retry_from)
+    run_stage('공시 원문', items, doc_task, counter, {'no_doc': no_doc}, wait_on_limit)
 
 
 def run(stage='all', max_calls=None, wait_on_limit=True):

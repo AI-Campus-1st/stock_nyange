@@ -230,7 +230,7 @@ Python은 로컬 개발 환경과 컨테이너 모두 3.12로 맞추고, 라이�
 
 | 순서 | 단계 (`STEPS` 이름) | 모듈 | 주기 | 입력 | 처리 | 출력 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `collect_disclosures`, `load_disclosures`, `extract_disclosure_body` | `pipeline/collect` (`dart_disclosures_collect.py`, `load_raw.py disclosures`), `pipeline/process` (`disclosure_body.py`) | 일 | DART OpenAPI | 공시 목록·원문 ZIP 수집, 적재, 원문 본문 텍스트 추출 | `raw_disclosures` |
+| 1 | `collect_disclosures`, `load_disclosures`, `extract_disclosure_body` | `pipeline/collect` (`dart_disclosures_collect.py`, `load_raw.py disclosures`), `pipeline/process` (`disclosure_body.py`) | 일 | DART OpenAPI | 공시 목록·원문 ZIP 수집, 적재, 원문 본문 텍스트 추출. 원문이 접수보다 늦게 올라오는 공시가 있어, 최근 7일 안에 접수된 공시는 원문 없음(`014`) 응답이 있어도 다음 실행 때 다시 요청 | `raw_disclosures` |
 | 1-1 | `collect_corp_codes`, `load_corp_codes`, `collect_financials`, `load_financials` | `pipeline/collect` (`dart_corp_codes.py`, `dart_full_collect.py`, `load_raw.py`) | 주 | DART OpenAPI | 고유번호 목록, 재무제표, 감사의견 수집·적재 | `raw_corp_codes`, `raw_financials`, `raw_audit_opinions` |
 | 1-2 | `collect_corp_info`, `load_corp_info` | `pipeline/collect` (`fsc_corp_info.py`, `load_raw.py corp_info`) | 주 | 공공데이터포털 금융위원회\_기업기본정보 | 기업기본정보 수집·적재 | `raw_corp_info` |
 | 2 | `collect_kind`, `collect_kind_managed_list`, `collect_delisting_audit` | `pipeline/collect` (`kind_managed_disclosures.py`, `kind_market_actions.py`, `dart_audit_opinions.py`) | 수동 (`run_all.py --schedule local`, 팀원 PC) | KRX KIND (국내 IP 필요), DART OpenAPI | 관리종목 지정 공시 이력, 관리종목 현재 목록 스냅샷, 상장폐지 사유가 발생한 종목의 감사의견을 파일로 저장. 투자주의환기·거래정지, 투자주의·경고·위험 이력, 실질심사법인은 미수집 | `data/raw/` CSV. 관리종목 목록은 `load_realdata_inputs.py market_actions`로 `raw_market_actions`에 수동 적재, `raw_kind_managed`는 적재 기능 없음 |
