@@ -95,6 +95,37 @@ def test_list_tasks_includes_unfinished_old_month(monkeypatch):
     assert ('Y', 'A', '20261001', '20261031') in tasks
 
 
+def test_doc_targets_retries_recent_filing_without_original():
+    def item(no, dt, ty='B', name='주요사항보고서(유상증자결정)'):
+        return {'rcept_no': no, 'rcept_dt': dt, 'pblntf_ty': ty, 'report_nm': name}
+
+    items = [
+        item('1', '20261216'),  # 원문 없음, 7일보다 오래됨
+        item('2', '20261217'),  # 원문 없음, 7일 전 경계일
+        item('3', '20261223'),  # 원문 없음, 최근
+        item('4', '20261223'),  # 원문 받음
+        item('5', '20261201'),  # 아직 요청하지 않음
+        item('6', '20261223', 'I', '단일판매ㆍ공급계약체결'),  # 원문 수집 대상 아님
+        item('7', '20261223', 'I', '불성실공시법인지정예고'),
+    ]
+    targets = disc.doc_targets(items, saved={'4'}, no_doc={'1', '2', '3'}, retry_from=date(2026, 12, 17))
+    assert [r['rcept_no'] for r in targets] == ['7', '5', '3', '2']
+
+
+def test_doc_task_saves_late_original_and_records_missing_once(tmp_path, monkeypatch):
+    replies = {'1': ('000', b'PK-zip'), '2': ('014', b''), '3': ('014', b'')}
+    monkeypatch.setattr(disc, 'DOC_DIR', tmp_path / 'documents')
+    monkeypatch.setattr(disc, 'DOC_STATUS_PATH', tmp_path / 'doc_status.jsonl')
+    monkeypatch.setattr(disc, 'request', lambda counter, name, endpoint, params, raw: replies[params['rcept_no']])
+
+    for no in replies:
+        disc.doc_task(None, 'KEY_1', {'rcept_no': no, 'rcept_dt': '20261223'}, {'no_doc': {'1', '2'}})
+
+    assert (tmp_path / 'documents' / '2026' / '1.zip').read_bytes() == b'PK-zip'
+    # 이미 기록된 2는 다시 쓰지 않고, 처음 응답받은 3만 기록
+    assert disc.read_jsonl(tmp_path / 'doc_status.jsonl') == [{'rcept_no': '3', 'status': '014'}]
+
+
 def test_krx_run_with_nothing_new_makes_no_call(tmp_path, monkeypatch):
     (tmp_path / '20261202.csv').write_text('x', encoding='utf-8')
     monkeypatch.setattr(krx, 'API_KEY', 'test')
