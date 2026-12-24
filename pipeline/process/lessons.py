@@ -38,7 +38,6 @@ def word_order(word: dict) -> tuple:
     '''단어 정렬 기준: 6단계(용어 난이도 우선, 같으면 하수 → 중수), 빈도 큰 순, 가나다순'''
     if word['difficulty'] is None or word['max_level'] is None:
         raise ValueError(f'{word["term"]}: 용어 난이도 또는 최고 수준이 없음')
-    # 최고 수준이 고수인 단어는 단어 문항이 중수까지이므로 중수와 같은 단계
     return ('하중상'.index(word['difficulty']), word['max_level'] != '하수',
             word['frequency'] is None, -(word['frequency'] or 0), word['term'])
 

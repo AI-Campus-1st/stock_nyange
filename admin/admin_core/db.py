@@ -183,10 +183,11 @@ def price_base_date(conn):
 # 용어 사전
 # ---------------------------------------------------------------------------
 
-GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, source, quiz_target, difficulty, updated_at'
+GLOSSARY_COLUMNS = 'term, category, subcategory, english, explanation, source_hint, frequency, max_level, has_challenge, source, quiz_target, difficulty, updated_at'
 
 
-def list_glossary(conn, category=None, query=None):
+def list_glossary(conn, category=None, query=None, quiz_target=None, source=None):
+    '''source는 출처 1곳. 여러 곳을 '; '로 병기한 용어도 그중 하나면 포함'''
     sql = f'SELECT {GLOSSARY_COLUMNS} FROM glossary WHERE TRUE'
     params = []
     if category:
@@ -195,19 +196,34 @@ def list_glossary(conn, category=None, query=None):
     if query:
         sql += ' AND (term ILIKE %s OR english ILIKE %s OR explanation ILIKE %s)'
         params += [f'%{query}%'] * 3
+    if quiz_target is not None:
+        sql += ' AND quiz_target = %s'
+        params.append(quiz_target)
+    if source:
+        sql += " AND %s = ANY(string_to_array(source, '; '))"
+        params.append(source)
     return conn.execute(sql + ' ORDER BY category, subcategory NULLS LAST, term', params).fetchall()
 
 
 def save_word(conn, admin, word, original_key=None):
-    '''original_key가 없으면 추가(같은 (용어, 분류)가 있으면 오류), 있으면 그 행을 수정'''
+    '''original_key가 없으면 추가(같은 (용어, 분류)가 있으면 오류), 있으면 그 행을 수정
+
+    - 다른 분류에 있는 같은 용어와 용어 난이도가 다르면 오류 (load_raw.py glossary_rows가 읽지 못하는 CSV가 되지 않도록)
+    '''
+    other = conn.execute('''SELECT category, difficulty FROM glossary
+                            WHERE term = %s AND category <> %s AND difficulty IS DISTINCT FROM %s''',
+                         (word['term'], word['category'], word['difficulty'])).fetchone()
+    if other:
+        return (f'같은 용어는 모든 분류에서 출제 대상 여부와 용어 난이도가 같아야 해요 ({other["category"]}의 {word["term"]}: '
+                f'난이도 {other["difficulty"] or "없음"}). 함께 바꾸려면 원본 CSV에서 고쳐 주세요')
     if original_key is None:
         exists = conn.execute('SELECT 1 FROM glossary WHERE term = %s AND category = %s', (word['term'], word['category'])).fetchone()
         if exists:
             return f'이미 있는 단어예요: {word["term"]} ({word["category"]})'
         conn.execute('''INSERT INTO glossary (term, category, subcategory, english, explanation, source_hint, frequency, source,
-                                              quiz_target)
+                                              quiz_target, difficulty, max_level)
                         VALUES (%(term)s, %(category)s, %(subcategory)s, %(english)s, %(explanation)s, %(source_hint)s, %(frequency)s,
-                                %(source)s, %(quiz_target)s)''',
+                                %(source)s, %(quiz_target)s, %(difficulty)s, %(max_level)s)''',
                      word)
         audit(conn, admin, 'glossary_add', 'glossary', f'{word["term"]}|{word["category"]}', word)
     else:
@@ -218,10 +234,11 @@ def save_word(conn, admin, word, original_key=None):
             return '수정할 단어를 찾지 못했어요'
         conn.execute('''UPDATE glossary SET subcategory = %(subcategory)s, english = %(english)s, explanation = %(explanation)s,
                         source_hint = %(source_hint)s, frequency = %(frequency)s, source = %(source)s,
-                        quiz_target = %(quiz_target)s, updated_at = now()
+                        quiz_target = %(quiz_target)s, difficulty = %(difficulty)s, max_level = %(max_level)s,
+                        updated_at = now()
                         WHERE term = %(term)s AND category = %(category)s''', word)
         changed = {k: [before[k], word[k]] for k in ('subcategory', 'english', 'explanation', 'source_hint', 'frequency', 'source',
-                                                     'quiz_target')
+                                                     'quiz_target', 'difficulty', 'max_level')
                    if before[k] != word[k]}
         audit(conn, admin, 'glossary_edit', 'glossary', f'{word["term"]}|{word["category"]}', changed)
     conn.commit()

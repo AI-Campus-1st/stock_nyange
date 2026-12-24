@@ -16,8 +16,8 @@
   - 검수 상태: 내용이 바뀌지 않았고 DB에 검수 기록(reviewed_at)이 있으면 DB 값 유지 (word_questions.py와 같은 규칙)
     - 관리자 웹 검수 결과(review_result)는 내용이 바뀌면 비우고, 검수 메모(review_note)는 그대로 둠
   - 원본에서 빠진 세트·문항은 지우지 않고 reviewed = FALSE, 검수 결과(review_result)는 NULL (원본에 있는 챕터 범위, 풀이 기록 보존)
-  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed이고 출제 중지(paused)가 아닌 문항 3개 이상)의 선수 용어를 glossary.max_level '고수'로 갱신하고,
-    출제 가능 세트의 선수 용어가 아니게 된 '고수' 용어는 glossary_terms.csv의 최고 수준으로 되돌림 (계획서 5장 ⑥)
+  - 출제 가능 세트(세트 reviewed, 세트 안 reviewed이고 출제 중지(paused)가 아닌 문항 3개 이상)의 선수 용어는
+    glossary.has_challenge를 TRUE로, 그 밖의 용어는 FALSE로 맞춤. 최고 수준(max_level)은 바꾸지 않음 (계획서 5장 ⑥)
 - 현황(status): 챕터·하위 분류별 세트 수를 자료 종류(공시 / 보도자료)별로 집계하고 목표(SETS_PER_SUBCATEGORY) 대비 부족분 표시
   - 용어 사전의 모든 하위 분류를 행으로 표시하므로, 보도자료 탑재 전 1장·2장은 0으로 남아 추가 제작 대상이 드러남
 - 실행: 저장소 루트에서
@@ -134,14 +134,13 @@ def read_sets(directory=SET_DIR):
 
 
 def read_glossary(path=GLOSSARY_PATH):
-    '''(용어, 분류) → {'subcategory', 'max_level', 'chapter'}. 챕터는 '3장 공시' → 3'''
+    '''(용어, 분류) → {'subcategory', 'chapter'}. 챕터는 '3장 공시' → 3'''
     with open(path, encoding='utf-8-sig', newline='') as f:
         glossary = {}
         for r in csv.DictReader(f):
             chapter = re.match(r'\s*(\d+)', r.get('챕터') or '')
             glossary[(r['용어'].strip(), r['분류'].strip())] = {
                 'subcategory': (r['하위 분류'] or '').strip(),
-                'max_level': (r.get('최고 수준') or '').strip() or None,
                 'chapter': int(chapter.group(1)) if chapter else None,
             }
         return glossary
@@ -581,25 +580,6 @@ def upsert_sql():
                             [*CONTENT, 'generator', 'rule_version', 'auto_check'])
 
 
-def csv_level(glossary, pair):
-    '''glossary_terms.csv의 최고 수준 (하수 / 중수만 유효, 그 밖이면 None)'''
-    level = (glossary.get(pair) or {}).get('max_level')
-    return level if level in ('하수', '중수') else None
-
-
-def max_level_changes(eligible, current_high, glossary):
-    '''용어별 최고 수준 갱신 대상 계산 (계획서 5장 ⑥)
-
-    - eligible: 출제 가능 세트의 검수 완료 문항 선수 용어 {(용어, 분류)}
-    - current_high: DB에서 현재 max_level이 '고수'인 {(용어, 분류)}
-    - 반환: ('고수'로 올릴 목록, [(용어, 분류, 되돌릴 값)] 목록)
-    '''
-    promote = sorted(set(eligible) - set(current_high))
-    revert = [(term, category, csv_level(glossary, (term, category)))
-              for term, category in sorted(set(current_high) - set(eligible))]
-    return promote, revert
-
-
 ELIGIBLE_PREREQ_SQL = '''
     WITH eligible AS (
         SELECT s.set_id FROM learn_challenge_sets s
@@ -613,9 +593,16 @@ ELIGIBLE_PREREQ_SQL = '''
     WHERE q.reviewed AND NOT q.paused AND q.purpose = 'challenge'
 '''
 
+# 출제 가능 세트의 선수 용어인지와 has_challenge가 다른 행만 뒤집고, 바뀐 뒤 값을 반환
+HAS_CHALLENGE_SQL = f'''
+    UPDATE glossary SET has_challenge = NOT has_challenge, updated_at = now()
+    WHERE has_challenge <> ((term, category) IN ({ELIGIBLE_PREREQ_SQL}))
+    RETURNING has_challenge
+'''
 
-def load(conn, items, results, glossary):
-    '''세트·문항 upsert, 원본에서 빠진 세트·문항 출제 제외, 용어별 최고 수준 갱신을 한 트랜잭션으로 처리'''
+
+def load(conn, items, results):
+    '''세트·문항 upsert, 원본에서 빠진 세트·문항 출제 제외, 용어별 도전 세트 여부 갱신을 한 트랜잭션으로 처리'''
     sets = [s for _, _, s in items]
     set_rows = [set_row_of(s, {'rule_version': RULE_VERSION, 'warnings': results[s['set_key']]['warnings']}) for s in sets]
     rows = [row_of(q, s, {'rule_version': RULE_VERSION,
@@ -634,17 +621,10 @@ def load(conn, items, results, glossary):
                        WHERE purpose = 'challenge' AND set_id IS NOT NULL AND chapter_no = ANY(%s) AND reviewed
                          AND NOT (question_key = ANY(%s))''', (chapters, [r['question_key'] for r in rows]))
         hidden = cur.rowcount
-        eligible = {tuple(r) for r in cur.execute(ELIGIBLE_PREREQ_SQL, (MIN_REVIEWED,)).fetchall()}
-        current_high = {tuple(r) for r in cur.execute('''SELECT term, category FROM glossary
-                                                         WHERE max_level = '고수' ''').fetchall()}
-        promote, revert = max_level_changes(eligible, current_high, glossary)
-        cur.executemany('''UPDATE glossary SET max_level = '고수', updated_at = now()
-                           WHERE term = %s AND category = %s''', promote)
-        cur.executemany('UPDATE glossary SET max_level = %s, updated_at = now() WHERE term = %s AND category = %s',
-                        [(level, term, category) for term, category, level in revert])
+        changed = [r[0] for r in cur.execute(HAS_CHALLENGE_SQL, (MIN_REVIEWED,)).fetchall()]
     conn.commit()
     return {'sets': len(set_rows), 'questions': len(rows), 'hidden_sets': hidden_sets, 'hidden': hidden,
-            'promoted': len(promote), 'reverted': len(revert)}
+            'promoted': changed.count(True), 'reverted': changed.count(False)}
 
 
 def coverage(items, glossary):
@@ -707,14 +687,14 @@ def run(command, use_db=False, directory=SET_DIR):
                 print('DB 원천·발췌 검사 통과')
                 return 0
             try:
-                done = load(conn, items, results, glossary)
+                done = load(conn, items, results)
             except (psycopg.errors.UndefinedColumn, psycopg.errors.InvalidColumnReference) as e:
                 conn.rollback()
-                print(f'[오류] learn_challenge_sets 칼럼 없음. alembic upgrade head 필요 (Alembic 0006) - {e}')
+                print(f'[오류] 필요한 칼럼이 DB에 없음. alembic upgrade head 필요 - {e}')
                 return 1
         log(f'learn_challenge_sets 세트 {done["sets"]}개, learn_questions 도전 문항 {done["questions"]}개 적재 '
             f'(원본에서 빠져 출제 제외 세트 {done["hidden_sets"]}개, 문항 {done["hidden"]}개), '
-            f'최고 수준 고수 지정 {done["promoted"]}개, 되돌림 {done["reverted"]}개')
+            f'도전 세트 선수 용어(고수) 지정 {done["promoted"]}개, 해제 {done["reverted"]}개')
     return 0
 
 
