@@ -77,22 +77,35 @@ def test_lock_message_rounds_up(seconds, minutes):
 
 def test_validate_word_ok_and_clean():
     w = glossary.validate_word({'term': ' 거래정지 ', 'category': '기업·공시', 'subcategory': '', 'english': 'Trading Halt',
-                                'explanation': ' 매매를 멈추는 것 ', 'source_hint': None, 'frequency': '12'})
+                                'explanation': ' 매매를 멈추는 것 ', 'source_hint': None, 'frequency': '12', 'difficulty': '하',
+                                'max_level': '중수'})
     assert w == {'term': '거래정지', 'category': '기업·공시', 'subcategory': None, 'english': 'Trading Halt',
-                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12, 'source': None, 'quiz_target': True}
+                 'explanation': '매매를 멈추는 것', 'source_hint': None, 'frequency': 12, 'source': None, 'quiz_target': True,
+                 'difficulty': '하', 'max_level': '중수'}
 
 
 def test_validate_word_source_and_quiz_target():
+    '''출제 대상이 아니면 용어 난이도는 비우고, 최고 수준은 유지'''
     w = glossary.validate_word({'term': '통화승수', 'category': '금융·경제', 'explanation': '풀이',
-                                'source': ' 한국은행 경제금융용어 800선 (LLM 수정) ', 'quiz_target': False})
+                                'source': ' 한국은행 경제금융용어 800선 (LLM 수정) ', 'quiz_target': False, 'difficulty': '중',
+                                'max_level': '중수'})
     assert (w['source'], w['quiz_target']) == ('한국은행 경제금융용어 800선 (LLM 수정)', False)
+    assert (w['difficulty'], w['max_level']) == (None, '중수')
+
+
+@pytest.mark.parametrize('difficulty, max_level', [(None, None), ('하', None), (None, '하수'), ('쉬움', '하수'), ('하', '고수')])
+def test_quiz_target_needs_difficulty_and_max_level(difficulty, max_level):
+    with pytest.raises(ValueError) as e:
+        glossary.validate_word({'term': '블록체인', 'category': '금융·경제', 'explanation': '풀이', 'quiz_target': True,
+                                'difficulty': difficulty, 'max_level': max_level})
+    assert e.value.args[0] == ['출제 대상이면 용어 난이도와 최고 수준을 모두 골라 주세요']
 
 
 def test_validate_word_problems():
     with pytest.raises(ValueError) as e:
         glossary.validate_word({'term': '', 'category': '기타', 'explanation': '', 'frequency': '-1', 'english': 'x' * 121})
     problems = e.value.args[0]
-    assert len(problems) == 5
+    assert len(problems) == 6
 
 
 def test_csv_export_matches_shared_columns():
@@ -111,3 +124,36 @@ def test_csv_export_matches_shared_columns():
     assert rows[1][7:] == ['3', '하수', '재정경제부 시사경제용어사전 (LLM 수정)', 'F', '하']
     assert rows[2][8:] == ['', '', 'T', '']
     assert rows[2][:4] == ['3장 공시', '기업·공시', '공시 제도', '공시']
+
+
+def test_csv_export_is_readable_by_loader(tmp_path):
+    '''관리자 웹에서 저장한 용어의 CSV를 load_raw.py glossary_rows가 그대로 읽고, 고를 수 있는 값도 서로 같음'''
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pipeline.collect import load_raw as lr
+    form = {'category': '금융·경제', 'explanation': '풀이', 'difficulty': '중', 'max_level': '중수'}
+    words = [glossary.validate_word({**form, 'term': '블록체인', 'quiz_target': True}),
+             glossary.validate_word({**form, 'term': '통화승수', 'quiz_target': False})]
+    path = tmp_path / 'glossary_terms.csv'
+    path.write_bytes(glossary.to_csv(words).encode('utf-8'))
+    # (용어, 최고 수준, 출제 대상, 용어 난이도)
+    assert [(r[0], r[7], r[9], r[10]) for r in lr.glossary_rows(path)] == [('블록체인', '중수', True, '중'),
+                                                                          ('통화승수', '중수', False, None)]
+    assert (set(glossary.DIFFICULTIES), set(glossary.MAX_LEVELS)) == (lr.GLOSSARY_DIFFICULTIES, lr.GLOSSARY_LEVELS)
+
+
+def test_csv_export_with_challenge_terms_keeps_source(tmp_path):
+    '''도전 세트 선수 용어(고수)가 있어도 내려받은 CSV는 원본과 값이 같고 단어 문항 검사를 통과함'''
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pipeline.collect import load_raw as lr
+    from pipeline.process import challenge_sets as cs
+    from pipeline.process import word_questions as wq
+    prereq = {(p['term'], p['category']) for _, _, s in cs.read_sets() for q in s['questions'] for p in q['prereq']}
+    keys = ('term', 'category', 'subcategory', 'english', 'explanation', 'source_hint', 'frequency', 'max_level', 'source',
+            'quiz_target', 'difficulty')
+    source = lr.glossary_rows()
+    rows = [dict(zip(keys, r)) | {'has_challenge': r[:2] in prereq} for r in source]
+    path = tmp_path / 'glossary_terms.csv'
+    path.write_bytes(glossary.to_csv(rows).encode('utf-8'))
+    assert prereq and sorted(lr.glossary_rows(path)[i][:2] for i in range(len(source))) == sorted(r[:2] for r in source)
+    assert {r[:2]: r for r in lr.glossary_rows(path)} == {r[:2]: r for r in source}
+    assert wq.check_all(wq.read_questions(), wq.read_glossary(path))[1] == []

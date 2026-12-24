@@ -440,6 +440,8 @@ def test_web_search_after_no_evidence(client, use):
     assert [(s['label'], s['url'], s['published_at']) for s in body['sources']] == [('웹 검색', 'https://regulation.krx.co.kr/a.jsp', '')]
     assert body['remaining_today'] == first['remaining_today'] - 1 and llm.kinds() == ['router', 'web']
     assert llm.calls[-1][1] == [{'role': 'user', 'content': '상한가 기준이 몇 퍼센트야?'}]  # 질문만 전송
+    # 화면은 이 값으로 새로 고침 뒤에도 웹 검색 질문을 구분
+    assert [t['answer_type'] for t in client.get('/api/chat/history').json()] == ['no_evidence', 'web']
 
 
 def test_web_search_requires_no_evidence_offer(client, use):
@@ -504,6 +506,8 @@ def test_company_alias_is_looked_up_before_llm_code(client, use):
     '''별칭 표의 종목코드를 LLM이 준 코드보다 먼저 씀. 같은 이름의 회사가 있으면 그 회사가 먼저'''
     for corps, stock, expected in (({'005490': '00000001', '999999': '00000002'}, '포스코', '00000001'),
                                    ({'005490': '00000001'}, 'posco', '00000001'),
+                                   ({'247540': '00000001'}, '에코프로bm', '00000001'),
+                                   ({'YG PLUS': '00000003', '122870': '00000001'}, 'YG PLUS', '00000003'),
                                    ({'포스코': '00000003', '005490': '00000001'}, '포스코', '00000003')):
         _, retriever = use(FakeLLM({**ROUTE_FACT, 'stock': stock, 'stock_code': '999999'}, answer={'answer': '...', 'citations': [1]}),
                            FakeRetriever([chunk(1, 'disclosure')], corp=corps))
@@ -765,8 +769,13 @@ def test_recent_filings_picks_latest_of_the_most_similar_kinds():
 
 
 def test_asks_any_kind():
-    assert asks_any_kind(('최근공시', '공시', '가나전자'), ('가나전자',)) and asks_any_kind((), ())
-    assert not asks_any_kind(('공시', '유상증자'), ())
+    '''종류를 정하지 않은 질문 판별. 핵심 단어에 질문에 없는 종류가 붙어도 질문 문장으로 판별'''
+    names = ('가나전자',)
+    assert asks_any_kind('가나전자가 최근 발표한 것 알려 줘', ('최근공시', '공시', '가나전자'), names)
+    for question in ('가나전자 최근 공시 알려줘', '가나전자 최신 공시 내용이 뭐야?', '가나전자에서 요즘 낸 공시 있어?', '가나전자의 마지막 공시는 뭐였어?'):
+        assert asks_any_kind(question, ('공시', '주요사항보고서'), names)
+    for question in ('가나전자 최근 유상증자 공시 알려줘', '가나전자 최근 불성실공시 이유가 뭐야?', '가나전자가 최근 자사주 샀어?'):
+        assert not asks_any_kind(question, ('공시', '자기주식'), names)
 
 
 def test_cap_per_date():

@@ -8,12 +8,12 @@
 
 | 항목 | 내용 |
 |---|---|
-| 실행일 | 2026-12-23 |
-| 기준 코드 | `aa85c21` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
+| 실행일 | 2026-12-24 |
+| 기준 코드 | `00017fa` (develop)에 관리자 웹 뉴스 업로드와 자동 테스트 8건을 추가한 상태 |
 | 실행 환경 | Windows 11, Python 3.12.10, pytest 9.2.0. `joblib`이 필요한 `test_ml_filter.py`, `test_train_community.py`는 Docker 컨테이너에서 실행 |
 | backend 테스트 | 350건 통과, 실패 0건 |
-| 파이프라인·관리자·마이그레이션 테스트 | 591건 통과, 실패 0건 |
-| CI | `aa85c21`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51277509184)) |
+| 파이프라인·관리자·마이그레이션 테스트 | 607건 통과, 실패 0건 |
+| CI | `00017fa`의 GitHub Actions 통과. 추가한 8건은 CI 실행 전 ([실행 기록](https://github.com/AI-Campus-1st/stock_nyange/actions/runs/51470721044)) |
 
 | 구분 | 통과 | 일부 통과 | 미확인 | 합계 |
 |---|---|---|---|---|
@@ -104,8 +104,8 @@ cd backend && pytest -q
 | T-64 | 정상 | 같은 공시의 본문과 항목 표를 함께 인용한 답변 | 원문 주소가 같은 근거는 출처 카드 1장, 다른 공시는 따로 표시 | F-14 | 통과 | `test_chat.py`: `test_source_cards_merge_by_original_link` |
 | T-65 | 정상 | 지정 전 예고 공시와 지정 사실을 적은 공시가 모두 있는 회사에 관리종목 지정 이유 질문 | 지정 사실을 적은 공시를 근거에 넣어 지정일과 사유로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_question_adds_disclosures_with_keywords`, 실제 답변은 `docs/experiments.md` RAG-03 |
 | T-66 | 예외 | 회사를 별칭('네이버')으로 묻거나, 분류 LLM이 회사명에 종목코드를 붙이거나 다른 회사의 코드를 준 질문 | 질문의 회사명을 먼저 찾고, 없을 때만 종목코드로 찾아 그 회사 자료로 답변 | F-13, F-14 | 통과 | `test_chat.py`: `test_route_separates_company_name_and_code`, `test_company_name_is_looked_up_before_llm_code`, 실제 회사 인식 비교는 `docs/experiments.md` RAG-04 |
-| T-67 | 정상 | 회사의 최근 공시를 묻는 질문 (종류를 정한 질문, "최근 공시 알려줘") | 같은 종류의 최신 공시를 근거에 넣어 답변. 예전 결정을 고친 정정 공시는 새 결정으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_recent_question_adds_latest_filing`, `test_recent_filings_picks_latest_of_the_most_similar_kinds`, `test_asks_any_kind`, `test_cap_per_date`, 실제 답변 비교는 `docs/experiments.md` RAG-05 |
-| T-68 | 정상 | 회사를 별칭 '포스코', 'POSCO', '엔씨'로 묻는 질문 | '포스코'·'POSCO'는 POSCO홀딩스, '엔씨'는 NC의 공시로 답변. 자회사 포스코의 공시를 POSCO홀딩스의 내용으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_alias_is_looked_up_before_llm_code`, `test_prompt_names_company_when_question_uses_alias`, 실제 답변 비교는 `docs/experiments.md` RAG-06 |
+| T-67 | 정상 | 회사의 최근 공시를 묻는 질문 (종류를 정한 질문, "최근 공시 알려줘") | 같은 종류의 최신 공시를 근거에 넣어 답변. 예전 결정을 고친 정정 공시는 새 결정으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_recent_question_adds_latest_filing`, `test_recent_filings_picks_latest_of_the_most_similar_kinds`, `test_asks_any_kind`, `test_cap_per_date`, 실제 답변 비교는 `docs/experiments.md` RAG-05, RAG-07 |
+| T-68 | 정상 | 회사를 별칭 '포스코', 'POSCO', '엔씨', 'NC소프트', '삼성바이오', '에코프로BM', 'YG'로 묻는 질문 | 별칭 표에 연결한 회사의 공시로 답변. 이름이 비슷한 'YG PLUS'는 그 회사로 답변. 자회사 포스코의 공시를 POSCO홀딩스의 내용으로 답하지 않음 | F-13, F-14 | 통과 | `test_chat.py`: `test_company_alias_is_looked_up_before_llm_code`, `test_prompt_names_company_when_question_uses_alias`, 실제 답변 비교는 `docs/experiments.md` RAG-06 |
 
 ### 2-4. 커뮤니티 (심화)
 
@@ -161,7 +161,7 @@ cd backend && pytest -q
 
 | ID | 확인 방법 | 결과 |
 |---|---|---|
-| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | 통과 (2026-12-23, 로컬 DB). 질문 11개와 출처 카드 유지. 새로 고침 후에도 복원되나 웹 검색 질문 앞의 "일반 정보 찾아보기:"는 표시되지 않음 |
+| T-25 | 로그인 → 챗봇에 질문 → 창 닫기 → 다른 탭 이동 → 챗봇 다시 열기 → 이전 대화 표시 확인 | 통과 (2026-12-23, 로컬 DB). 질문 11개와 출처 카드 유지. 새로 고침 후에도 대화와 웹 검색 질문 앞의 "일반 정보 찾아보기:" 표시 유지 |
 | T-26 | 배포용 빌드로 한 번 접속 → 개발자 도구 Network를 Offline으로 변경 → 새로고침 → 앱 틀과 연결 안내 표시 확인. Cache Storage에 `/api` 응답이 없는지 확인 | |
 | T-29 | 로그아웃 상태에서 오른쪽 위 사람 아이콘 선택 → "로그인하면 열려요" 표시 확인 (API의 `401` 응답은 자동 테스트로 확인) | |
 
@@ -169,7 +169,7 @@ cd backend && pytest -q
 
 | ID | 아직 확인하지 않은 내용 |
 |---|---|
-| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-06에서 측정. 거절 15/15, 학습 자료 근거 일치 14/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
+| T-20, T-21, T-22 | 실제 LLM 답변은 `docs/experiments.md` RAG-07에서 측정. 거절 15/15, 학습 자료 근거 일치 15/15. 답변 판정에 대한 팀원 확인 필요. 화면 표시는 T-21, T-22와 T-20의 사실 질문(거절, 웹 검색 버튼)까지 확인했고, T-20의 [일반 설명] 표시는 미확인 |
 | T-31, T-45 | 관리자 웹 화면의 투자 권유 목록과 새 제보 수 표시 |
 | T-32, T-33, T-35 | DB 스캔(`pipeline/llm/scan_community.py`)의 재판별 대상 선택과 상태 갱신 |
 | T-50 | 재적재 때 바뀐 문서만 임베딩하고 출제 중지 문항을 삭제하는지 |
