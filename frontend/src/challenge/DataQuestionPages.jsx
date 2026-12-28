@@ -1,6 +1,7 @@
 // 실데이터 문항(SCR-04-E04) 풀이 화면 (흐름 화면: 하단 탭 대신 [닫기])
 // - 주소 /challenge/types/{유형}. GET /api/challenge/questions?type= 로 1문항씩, [다음 문제]면 다음 문항을 새로 받음
 // - 자료: 차트(지연 로딩) + 풀이용 표. 채점은 POST /api/challenge/answers (정답·해설은 채점 응답에서 처음 받음)
+//   - 채점 뒤 헤더 보유 코인 다시 조회 (배지 코인은 응답에 없고 서버 잔액에만 더해짐)
 // - 문항 위 선수 용어 칩 → 단어 카드 모달 (자료 세트 풀이와 공용, PrereqTerms.jsx)
 // - E05 풀이 요약: [그만 풀기]를 누르거나 더 풀 문제가 없을 때, 이번에 1문항 이상 풀었으면 표시 (하나도 안 풀었으면 바로 도전 탭)
 //   - 이번에 푼 문항 수, 정답 수, 유형 정답률 변화(시작 전 → 지금)
@@ -11,6 +12,7 @@ import { api } from '../api.js'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { useWallet } from '../wallet.jsx'
 import { PrereqChips, TermModal } from './PrereqTerms.jsx'
 
 const MaterialChart = lazy(() => import('./MaterialChart.jsx'))
@@ -58,8 +60,6 @@ export function QuestionMaterials({ q }) {
     </section>
   )
 }
-
-const grade = (q) => (answer) => api.challengeAnswer(q.question_id, answer)
 
 // 응답을 불러오는 공통 상태. load가 바뀌거나 retry하면 다시 부름
 function useLoad(load, deps) {
@@ -132,6 +132,7 @@ function RealDataSummary({ qtype, typeName, answers, before }) {
 /* ---------- 실데이터 문항 ---------- */
 
 function RealDataFlow({ qtype }) {
+  const { reload: reloadWallet } = useWallet()
   const [{ data: q, error }, reload] = useLoad(() => api.challengeQuestion(qtype), [qtype])
   const [answers, setAnswers] = useState([]) // 이번에 푼 문항의 채점 결과 ('correct' 등)
   const [typeName, setTypeName] = useState('') // 요약 제목 (문항을 받은 뒤 기억, 소진 시에도 표시)
@@ -150,6 +151,12 @@ function RealDataFlow({ qtype }) {
   useEffect(() => {
     if (q?.type_name) setTypeName(q.type_name)
   }, [q])
+
+  async function grade(answer) {
+    const graded = await api.challengeAnswer(q.question_id, answer)
+    reloadWallet()
+    return graded
+  }
 
   // 1문항 이상 풀었으면 [그만 풀기]·문제 소진 시 요약 표시
   if (answers.length > 0 && (finished || error?.code === 'QUESTION_NOT_FOUND')) {
@@ -180,7 +187,7 @@ function RealDataFlow({ qtype }) {
         key={q.question_id}
         question={{ ...q, label: q.type_name }}
         showNumber={false}
-        onSubmit={grade(q)}
+        onSubmit={grade}
         onAnswered={(a) => setAnswers((prev) => [...prev, a.result.result])}
         onNext={reload}
         nextLabel="다음 문제"

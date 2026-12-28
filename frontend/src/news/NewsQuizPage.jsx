@@ -4,7 +4,8 @@
 //   - 이미 푼 문항은 처음 제출한 답과 해설로 보여 주고, 처음 들어올 때는 아직 풀지 않은 첫 문항부터 시작
 //   - 모두 풀었으면 1번 문항부터 다시 표시 (POP-13과 E05의 [문제 다시 보기])
 //   - 용어 풀이 툴팁(CMP-02)은 답을 제출한 뒤에만 표시 (tipsAfterAnswer)
-// - 채점: POST /api/news/answers. 로그인 사용자가 두 카드의 문제를 모두 풀면 응답의 reward로 토스트와 헤더 보유 코인 갱신
+// - 채점: POST /api/news/answers. 로그인 사용자가 두 카드의 문제를 모두 풀면 응답의 reward로 토스트 표시
+//   - 맞혔거나 reward를 받으면 헤더 보유 코인 다시 조회 (배지 코인은 응답에 없고 서버 잔액에만 더해짐)
 // - 비로그인: 안내 바(E02)로 로그인 유도. 푼 기록은 서버 세션에 보관했다가 로그인 때 계정으로 옮김 (보상 없음)
 //   - 업종 카드는 로그인 전용이라 401이면 로그인 안내
 import { useEffect, useState } from 'react'
@@ -118,10 +119,8 @@ export default function NewsQuizPage() {
 
   async function submit(question, answer) {
     const graded = await api.newsAnswer(question.question_id, answer)
-    if (graded.reward) {
-      showToast(`+경험치 ${graded.reward.xp} · +코인 ${graded.reward.coins}`)
-      reloadWallet()
-    }
+    if (graded.reward) showToast(`+경험치 ${graded.reward.xp} · +코인 ${graded.reward.coins}`)
+    if (graded.reward || graded.result === 'correct') reloadWallet()
     return graded
   }
 

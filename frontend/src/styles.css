@@ -458,7 +458,7 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 @keyframes pulse { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
   .skeleton-line { animation: none; }
-  button, .button, .panel-link, .coin-chip, .coin-row, .goal-fill { transition: none; }
+  button, .button, .panel-link, .coin-chip, .coin-row, .goal-fill, .wallet strong { transition: none; }
 }
 
 /* 알림: 색상 블록 면 + 검정 글자 (새 강조색을 추가하지 않음) */
@@ -469,7 +469,8 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; accent-color:
 
 /* SCR-12 냥이 꾸미기 */
 .wallet { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; padding: var(--space-sm) var(--space-md); background: var(--surface-soft); border-radius: var(--radius-pill); }
-.wallet strong { font-size: 1.125rem; }
+.wallet strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; transition: transform 0.2s ease; }
+.wallet strong.is-pop { transform: scale(1.2); }
 .wallet button { margin-left: auto; }
 .coin { width: 18px; height: 18px; border-radius: 50%; background: var(--coin); display: inline-block; }
 .store { display: grid; grid-template-columns: 1fr; gap: var(--space-lg); }
