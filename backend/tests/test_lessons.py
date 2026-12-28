@@ -1,4 +1,4 @@
-'''레슨 시작·답안·다시 보기·학습 홈·챕터 목록 테스트'''
+'''레슨 시작·답안·학습 홈·챕터 진도 테스트'''
 
 import random
 from datetime import date, datetime, timedelta, timezone
@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.errors import AppError
 from app.learn import complete_lesson, latest_progress
-from app.lessons import (AnswerIn, Progress, chapters, grade, learn_today, review_lesson, review_on, review_questions,
+from app.lessons import (AnswerIn, Progress, chapters, grade, learn_today, review_on, review_questions,
                          start_lesson, word_queue)
 from app.models import (CoinLedger, Glossary, LearnChapter, LearnLesson, LearnLessonWord, LearnQuestion,
                         UserLearning, UserLessonProgress, UserWord, UserWordAnswer, WeeklyPoint)
@@ -159,7 +159,6 @@ def test_cards_match_questions(user, db_session):
         assert lesson.title == home.title == '·'.join(expected) and lesson.seq == home.seq == 2
         assert terms(start(db, user, day=nxt).words) == expected  # 이어서 해도 같은 카드
         finish(db, user, lesson, nxt)
-        assert terms(review_lesson(db, user, lesson.lesson_id).words) == expected  # 다시 보기는 출제됐던 단어
 
         extra = learn_today(db, user, nxt).next_extra
         third = start(db, user, 'next', 'extra', nxt)
@@ -176,8 +175,6 @@ def test_lesson_without_questions_keeps_own_cards(user, db_session):
         assert learn_today(db, user, DAY).today_lesson.words == WORDS[(1, 1)]
         lesson = start(db, user)
         assert lesson.questions == [] and terms(lesson.words) == WORDS[(1, 1)]
-        finish(db, user, lesson)
-        assert terms(review_lesson(db, user, lesson.lesson_id).words) == WORDS[(1, 1)]
 
 
 def test_unreviewed_served_but_rejected_excluded(user, db_session):
@@ -303,16 +300,6 @@ def test_numeric_start_lock_and_completed(user, db_session):
         assert code_of(lambda: start_lesson(db, user, str(l2), 'extra', DAY)) == 'LESSON_ALREADY_COMPLETED'
 
 
-def test_review_only_completed(user, db_session):
-    with db_session() as db:
-        l1 = lesson_ids(db)[0]
-        assert code_of(lambda: review_lesson(db, user, l1)) == 'LESSON_LOCKED'
-        lesson = start(db, user)
-        finish(db, user, lesson)
-        cards = review_lesson(db, user, l1)
-        assert [w.term for w in cards.words] == WORDS[(1, 1)] and not hasattr(cards, 'questions')
-
-
 def test_learn_today_and_chapters(user, db_session):
     with db_session() as db:
         home = learn_today(db, user, DAY)
@@ -385,36 +372,6 @@ def test_lessons_repeat_after_all_completed(user, db_session):
         assert terms(start(db, user, day=days[5]).questions) == ['주식', '체결', '코스피', '코스닥']
 
 
-def test_correct_lessons_folded(user, db_session):
-    '''맞힌 레슨 = 카드 단어가 모두 맞힌 상태인 레슨. 새 단어가 없는 반복 레슨은 제외'''
-    def correct(db):
-        return [(x.seq, x.round_no, x.title) for c in chapters(db, user) for x in c.correct_lessons]
-
-    with db_session() as db:
-        first = start(db, user)
-        grade(db, user, AnswerIn(lesson_id=first.lesson_id, question_id=first.questions[0].question_id, answer='2'), DAY)
-        finish(db, user, first)  # 코스피만 틀림
-        assert correct(db) == []
-        finish_next(db, user, DAY + timedelta(days=1))  # 코스피를 다시 맞힘
-        assert correct(db) == [(1, 1, '코스피·주식·지수·코스닥·상장'), (2, 1, '코스피·시가·체결')]
-
-        # 반복 레슨 2개: 같은 단어만 나온 레슨은 제외, 처음 나온 단어가 있는 레슨은 포함
-        same = first.questions[0].question_id
-        new = LearnQuestion(purpose='word', chapter_no=1, term='종가', term_category=CAT[1], level='하수', qtype='meaning',
-                            prompt='종가', choices=['a', 'b'], answer='1', explanation='해설')
-        db.add(new)
-        db.get(UserWord, (user, '종가', CAT[1])).status = 'correct'
-        db.flush()
-        for round_no, ids in ((2, [same]), (3, [same, new.question_id])):
-            db.add(UserLessonProgress(user_id=user, lesson_id=first.lesson_id, round_no=round_no, session_kind='extra',
-                                      learned_on=DAY, question_ids=ids, completed_at=datetime.now(timezone.utc)))
-        db.commit()
-        assert correct(db) == [(1, 1, '코스피·주식·지수·코스닥·상장'), (2, 1, '코스피·시가·체결'), (1, 3, '코스피·종가')]
-        assert terms(review_lesson(db, user, first.lesson_id, 2).words) == ['코스피']
-        assert terms(review_lesson(db, user, first.lesson_id).words) == ['코스피', '종가']  # 마지막 회차
-        assert code_of(lambda: review_lesson(db, user, first.lesson_id, 9)) == 'LESSON_LOCKED'
-
-
 def test_first_chapters_mixed_then_chapter_3(user, db_session):
     '''1·2장은 seq 순으로 섞어 배우고, 3장은 seq가 1이어도 1·2장을 모두 마친 뒤 열림'''
     with db_session() as db:
@@ -457,9 +414,7 @@ def test_api_routes(client, user):
     res = client.post('/api/learn/answers', json={'lesson_id': body['lesson_id'], 'question_id': q['question_id'], 'answer': '1'})
     assert res.json()['result'] == 'correct'
     assert client.get('/api/learn/today').json()['today_lesson']['seq'] == 1
-    assert len(client.get('/api/learn/chapters').json()) == 2
     assert client.post('/api/learn/lessons/today/start', json={'kind': 'later'}).status_code == 422
-    assert client.get(f"/api/learn/lessons/{body['lesson_id']}").json()['error']['code'] == 'LESSON_LOCKED'
 
 
 def test_concurrent_start_resumes(user, db_session, monkeypatch):
@@ -509,8 +464,8 @@ def test_extra_start_is_recorded_and_uses_one_chance(user, db_session):
         assert learn_today(db, user, DAY).extra_remaining == 3
 
 
-def test_after_extra_limit_review_and_next_day_lesson_open(user, db_session):
-    '''추가 학습 4회를 모두 써도 다시 보기는 가능하고, 다음 날 오늘의 레슨이 열림 (T-05)'''
+def test_after_extra_limit_next_day_lesson_open(user, db_session):
+    '''추가 학습 4회를 모두 쓰면 같은 날은 더 시작할 수 없고, 다음 날 오늘의 레슨이 열림 (T-05)'''
     with db_session() as db:
         first = start(db, user)
         finish(db, user, first)
@@ -519,7 +474,6 @@ def test_after_extra_limit_review_and_next_day_lesson_open(user, db_session):
                                       question_ids=[], completed_at=datetime(2026, 12, 9, tzinfo=timezone.utc)))
         db.commit()
         assert code_of(lambda: start(db, user, 'next', 'extra')) == 'EXTRA_LIMIT_REACHED'
-        assert terms(review_lesson(db, user, first.lesson_id).words) == WORDS[(1, 1)]
         nxt = start(db, user, day=DAY + timedelta(days=1))
         assert (nxt.seq, nxt.kind) == (2, 'today')
 

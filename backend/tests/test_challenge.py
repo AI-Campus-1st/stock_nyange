@@ -59,19 +59,19 @@ def locked(db_session, user_id):
         return state.quiz_locked(state.load_session(db, None, user_id))
 
 
-def test_locked_before_chapter_done(client, seeded):
+def test_open_without_lessons(client, seeded):
+    '''레슨을 하나도 마치지 않아도 모든 장의 도전을 열고 답안을 낼 수 있음 (T-13)'''
     chapters = client.get('/api/challenge/types').json()['chapters']
-    assert [c['open'] for c in chapters] == [False, False]
-    r = client.get(f"/api/challenge/sets/{seeded['set1']}")
-    assert r.status_code == 403 and r.json()['error']['code'] == 'LESSON_LOCKED'
+    assert [len(c['sets']) for c in chapters] == [1, 1] and all('open' not in c for c in chapters)
+    for no in (1, 2):
+        assert client.get(f"/api/challenge/sets/{seeded[f'set{no}']}").status_code == 200
+    assert client.get('/api/challenge/questions', params={'type': 'vol_pick'}).status_code == 200
     r = client.post('/api/challenge/answers', json={'question_id': seeded['q1'], 'answer': '2'})
-    assert r.status_code == 403
+    assert r.status_code == 200 and r.json()['result'] == 'correct'
 
 
 def test_types_list(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     ch1, ch2 = client.get('/api/challenge/types').json()['chapters']
-    assert ch1['open'] and not ch2['open']
     assert ch1['sets'] == [{'set_id': seeded['set1'], 'title': '1장 세트', 'question_count': 2,
                             'solved': 0, 'correct_rate': None, 'expected_rate': 0.15}]  # 검수 전 문항은 세지 않음
     status = {t['qtype']: (t['data_status'], t['question_count']) for t in ch1['types']}
@@ -82,7 +82,7 @@ def test_types_list(client, db_session, seeded):
 
 def test_expected_rate(client, db_session, seeded):
     '''자료 세트는 세트 문항 전체, 실데이터 유형은 아직 풀지 않은 문항의 예상 정답 확률 평균'''
-    finish_chapter(db_session, seeded, 1)
+    finish_chapter(db_session, seeded, 1)  # 첫 레슨을 마친 뒤의 답안부터 사용자 점수에 반영
     with db_session() as db:
         db.add(UserSkill(user_id=seeded['user'], rating=1300, n_answers=30))
         db.add(LearnQuestionStats(question_id=seeded['q1'], rating=1500))  # q2는 초깃값 1300 (선수 용어 난이도 미지정)
@@ -108,7 +108,6 @@ def test_expected_rate(client, db_session, seeded):
 
 
 def test_set_hides_answer_and_locks_chat(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     body = client.get(f"/api/challenge/sets/{seeded['set1']}").json()
     assert body['source'] == {'type': 'press', 'title': None, 'publisher': '금융위원회',
                               'published_at': '2026-12-01', 'url': 'https://example.com'}
@@ -120,7 +119,6 @@ def test_set_hides_answer_and_locks_chat(client, db_session, seeded):
 
 
 def test_answer_records_and_unlocks_on_last(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     client.get(f"/api/challenge/sets/{seeded['set1']}")
     r = client.post('/api/challenge/answers', json={'question_id': seeded['q1'], 'answer': '1'}).json()
     assert r == {'question_id': seeded['q1'], 'result': 'wrong', 'answer': '2', 'explanation': '해설',
@@ -134,7 +132,6 @@ def test_answer_records_and_unlocks_on_last(client, db_session, seeded):
 
 
 def test_stats_use_last_answer(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     for answer in ('1', '2'):  # q1을 틀린 뒤 다시 맞힘
         client.post('/api/challenge/answers', json={'question_id': seeded['q1'], 'answer': answer})
     client.post('/api/challenge/answers', json={'question_id': seeded['q2'], 'answer': '1'})
@@ -143,7 +140,6 @@ def test_stats_use_last_answer(client, db_session, seeded):
 
 
 def test_answer_errors(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     post = lambda qid, a: client.post('/api/challenge/answers', json={'question_id': qid, 'answer': a})
     assert post(seeded['q3'], '2').status_code == 404  # 검수 전
     assert post(999999, '2').status_code == 404
@@ -163,7 +159,6 @@ def seed_prices(db, codes, closes):
 
 
 def test_realdata_question(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     with db_session() as db:
         seed_prices(db, ['000001', '000002'], {'000001': [100, 110, 120], '000002': [200, 180, 190]})
         q = LearnQuestion(purpose='challenge', chapter_no=1, qtype='mdd_range', prompt='구간은?',
@@ -190,10 +185,8 @@ def test_realdata_question(client, db_session, seeded):
 
 def test_realdata_question_order_and_errors(client, db_session, seeded):
     get = lambda t: client.get('/api/challenge/questions', params={'type': t})
-    assert get('vol_pick').status_code == 403  # 1장 완료 전
-    finish_chapter(db_session, seeded, 1)
     assert get('nope').json()['error']['code'] == 'TYPE_NOT_FOUND'
-    assert get('jump_cause').status_code == 403  # 3장 유형
+    assert get('jump_cause').json()['error']['code'] == 'QUESTION_NOT_FOUND'  # 3장 유형도 열려 있음 (문항 없음)
     with db_session() as db:
         for key in ('vol:a', 'vol:a', 'vol:b'):  # 앞의 두 문항은 같은 사례
             db.add(LearnQuestion(purpose='challenge', chapter_no=1, qtype='vol_pick', prompt='p', choices=['a', 'b'],
@@ -222,7 +215,6 @@ def pause(db_session, *qids):
 
 
 def test_paused_challenge_not_served(client, db_session, seeded):
-    finish_chapter(db_session, seeded, 1)
     pause(db_session, seeded['q2'])
     body = client.get(f'/api/challenge/sets/{seeded["set1"]}').json()
     assert [q['seq'] for q in body['questions']] == [1]

@@ -17,7 +17,6 @@ import { IconLock } from '../components/icons.jsx'
 import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import { won } from '../graduation/RewardPickModal.jsx'
 import LearningCalendar from '../learn/LearningCalendar.jsx'
-import LessonChapterList from '../learn/LessonChapterList.jsx'
 import LeaderboardCard from '../leaderboard/LeaderboardCard.jsx'
 import { toLessonLog, useLearnHome, useProfileData } from '../learn/learnHome.js'
 import MascotAvatar from '../store/MascotAvatar.jsx'
@@ -208,7 +207,7 @@ export function LearnPage() {
   }
 
   // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도 → (수료 후 남은 레슨이 없을 때만) E03 → E06
-  // 레슨은 수료 여부와 관계없이 하나씩 계속 나오고, 맞힌 레슨은 맨 아래(LessonChapterList)에 접어 둠
+  // 레슨은 수료 여부와 관계없이 하나씩 계속 나옴
   return (
     <section className="page">
       <h1 className="visually-hidden">학습</h1>
@@ -227,7 +226,6 @@ export function LearnPage() {
         </>
       )}
       <LeaderboardCard board="learn" />
-      <LessonChapterList />
     </section>
   )
 }
@@ -326,9 +324,9 @@ function BadgePanel({ badges }) {
 /* ---------- SCR-04 도전 탭 ---------- */
 
 // 순서: E01 안내 → E02 챕터별 목록형 (장 제목을 눌러 접고 펼침, 처음에는 모두 접힘)
-// SCR-04-E02 한 장의 상자. 장 제목 줄 전체가 접기·펼치기 버튼이고, 목록(또는 잠금 안내)은 펼친 장만 그림
+// SCR-04-E02 한 장의 상자. 장 제목 줄 전체가 접기·펼치기 버튼이고, 목록은 펼친 장만 그림
 function ChallengeChapter({ ch, expanded, onToggle }) {
-  const items = ch.open ? challengeItems(ch) : []
+  const items = challengeItems(ch)
   const bodyId = `challenge-ch-${ch.chapter_no}-body`
   return (
     <section className="list-section" aria-labelledby={`challenge-ch-${ch.chapter_no}`}>
@@ -338,7 +336,7 @@ function ChallengeChapter({ ch, expanded, onToggle }) {
             {ch.chapter_no}장 {ch.title}
           </span>
           <span className="chapter-toggle-meta">
-            <span className="small muted">{ch.open ? `${items.length}개` : '잠김'}</span>
+            <span className="small muted">{items.length}개</span>
             <span className={`chevron chapter-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
               ›
             </span>
@@ -347,47 +345,41 @@ function ChallengeChapter({ ch, expanded, onToggle }) {
       </h2>
       {expanded && (
         <div id={bodyId}>
-          {ch.open ? (
-            <ul className="list">
-              {items.map((item) => {
-                const body = (
-                  <>
-                    <div>
-                      <p className="list-title">
-                        <span className="tag">{item.kind}</span> {item.title}
-                      </p>
-                      <p className="small muted">
-                        {item.meta} · 푼 수 {item.solved}
-                        {item.correct_rate != null && ` · 정답률 ${item.correct_rate}%`}
-                      </p>
-                    </div>
-                    {/* › 는 누를 수 있는 행(자료 세트, 문항이 있는 실데이터 유형)에만 */}
-                    {item.to && (
-                      <span className="chevron" aria-hidden="true">
-                        ›
-                      </span>
-                    )}
-                  </>
-                )
-                // 자료 세트는 풀이 화면(SCR-04-E06), 실데이터 유형은 문항 풀이 화면(E04)으로 이동. 문항 준비 중인 유형은 누를 수 없음
-                return (
-                  <li key={item.id}>
-                    {item.to ? (
-                      <Link to={item.to} className="list-row list-link">
-                        {body}
-                      </Link>
-                    ) : (
-                      <div className="list-row">{body}</div>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="panel panel-soft lock-text small">
-              <IconLock /> {ch.chapter_no}장 레슨을 모두 완료하면 열려요
-            </p>
-          )}
+          <ul className="list">
+            {items.map((item) => {
+              const body = (
+                <>
+                  <div>
+                    <p className="list-title">
+                      <span className="tag">{item.kind}</span> {item.title}
+                    </p>
+                    <p className="small muted">
+                      {item.meta} · 푼 수 {item.solved}
+                      {item.correct_rate != null && ` · 정답률 ${item.correct_rate}%`}
+                    </p>
+                  </div>
+                  {/* › 는 누를 수 있는 행(자료 세트, 문항이 있는 실데이터 유형)에만 */}
+                  {item.to && (
+                    <span className="chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  )}
+                </>
+              )
+              // 자료 세트는 풀이 화면(SCR-04-E06), 실데이터 유형은 문항 풀이 화면(E04)으로 이동. 문항 준비 중인 유형은 누를 수 없음
+              return (
+                <li key={item.id}>
+                  {item.to ? (
+                    <Link to={item.to} className="list-row list-link">
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className="list-row">{body}</div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
         </div>
       )}
     </section>
@@ -691,7 +683,6 @@ function ProfileSections({ data, user }) {
             </li>
           ))}
         </ol>
-        {/* 맞힌 레슨과 다시 보기는 학습 탭(SCR-01-E07)에 있음 */}
         <div className="panel-foot">
           <Link to="/learn" className="button small-button">
             학습으로

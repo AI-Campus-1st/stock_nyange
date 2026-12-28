@@ -29,7 +29,9 @@ def terms(words):
 def test_empty_summary(user, db_session):
     with db_session() as db:
         assert summary(db, user).model_dump() == {'learned': 0, 'correct': 0, 'retry': 0, 'untested': 0}
-        assert list_words(db, user).total == 0
+        words = list_words(db, user)  # 배우지 않은 단어만
+        assert words.total == 9 and {w.status for w in words.items} == {'new'}
+        assert terms(words)[:5] == WORDS[(1, 1)]  # 배울 순서
 
 
 def test_summary_and_filters(user, db_session):
@@ -45,9 +47,13 @@ def test_summary_and_filters(user, db_session):
         start(db, user, day=NEXT)  # 다음 날 레슨 2 단어 추가
         assert terms(list_words(db, user))[:3] == WORDS[(1, 2)]  # 최근 배운 순
         assert terms(list_words(db, user, sort='name'))[:2] == ['상장', '시가']
+        assert [w.status for w in list_words(db, user, sort='name').items][-1] == 'new'  # 가나다순이어도 배운 단어가 먼저
         assert terms(list_words(db, user, q='코스')) == ['코스피', '코스닥']
         assert terms(list_words(db, user, q='%')) == []  # 특수 문자는 글자 그대로
-        assert list_words(db, user, chapter=2).total == 0
+        ch2 = list_words(db, user, chapter=2)
+        assert (ch2.total, ch2.items[0].status, ch2.items[0].learned_on) == (1, 'new', None)
+        assert terms(list_words(db, user, status='new')) == ['금리']
+        assert terms(list_words(db, user, q='금')) == ['금리']  # 검색에도 배우지 않은 단어 포함
         assert list_words(db, user, status='untested').total == 3
 
 

@@ -1,16 +1,20 @@
 // SCR-03 단어장 탭 (screen_spec 7절, F-43)
 // - E01 요약: 배운 단어 수, 맞힌 단어 수, 다시 나올 예정 단어 수, 테스트 전 단어 수
-// - E02 필터·검색: 상태 탭, 챕터 선택, 단어 검색 / 정렬: 최근 배운 순 · 가나다순
+// - E02 필터·검색: 상태 탭, 단어 검색 / 정렬: 최근 배운 순 · 가나다순
+// - E05 장 카드: 1·2·3장 카드를 눌러 접고 펼침 (처음에는 모두 접힘, 펼친 장은 이 브라우저에 기억)
+//   - 아직 배우지 않은 단어도 표시하고, 배운 단어가 위에 옴 (순서는 서버가 정함)
+//   - 검색어가 있거나 상태를 고르면 장 카드 대신 일치하는 단어만 한 목록으로 표시
 // - E03 단어 목록: 단어, 쉬운 풀이 한 줄, 상태 배지, 배운 날, 챕터·레슨, 맞힌·틀린 횟수(틀린 횟수에 건너뛴 횟수 포함)
 // - E04 단어 상세: 목록에서 단어를 누르면 WordDetailModal
-// - 배운 단어가 없으면 "오늘의 레슨을 시작하면 단어가 쌓여요" + [오늘의 레슨 시작]
+// - 배운 단어가 없으면 장 카드 위에 "오늘의 레슨을 시작하면 배운 단어가 표시돼요" + [오늘의 레슨 시작]
 // - 단어장 API가 없는 개발 환경에서는 예시 단어(devWords.js)로 대체
-// - 레슨에서 빠진 단어(chapter_no가 null)는 챕터·레슨 표시 생략
+// - 레슨에서 빠진 단어(chapter_no가 null)는 챕터·레슨 표시를 생략하고 '그 밖의 단어' 카드에 표시 (있을 때만)
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
-import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
+import { ErrorState, Loading } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
+import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import WordDetailModal from './WordDetailModal.jsx'
 import { devList, devSummary } from './devWords.js'
@@ -47,8 +51,9 @@ function WordRow({ word, onOpen }) {
           </p>
           <p className="word-row-explanation small">{word.explanation}</p>
           <p className="small muted">
-            {word.learned_on} · {word.chapter_no ? `${word.chapter_no}장 레슨 ${word.lesson_seq} · ` : ''}맞힘{' '}
-            {word.correct_count} · 틀림 {word.wrong_count}
+            {word.status === 'new'
+              ? `${word.chapter_no}장 레슨 ${word.lesson_seq}에서 배워요`
+              : `${word.learned_on} · ${word.chapter_no ? `${word.chapter_no}장 레슨 ${word.lesson_seq} · ` : ''}맞힘 ${word.correct_count} · 틀림 ${word.wrong_count}`}
           </p>
         </div>
         <span className="chevron" aria-hidden="true">
@@ -59,13 +64,70 @@ function WordRow({ word, onOpen }) {
   )
 }
 
+function WordList({ words, onOpen }) {
+  return (
+    <ul className="list" aria-label="단어 목록">
+      {words.map((w) => (
+        <WordRow key={`${w.term}-${w.category}`} word={w} onOpen={onOpen} />
+      ))}
+    </ul>
+  )
+}
+
+// E05 장 카드 1개. 제목 줄 전체가 접기·펼치기 버튼이고, 단어 목록은 펼친 장만 그림
+function WordChapter({ no, title, words, expanded, onToggle, onOpen }) {
+  const bodyId = `words-ch-${no}-body`
+  const learned = words.filter((w) => w.status !== 'new').length
+  return (
+    <section className="panel word-chapter" aria-labelledby={`words-ch-${no}`}>
+      <h2 id={`words-ch-${no}`} className="section-title">
+        <button type="button" className="chapter-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
+          <span>{title}</span>
+          <span className="chapter-toggle-meta">
+            <span className="small muted">
+              배운 단어 {learned} / {words.length}
+            </span>
+            <span className={`chevron chapter-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
+              ›
+            </span>
+          </span>
+        </button>
+      </h2>
+      {expanded && (
+        <div id={bodyId}>
+          {words.length > 0 ? <WordList words={words} onOpen={onOpen} /> : <p className="small muted">아직 단어가 없어요</p>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function WordChapters({ words, onOpen }) {
+  const { openChapters, toggleChapter } = useOpenChapters('words-open-chapters')
+  const groups = CHAPTERS.map((c) => ({
+    no: c.no,
+    title: `${c.no}장 ${c.title}`,
+    words: words.filter((w) => w.chapter_no === c.no),
+  }))
+  const rest = words.filter((w) => !CHAPTERS.some((c) => c.no === w.chapter_no))
+  if (rest.length > 0) groups.push({ no: 0, title: '그 밖의 단어', words: rest })
+  return groups.map((g) => (
+    <WordChapter
+      key={g.no}
+      {...g}
+      expanded={openChapters.includes(g.no)}
+      onToggle={() => toggleChapter(g.no)}
+      onOpen={onOpen}
+    />
+  ))
+}
+
 function WordsBody() {
   const [summary, setSummary] = useState(null)
-  const [list, setList] = useState(null)
+  const [list, setList] = useState(null) // { words, narrowed }. narrowed: 검색이나 상태로 좁힌 목록인지
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
   const [status, setStatus] = useState('all')
-  const [chapter, setChapter] = useState('')
   const [sort, setSort] = useState('recent')
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(null) // 상세 모달을 연 단어
@@ -81,14 +143,15 @@ function WordsBody() {
   // 목록: 필터·검색·정렬이 바뀔 때마다 다시 요청
   useEffect(() => {
     let alive = true
-    const params = { status, chapter, q, sort }
+    const params = { status, q, sort }
+    const narrowed = q !== '' || status !== 'all'
     withDevFallback(() => api.words(params), devList(params))
-      .then((data) => alive && setList(data.items))
+      .then((data) => alive && setList({ words: data.items, narrowed }))
       .catch((e) => alive && setError(e.message))
     return () => {
       alive = false
     }
-  }, [status, chapter, q, sort, reload])
+  }, [status, q, sort, reload])
 
   if (error)
     return (
@@ -101,22 +164,19 @@ function WordsBody() {
       />
     )
   if (!summary) return <Loading />
-  if (summary.learned === 0) {
-    return (
-      <Empty
-        title="오늘의 레슨을 시작하면 단어가 쌓여요"
-        action={
-          <Link to="/lesson/today" className="button primary">
-            오늘의 레슨 시작
-          </Link>
-        }
-      />
-    )
-  }
 
   return (
     <>
       <Summary summary={summary} />
+
+      {summary.learned === 0 && (
+        <div className="panel panel-soft">
+          <p className="small">오늘의 레슨을 시작하면 배운 단어가 표시돼요</p>
+          <Link to="/lesson/today" className="button primary">
+            오늘의 레슨 시작
+          </Link>
+        </div>
+      )}
 
       <div className="chips words-status" role="group" aria-label="상태">
         {STATUS_FILTERS.map((f) => (
@@ -134,14 +194,6 @@ function WordsBody() {
           aria-label="단어 검색"
           maxLength={30}
         />
-        <select value={chapter} onChange={(e) => setChapter(e.target.value)} aria-label="챕터">
-          <option value="">전체 챕터</option>
-          {CHAPTERS.map((c) => (
-            <option key={c.no} value={c.no}>
-              {c.no}장 {c.title}
-            </option>
-          ))}
-        </select>
         <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
           <option value="recent">최근 배운 순</option>
           <option value="name">가나다순</option>
@@ -150,14 +202,12 @@ function WordsBody() {
 
       {list === null ? (
         <Loading />
-      ) : list.length === 0 ? (
+      ) : !list.narrowed ? (
+        <WordChapters words={list.words} onOpen={setOpen} />
+      ) : list.words.length === 0 ? (
         <p className="panel panel-soft small muted">조건에 맞는 단어가 없어요</p>
       ) : (
-        <ul className="list" aria-label="단어 목록">
-          {list.map((w) => (
-            <WordRow key={`${w.term}-${w.category}`} word={w} onOpen={setOpen} />
-          ))}
-        </ul>
+        <WordList words={list.words} onOpen={setOpen} />
       )}
 
       {open && <WordDetailModal word={open} onClose={() => setOpen(null)} />}
