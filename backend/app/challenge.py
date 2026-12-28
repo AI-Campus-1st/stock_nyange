@@ -1,11 +1,10 @@
 '''도전: 자료 세트 목록·세트 조회·실데이터 문항·답안 채점 (F-44, docs/tech_spec.md 6-6)
 
-열림
-- 챕터의 검수 완료 레슨을 모두 완료하면 그 챕터의 도전(자료 세트·실데이터 유형)이 열림
-- 잠긴 챕터의 세트 조회·답안 제출은 403 LESSON_LOCKED
+이용 조건
+- 로그인 사용자는 레슨 진도와 관계없이 모든 챕터의 도전(자료 세트·실데이터 유형)을 풀 수 있음
 
 목록 (GET /api/challenge/types)
-- 챕터마다 검수 완료 자료 세트와 실데이터 유형(6-7), 열림 여부, 푼 수·정답률
+- 챕터마다 검수 완료 자료 세트와 실데이터 유형(6-7), 푼 수·정답률
 - 푼 수 = 한 번이라도 푼 서로 다른 문항 수, 정답률 = 문항별 마지막 답안 중 정답 비율(%, 반올림). 푼 문항이 없으면 null
 - 실데이터 유형은 검수 완료 문항이 없으면 data_status = not_available
 - expected_rate = 사용자 점수로 계산한 예상 정답 확률 평균 (app.skill). 자료 세트는 세트 문항 전체, 실데이터 유형은 아직 풀지 않은 문항만
@@ -16,7 +15,7 @@
 - 조회하면 챗봇 잠금(app.chat.state.lock_for_quiz). 세트 마지막 문항 답안을 내면 해제, 중간에 나가면 30분 뒤 자동 해제
 
 실데이터 문항 (GET /api/challenge/questions?type=)
-- 열린 챕터 유형의 검수 완료 문항 1개. 최근 30일 안에 푼 문항과 같은 사례(case_key) 문항은 빼고, 안 푼 문항부터 최신순
+- 유형의 검수 완료 문항 1개. 최근 30일 안에 푼 문항과 같은 사례(case_key) 문항은 빼고, 안 푼 문항부터 최신순
 - 남은 문항이 없으면 404 QUESTION_NOT_FOUND, 모르는 유형이면 404 TYPE_NOT_FOUND
 - 조회하면 챗봇 잠금, 답안을 내면 해제
 
@@ -48,7 +47,6 @@ from app.db import get_db
 from app.errors import AppError
 from app.leaderboard import add_point
 from app.learn import today_kst
-from app.lessons import Progress
 from app.models import Glossary, LearnChallengeSet, LearnChapter, LearnQuestion, RawPrice, UserChallengeAttempt
 from app.rewards import stock_info
 from app.skill import apply_answer, expected, question_ratings, user_rating
@@ -92,7 +90,6 @@ class TypeItem(Stats):
 class ChallengeChapter(BaseModel):
     chapter_no: int
     title: str
-    open: bool
     sets: list[SetItem]
     types: list[TypeItem]
 
@@ -173,18 +170,6 @@ class ChallengeAnswerOut(BaseModel):
 
 # ---------- 계산 ----------
 
-def done_chapters(progress: Progress) -> set[int]:
-    '''검수 완료 레슨을 모두 완료한 챕터 번호'''
-    chapters = {lesson.chapter_no for lesson in progress.lessons}
-    return {no for no in chapters
-            if all(progress.done(lesson) for lesson in progress.lessons if lesson.chapter_no == no)}
-
-
-def require_open(db: Session, user_id: int, chapter_no: int) -> None:
-    if chapter_no not in done_chapters(Progress(db, user_id)):
-        raise AppError(403, 'LESSON_LOCKED', f'{chapter_no}장 레슨을 모두 완료하면 열려요')
-
-
 def last_results(db: Session, user_id: int) -> dict[int, bool]:
     '''문항 ID → 그 문항 마지막 답안의 정답 여부'''
     rows = db.execute(select(UserChallengeAttempt.question_id, UserChallengeAttempt.correct)
@@ -200,7 +185,6 @@ def stats_of(question_ids: list[int], results: dict[int, bool]) -> dict:
 
 
 def challenge_types(db: Session, user_id: int) -> ChallengeTypes:
-    opened = done_chapters(Progress(db, user_id))
     results = last_results(db, user_id)
     # 필요한 열만 조회 (목록에 쓰지 않는 자료·해설 본문 제외)
     questions = db.execute(select(LearnQuestion.question_id, LearnQuestion.set_id, LearnQuestion.qtype,
@@ -232,8 +216,7 @@ def challenge_types(db: Session, user_id: int) -> ChallengeTypes:
                                expected_rate=expected_rate([q for q in by_type.get(qtype, []) if q not in results]),
                                **stats_of(by_type.get(qtype, []), results))
                       for qtype, name in REALDATA_TYPES.get(c.chapter_no, [])]
-        out.append(ChallengeChapter(chapter_no=c.chapter_no, title=c.title, open=c.chapter_no in opened,
-                                    sets=set_items, types=type_items))
+        out.append(ChallengeChapter(chapter_no=c.chapter_no, title=c.title, sets=set_items, types=type_items))
     return ChallengeTypes(chapters=out)
 
 
@@ -249,7 +232,6 @@ def challenge_set(db: Session, request: Request, user_id: int, set_id: int) -> C
     s = db.get(LearnChallengeSet, set_id)
     if s is None or not s.reviewed:
         raise AppError(404, 'SET_NOT_FOUND', '자료 세트를 찾을 수 없어요')
-    require_open(db, user_id, s.chapter_no)
     questions = db.scalars(select(LearnQuestion)
                            .where(LearnQuestion.set_id == set_id, LearnQuestion.purpose == 'challenge',
                                   LearnQuestion.reviewed.is_(True), LearnQuestion.paused.is_(False))
@@ -319,10 +301,8 @@ def answered_since(db: Session, user_id: int, start: datetime):
 
 
 def next_question(db: Session, request: Request, user_id: int, qtype: str) -> DataQuestion:
-    chapter = next((no for no, types in REALDATA_TYPES.items() if qtype in dict(types)), None)
-    if chapter is None:
+    if qtype not in TYPE_NAMES:
         raise AppError(404, 'TYPE_NOT_FOUND', '문제 유형을 찾을 수 없어요')
-    require_open(db, user_id, chapter)
     recent = answered_since(db, user_id, datetime.now(timezone.utc) - timedelta(days=CASE_GAP_DAYS))
     recent_ids, recent_cases = {qid for qid, _ in recent}, {case for _, case in recent if case}
     ever = set(last_results(db, user_id))
@@ -343,7 +323,6 @@ def grade_challenge(db: Session, request: Request, user_id: int, body: Challenge
     q = db.get(LearnQuestion, body.question_id)
     if q is None or q.purpose != 'challenge' or not q.reviewed or q.paused:
         raise AppError(404, 'QUESTION_NOT_FOUND', '문제를 찾을 수 없어요')
-    require_open(db, user_id, q.chapter_no)
     if body.answer not in {str(i) for i in range(1, len(q.choices or []) + 1)}:
         raise AppError(422, 'INVALID_ANSWER', '보기 번호로 답해 주세요')
     correct = body.answer == q.answer

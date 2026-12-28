@@ -56,7 +56,7 @@ const SAMPLES = [
     answer:
       '오늘은 주식, 지수, 코스피, 코스닥, 상장 5개 단어를 배웠다냥. 지수는 여러 종목의 가격 흐름을 하나의 숫자로 묶어 보여 준다냥.\n코스피와 코스닥은 각각 유가증권시장과 코스닥시장의 대표 지수다냥.',
     answer_type: 'answer',
-    sources: [{ ...LESSON_SOURCE, title: '1장 주식과 시장 지수', url: '/lesson/1?mode=review' }],
+    sources: [{ ...LESSON_SOURCE, title: '1장 주식과 시장 지수', url: null }],
     term_notes: [],
   },
   {

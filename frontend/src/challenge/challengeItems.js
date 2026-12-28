@@ -29,12 +29,11 @@ export function challengeItems(ch) {
 }
 
 // 수료 후 추천 도전 문제 1개
-// - 열린 챕터의 풀 수 있는 행(to가 있는 행) 중 아직 한 문항도 풀지 않았고 예상 정답 확률이 목표에 가장 가까운 행 (같으면 장 순서·목록 순서)
+// - 풀 수 있는 행(to가 있는 행) 중 아직 한 문항도 풀지 않았고 예상 정답 확률이 목표에 가장 가까운 행 (같으면 장 순서·목록 순서)
 // - 모두 한 번 이상 풀었으면 정답률이 가장 낮은 행 (같으면 앞의 행)
 // - 풀 수 있는 행이 없으면 null
 export function recommendChallenge(types) {
   const items = types.chapters
-    .filter((ch) => ch.open)
     .flatMap((ch) => challengeItems(ch).map((x) => ({ ...x, chapter: ch.chapter_no })))
     .filter((x) => x.to)
   if (items.length === 0) return null
