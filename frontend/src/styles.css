@@ -545,8 +545,10 @@ button.danger:hover { background: #ebb8a2; }
 .field input { width: 100%; }
 .hint { margin: 0; }
 .password-row { position: relative; display: flex; align-items: center; }
-.password-row input { padding-right: 76px; }
-.password-row button.link { position: absolute; right: 8px; font-size: 0.875rem; }
+.password-row input { padding-right: 56px; }
+/* 브라우저(Edge)가 넣는 눈 아이콘 숨김. 앱의 눈 아이콘 버튼만 표시 */
+.password-row input::-ms-reveal { display: none; }
+.password-row .password-toggle { position: absolute; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border: none; background: none; color: inherit; }
 .block-button { width: 100%; }
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--space-xs); margin-top: var(--space-sm); }
 .summary { display: grid; gap: var(--space-xxs); margin: var(--space-sm) 0; padding: var(--space-sm) var(--space-md); background: var(--surface-soft); border-radius: var(--radius-md); }
