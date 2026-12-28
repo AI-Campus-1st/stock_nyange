@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api.js'
+import Meta from '../components/Meta.jsx'
 import GlossaryText from '../components/GlossaryText.jsx'
 import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
@@ -55,10 +56,15 @@ function Comment({ comment, onChange, onRemove, onReport }) {
 
   return (
     <li className="comment">
-      <p className="author-line small muted">
-        <Author item={comment} /> · {relativeTime(comment.created_at)}
-        {edited(comment) && ' · 수정됨'} <StatusTag item={comment} />
-      </p>
+      <Meta
+        className="author-line small muted"
+        items={[
+          <Author item={comment} />,
+          relativeTime(comment.created_at),
+          edited(comment) && '수정됨',
+          <StatusTag item={comment} />,
+        ]}
+      />
       {editing ? (
         <>
           <textarea aria-label="댓글 수정" value={text} onChange={(e) => setText(e.target.value)} maxLength={COMMENT_MAX} rows={3} />
@@ -117,7 +123,7 @@ function CommentForm({ postId, onAdded }) {
     <form className="form" onSubmit={send}>
       <textarea
         aria-label="댓글"
-        placeholder={`댓글을 남겨 보세요. ${ADVICE_NOTICE}`}
+        placeholder={`댓글을 입력해 주세요. ${ADVICE_NOTICE}`}
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={COMMENT_MAX}
@@ -216,7 +222,7 @@ function PostBody({ postId }) {
 
   return (
     <>
-      <article className="panel">
+      <article className="panel post-panel">
         <p className="post-title">
           {post.stock && (
             <Link to={stockLink} className="tag">
@@ -225,10 +231,10 @@ function PostBody({ postId }) {
           )}
           {post.title} <StatusTag item={post} />
         </p>
-        <p className="author-line small muted">
-          <Author item={post} /> · {relativeTime(post.created_at)}
-          {edited(post) && ` · ${relativeTime(post.updated_at)} 수정`}
-        </p>
+        <Meta
+          className="author-line small muted"
+          items={[<Author item={post} />, relativeTime(post.created_at), edited(post) && `${relativeTime(post.updated_at)} 수정`]}
+        />
         <p className="post-full">
           <GlossaryText text={post.body} />
         </p>
@@ -331,8 +337,8 @@ export default function PostPage() {
   return (
     <section className="page">
       <p>
-        <Link to="/community" className="small">
-          ‹ 커뮤니티
+        <Link to="/community" className="back-link">
+          커뮤니티로 돌아가기
         </Link>
       </p>
       <RequireLogin title="커뮤니티">

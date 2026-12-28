@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api.js'
 import MascotAvatar from './MascotAvatar.jsx'
-import { SLOTS, SLOT_NAME } from './catalog.js'
+import { SLOTS } from './catalog.js'
 
 // 구매 실패 중 화면 목록이 서버보다 뒤처졌다는 뜻의 오류 코드: 안내와 함께 목록을 다시 불러옴
 // - ALREADY_OWNED: 다른 기기에서 이미 산 아이템
@@ -73,7 +73,7 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
       const res = await api.purchase(item.item_id)
       onWalletChange(res.wallet)
       setPreview(null)
-    }, `${withObject(item.name)} 샀어요. 옷장에서 입혀 보세요`)
+    }, `${withObject(item.name)} 샀어요. 내 옷장에 있어요`)
 
   const equip = (item) =>
     run(async () => {
@@ -129,7 +129,7 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
         )}
 
         {visible.length === 0 ? (
-          <p className="muted">{tab === 'closet' ? '아직 가진 아이템이 없어요. 스토어에서 골라 보세요' : '아이템이 없어요'}</p>
+          <p className="muted">{tab === 'closet' ? '아직 가진 아이템이 없어요' : '아이템이 없어요'}</p>
         ) : (
           <ul className="grid">
             {visible.map((item) => {
@@ -140,9 +140,7 @@ export default function StorePage({ wallet, onWalletChange, onNeedCoins }) {
                   <MascotAvatar equipped={{ [item.slot]: item.item_id }} width={110} title={item.name} />
                   <div className="card-body">
                     <strong>{item.name}</strong>
-                    <span className="muted small">
-                      {SLOT_NAME[item.slot]} · {item.description}
-                    </span>
+                    <span className="muted small">{item.description}</span>
                     {locked && <span className="price">{item.unlock_chapter}장 완료 시 해금</span>}
                     {!item.owned && !locked && <span className="price">{item.price.toLocaleString()} 코인</span>}
                     <div className="actions">

@@ -33,7 +33,7 @@ Nov 30, 2026 · @안현우
 | `pipeline/llm/` | RAG 자료 적재 `rag_index.py`(용어 사전·검수 문항·공시 본문·공시 항목 표·보도자료 → `public_docs`)와 청킹 `rag_docs.py`, 애널리스트 요약 `analyst_summary.py`, 오늘의 뉴스 `news_brief.py`, 커뮤니티 재판별 `scan_community.py`. 공시 위험 유형 LLM 분류·요약은 미구현 |
 | `pipeline/ml/` | 커뮤니티 머신러닝 1차 필터의 합성 데이터 생성 `synth_community.py`, 학습·비교 `train_community.py`, 특징 `ml_features.py` |
 | `backend/` | FastAPI. 계정·세션·체험, 레슨·단어장·도전·수료 보상·배지, 관심 종목·업종 대장주 비교, RAG 챗봇(`app/chat/`), 커뮤니티·게시물 판별, 애널리스트 의견, 업종 관심도, 오늘의 뉴스·업종 선택, 주간 리더보드, 스토어·코인(`app/store/`, 충전은 모의 결제), 버그 제보·문항 신고·탈퇴 설문 API 구현. 개발용 헤더 인증(`AUTH_MODE=dev`) 지원. 테스트 `backend/tests/`, 챗봇·판별 평가 `backend/eval/` |
-| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 5개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 홈(오늘의 뉴스·관심 업종)·학습(오늘의 레슨·주간 리더보드)·레슨·단어장·도전·프로필·커뮤니티(게시판, 애널리스트 의견)·계정·관심 종목·대장주 비교·수료 화면, 챗봇, 냥이 꾸미기(스토어·옷장)·코인 충전 화면 구현. 업종 관심도 화면은 후속. 로그인 상태는 세션 쿠키 기준(`GET /api/me/account`로 확인, `src/auth.jsx`), 비로그인 화면은 로그아웃 상태로 확인. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 getdesign.md의 Figma DESIGN.md(독립 분석 자료)를 기준으로 색·간격·모서리·버튼·카드·탭 규칙을 `frontend/src/styles.css` 토큰으로 적용(흑백 바탕, 파스텔 색상 블록, 알약형 버튼, 밝은 테마만) |
+| `frontend/` | React + Vite. PWA 앱 틀(헤더·체험 모드 안내 바·하단 탭 5개·플로팅 챗봇 버튼·면책 푸터, `react-router-dom` 라우팅, `vite-plugin-pwa` Manifest·서비스 워커), 홈(오늘의 뉴스·관심 업종)·학습(오늘의 레슨·주간 리더보드)·레슨·단어장·도전·프로필·커뮤니티(게시판, 애널리스트 의견)·계정·관심 종목·대장주 비교·수료 화면, 챗봇, 냥이 꾸미기(스토어·옷장)·코인 충전 화면 구현. 업종 관심도 화면은 후속. 로그인 상태는 세션 쿠키 기준(`GET /api/me/account`로 확인, `src/auth.jsx`), 비로그인 화면은 로그아웃 상태로 확인. 마스코트 전신 그림은 `frontend/public/mascot/`, 앱 아이콘·프로필 기본 이미지는 `frontend/public/icons/`. 화면 디자인은 Airbnb 앱의 구성 방식(흰 바탕, 큰 그림 타일, 부드러운 그림자)을 참고하고 냥이 모자의 와인색을 포인트 색으로 사용. 색·간격·모서리·그림자 규칙은 `frontend/src/styles.css` 토큰으로 관리(밝은 테마만). 글꼴은 Wanted Sans(SIL OFL 1.1, `frontend/src/fonts/wanted-sans/`)를 앱에 포함하고 글자 범위별 파일로 나눠 필요한 부분만 내려받음 |
 | `admin/` | Streamlit 관리자 웹(F-53). 사용자 통계(활동 사용자·이용 기간·이탈 분석·탈퇴 설문), 매출, 버그 제보·문항 신고 알림과 문항 출제 중지, 용어 사전 추가·수정, 빅카인즈 뉴스 업로드, 회원 정지·임시 비밀번호, 커뮤니티 선동 의심 점수·협조 묶음·조치, 감사 기록. 회원 앱 쪽 버그 제보·문항 신고 API는 `backend/app/bug_reports.py`, 활동일 기록은 `backend/app/activity.py`, 탈퇴 설문 저장은 회원탈퇴 API(`backend/app/accounts.py`). 테스트는 `tests/test_admin_*.py` |
 
 ### 상태 표기
@@ -159,7 +159,7 @@ Python은 로컬 개발 환경과 컨테이너 모두 3.12로 맞추고, 라이�
 | 결제 | 결제 공급자 인터페이스(`backend/app/payments.py`) + 개발용 모의 결제 | - | 코인 충전 승인(F-52). 실제 결제 대행사는 미정 | 제안 |
 | 세션 저장소 | PostgreSQL `sessions` 테이블 | - | 체험 레슨 기록, 챗봇 대화 맥락, 로그인 상태 | 확정 (팀 결정) |
 | Frontend | React + Vite (JavaScript) | React 18.3.1, Vite 6.0.7, react-router-dom 6.30.6 (`frontend/package.json`) | 하단 탭 5개(학습·단어장·홈·도전·커뮤니티), 프로필·레슨·수료·관심 종목·대장주 비교·계정·냥이 꾸미기 화면, 플로팅 챗봇 | 확정 (팀 결정) |
-| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa`, generateSW·autoUpdate) | vite-plugin-pwa 0.21.1 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 (`/api`는 서비스 워커 대상 제외) | 확정 (팀 결정) |
+| PWA | Web App Manifest + 서비스 워커 (`vite-plugin-pwa`, generateSW·autoUpdate) | vite-plugin-pwa 0.21.1 | 홈 화면 추가(설치), 앱 틀·정적 파일 캐시, 오프라인 안내. API 응답·사용자 데이터는 캐시하지 않음 (`/api`는 서비스 워커 대상 제외). 꾸미기 아이템 그림(`mascot/items/`)은 미리 저장하지 않고 화면을 열 때 내려받음 | 확정 (팀 결정) |
 | 차트 | Recharts | 3.11.3 | 실데이터 문항 차트, 업종 대장주 수익률 비교, 모의 계좌 가격 추이 | 확정 |
 | 스타일 | CSS (`frontend/src/styles.css`의 변수로 색·간격·모서리 관리) | - | 화면 레이아웃, 상태·구간 색상 | 확정 |
 | 웹 서버 | nginx | 1.27 (`nginx:1.27-alpine`) | React 빌드 결과 제공, `/api` 요청을 backend로 전달 | 확정 (팀 결정) |
@@ -483,8 +483,8 @@ Python은 로컬 개발 환경과 컨테이너 모두 3.12로 맞추고, 라이�
 | 항목 | 명세 |
 | --- | --- |
 | 진입 | 프로필 화면(SCR-08)의 [냥이 꾸미기] 버튼 또는 탭 화면 헤더의 보유 코인(SCR-00-E08) → SCR-12. 코인 잔액(학습 코인 · 충전 코인)·충전 버튼은 SCR-12 위쪽에 표시. 보유 코인 합계는 모든 화면 헤더(SCR-00-E08)에도 표시하고, 레슨 결과에서 코인을 받거나 도전·오늘의 문제를 채점하면 헤더 값 갱신 (`GET /api/me/wallet`) |
-| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, SVG 그림, 장 완료 해금 아이템이면 `unlock_chapter`), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
-| 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484) |
+| 카탈로그 | `shared/store_items.json`: 슬롯(이름·그림 순서), 아이템(ID, 슬롯, 이름, 가격, 그림, 장 완료 해금 아이템이면 `unlock_chapter`), 코인 적립 규칙, 충전 상품. backend는 시작 시 `store_items`에 동기화(빠진 아이템은 판매 중지, 보유자는 유지), frontend는 같은 JSON의 그림 사용 |
+| 그림 합성 | SVG 한 장에 아래부터 배경 → 냥이 전신(`mascot_full.webp`, 배경 투명 처리) → 옷 → 목 → 안경 → 모자 → 소품. 좌표계는 원본 그림 크기(1060 × 1484). 아이템 그림은 `frontend/public/mascot/items/`의 배경 투명 webp이고, `store_items.json`의 `svg`에 그림 주소와 위치를 `<image>` 조각으로 기록. `base_image`가 있는 옷(후드티)은 겹치지 않고 전신 그림을 통째로 교체. 작은 크기로 표시하는 커뮤니티 작성자는 얼굴 부분만 잘라 표시 |
 | 코인 종류 | 학습 코인(`free`)과 충전 코인(`paid`)을 `user_wallets`에 나눠 보관. 구매 시 학습 코인부터 차감 |
 | 적립 (F-51) | `award_coins(user_id, reason, ref_key)`를 서버 내부에서만 호출(레슨 완료 API 등). 사유별 금액은 카탈로그 `earn_rules`. 같은 사유·참조는 `coin_ledger` UNIQUE 키로 1회만 지급. 배지 코인은 사유 `badge`, 참조 `badge:배지 코드:받은 곳`(`lesson:레슨 번호`, `word:문항 ID`, `challenge:문항 ID`, `news:문항 ID`, `item:아이템 ID`, `rank:주 월요일`. 레슨 완료 응답의 코인 내역은 `lesson:` 참조로 찾음), 금액은 카탈로그 `badge_rewards`이며 같은 배지의 기록이 있으면 지급하지 않음(`award_badge_coins`). 클라이언트가 직접 적립하는 API 없음 |
 | 구매 (F-50) | 판매 중 아이템 확인 → 보유 여부 확인 → 지갑 행 잠금(SELECT ... FOR UPDATE) → 잔액 확인 → 원장(음수) 기록·잔액 차감·보유 추가를 한 트랜잭션에서 처리. 동시 구매는 `user_items` 기본 키로 1회만 성공 |

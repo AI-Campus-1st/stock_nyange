@@ -21,7 +21,7 @@ const MaterialChart = lazy(() => import('./MaterialChart.jsx'))
 export function QuestionMaterials({ q }) {
   if (!q.chart && !q.table) return null
   return (
-    <section className="panel" aria-label="자료">
+    <section className="panel is-card" aria-label="자료">
       {q.chart && (
         <Suspense fallback={<Loading />}>
           <MaterialChart chart={q.chart} />
@@ -103,7 +103,7 @@ function RealDataSummary({ qtype, typeName, answers, before }) {
 
   const correct = answers.filter((r) => r === 'correct').length
   return (
-    <article className="panel set-summary" aria-label="풀이 요약">
+    <article className="panel is-card set-summary" aria-label="풀이 요약">
       <p className="eyebrow">풀이 요약</p>
       <strong className="panel-title">{typeName}</strong>
       <dl className="summary">

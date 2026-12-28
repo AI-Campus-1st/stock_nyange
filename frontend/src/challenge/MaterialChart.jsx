@@ -4,7 +4,7 @@
 // - 축·격자·색은 대장주 비교 차트(peers/PeersPage.jsx)와 같은 방식
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
-const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600']
+const COLORS = ['#9c3347', '#2a78d6', '#c98500', '#1baf7a']
 
 const fmt = (unit, v) => (v == null ? '-' : unit === 'won' ? `${v.toLocaleString('ko-KR')}원` : `${v}%`)
 
@@ -77,7 +77,7 @@ export default function MaterialChart({ chart }) {
         </ResponsiveContainer>
       </div>
       <figcaption className="small muted">
-        {points[0].date} ~ {points[points.length - 1].date} · {what}
+        {what}, {points[0].date} ~ {points[points.length - 1].date}
       </figcaption>
     </figure>
   )

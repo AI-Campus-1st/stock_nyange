@@ -58,7 +58,8 @@ function QuizResult({ questions, saved, onReview }) {
   const correct = questions.filter((q) => saved[q.question_id]?.result.result === 'correct').length
   return (
     <>
-      <article className="panel result-card">
+      <article className="panel is-card result-card">
+        <img src="/mascot/mascot_happy.webp" alt="" width="96" height="96" />
         <p className="result-score">
           {correct} / {questions.length} 맞혔어요
         </p>
@@ -119,7 +120,7 @@ export default function NewsQuizPage() {
 
   async function submit(question, answer) {
     const graded = await api.newsAnswer(question.question_id, answer)
-    if (graded.reward) showToast(`+경험치 ${graded.reward.xp} · +코인 ${graded.reward.coins}`)
+    if (graded.reward) showToast(`경험치 +${graded.reward.xp}, 코인 +${graded.reward.coins}`)
     if (graded.reward || graded.result === 'correct') reloadWallet()
     return graded
   }
@@ -135,7 +136,7 @@ export default function NewsQuizPage() {
     body = (
       <>
         <p className="eyebrow">
-          오늘의 문제{d.kind === 'sector' && ` · ${d.sector_name}`}
+          오늘의 문제{d.kind === 'sector' && `: ${d.sector_name}`}
         </p>
         <p className="small muted">{d.headline}</p>
 

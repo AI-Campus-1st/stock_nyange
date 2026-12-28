@@ -6,6 +6,7 @@
 // - 목표주가는 표시하지 않음 (응답에도 없음)
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import Meta from '../components/Meta.jsx'
 import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 
@@ -53,10 +54,7 @@ export default function AnalystStockModal({ stock, onClose }) {
 
   return (
     <Modal title={`${stock.name} 애널리스트 의견`} onClose={onClose} className="analyst-modal">
-      <p className="small muted">
-        {stock.code}
-        {data && ` · 기준일 ${data.as_of}`}
-      </p>
+      <Meta items={[stock.code, data && `기준일 ${data.as_of}`]} />
 
       {state.loading && <Loading />}
       {state.error && <ErrorState message={state.error} onRetry={load} />}
@@ -74,9 +72,7 @@ export default function AnalystStockModal({ stock, onClose }) {
               {data.opinions.map((o) => (
                 <li key={o.broker} className="row-between small">
                   <span>{o.broker}</span>
-                  <span>
-                    <strong>{o.level}</strong> · {o.published_at}
-                  </span>
+                  <Meta className="" items={[<strong>{o.level}</strong>, o.published_at]} />
                 </li>
               ))}
             </ul>
@@ -84,7 +80,7 @@ export default function AnalystStockModal({ stock, onClose }) {
         ))}
 
       {/* E04 안내·출처: 의견이 없어도 유지 */}
-      <p className="notice warn small">증권사 의견이며 투자 권유가 아니에요 · 출처: 미래에셋증권 리서치 리포트</p>
+      <p className="notice warn small">증권사 의견이며 투자 권유가 아니에요. 출처: 미래에셋증권 리서치 리포트</p>
     </Modal>
   )
 }

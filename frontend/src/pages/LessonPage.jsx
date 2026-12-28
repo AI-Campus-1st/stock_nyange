@@ -134,13 +134,14 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
 
   return (
     <>
-      <article className="panel result-card">
+      <article className="panel is-card result-card">
+        <img src="/mascot/mascot_happy.webp" alt="" width="96" height="96" />
         <p className="result-score">
           {correct} / {graded.length} 맞혔어요
         </p>
         {complete?.xp_gained != null && (
           <p className="small">
-            경험치 +{complete.xp_gained} · Lv.{complete.level}
+            경험치 +{complete.xp_gained}, Lv.{complete.level}
           </p>
         )}
         {complete?.new_badges?.length > 0 && (
@@ -202,7 +203,7 @@ function LessonResult({ mode, words, graded, done, onCoinsShown }) {
       )}
 
       {complete?.unlocked_chapter && (
-        <article className="panel block block-mint">
+        <article className="panel block-green">
           <strong>{complete.unlocked_chapter}장이 열렸어요</strong>
         </article>
       )}
@@ -349,7 +350,7 @@ function LessonFlow({ mode, lessonKey }) {
     <>
       <p className="eyebrow">
         <span className="tag">{kindLabel(mode, lesson)}</span>
-        {lesson.chapter_no}장 {lesson.chapter_title} · 레슨 {lesson.seq} {lesson.title}
+        {lesson.chapter_no}장 {lesson.chapter_title}, 레슨 {lesson.seq}
       </p>
       {lesson.devFallback && mode !== 'trial' && <p className="small muted">개발 모드: 예시 레슨 (서버에 기록하지 않음)</p>}
 
@@ -363,7 +364,7 @@ function LessonFlow({ mode, lessonKey }) {
       {inCards && (
         <>
           <WordCard word={lesson.words[step]} />
-          <div className="row-between">
+          <div className="row-between flow-actions">
             <button type="button" disabled={step === 0} onClick={() => setStep(step - 1)}>
               이전
             </button>

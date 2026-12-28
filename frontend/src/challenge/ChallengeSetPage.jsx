@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
+import Meta from '../components/Meta.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
@@ -22,13 +23,11 @@ export function SetPassage({ set, open, onToggle }) {
   // list 형식은 '항목: 값' 한 줄씩, text 형식은 문단. "(중략)" 줄은 흐리게
   const lines = set.passage.split('\n')
   return (
-    <section className="panel set-passage" aria-label="자료">
+    <section className="panel is-card set-passage" aria-label="자료">
       <div className="set-passage-head">
         <div>
           <p className="set-passage-title">{set.title}</p>
-          <p className="small muted">
-            {s.publisher} · {s.published_at} 기준
-          </p>
+          <Meta items={[s.publisher, `${s.published_at} 기준`]} />
         </div>
         <button type="button" className="small-button" aria-expanded={open} onClick={onToggle}>
           {open ? '접기' : '펼치기'}
@@ -49,7 +48,7 @@ export function SetPassage({ set, open, onToggle }) {
           )}
           {s.url && (
             <p className="small">
-              출처 · {s.title}{' '}
+              출처: {s.title}{' '}
               <a href={s.url} target="_blank" rel="noopener noreferrer">
                 원문 보기
               </a>
@@ -67,7 +66,7 @@ function SetSummary({ set, saved }) {
   const answered = Object.values(saved)
   const correct = answered.filter((a) => a.result.result === 'correct').length
   return (
-    <article className="panel set-summary" aria-label="풀이 요약">
+    <article className="panel is-card set-summary" aria-label="풀이 요약">
       <p className="eyebrow">풀이 요약</p>
       <strong className="panel-title">{set.title}</strong>
       <dl className="summary">

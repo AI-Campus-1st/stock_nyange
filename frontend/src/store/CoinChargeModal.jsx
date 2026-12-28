@@ -2,6 +2,7 @@
 // - 지금은 개발용 모의 결제만 연결 (실제 결제 대행사 연동은 후속 작업)
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import { IconClose } from '../components/icons.jsx'
 
 export default function CoinChargeModal({ onClose, onCharged }) {
   const [packages, setPackages] = useState([])
@@ -60,7 +61,7 @@ export default function CoinChargeModal({ onClose, onCharged }) {
         ) : (
           <div className="order">
             <p>
-              {order.coins.toLocaleString()} 코인 · {order.amount_krw.toLocaleString()}원
+              {order.coins.toLocaleString()} 코인 ({order.amount_krw.toLocaleString()}원)
             </p>
             <p className="notice warn">개발용 모의 결제예요. 실제 돈은 결제되지 않아요</p>
             <button type="button" className="primary" onClick={approveMock} disabled={busy}>
@@ -73,7 +74,7 @@ export default function CoinChargeModal({ onClose, onCharged }) {
         )}
         {error && <p className="notice error">{error}</p>}
         <button type="button" className="close" onClick={onClose} aria-label="닫기">
-          닫기
+          <IconClose />
         </button>
       </div>
     </div>

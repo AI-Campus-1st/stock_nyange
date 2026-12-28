@@ -6,7 +6,7 @@ import NewsCards from '../news/NewsCards.jsx'
 export default function HomePage() {
   const { isLoggedIn } = useAuth()
   return (
-    <section className="page">
+    <section className="page page-wide">
       <h1 className="visually-hidden">홈</h1>
       <NewsCards isLoggedIn={isLoggedIn} />
     </section>

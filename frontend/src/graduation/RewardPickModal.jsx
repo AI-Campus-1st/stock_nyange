@@ -4,6 +4,7 @@
 // - 보상 API 병합 전(개발 서버에 API 없음)에는 예시 목록과 예시 지급 결과로 대체 (withDevFallback)
 import { useEffect, useState } from 'react'
 import { api, withDevFallback } from '../api.js'
+import { tidyHeadline } from '../components/headline.js'
 import Modal from '../components/Modal.jsx'
 import { Empty, ErrorState, Loading } from '../components/StatusView.jsx'
 import { SAMPLE_REWARD_OPTIONS } from './sampleData.js'
@@ -60,11 +61,11 @@ export default function RewardPickModal({ onClose, onClaimed }) {
   return (
     <Modal title="수료 보상 종목 고르기" onClose={onClose} className="reward-modal">
       <p>
-        수료 축하해요. 모의 계좌에 넣을 종목을 하나 골라 주세요
+        수료 축하해요. 모의 계좌에 넣을 종목을 하나 골라 주세요.
         {data && (
           <>
             {' '}
-            · 가상 지급 금액 <strong>{won(data.grant_amount)}</strong>
+            가상 지급 금액은 <strong>{won(data.grant_amount)}</strong>이에요
           </>
         )}
       </p>
@@ -90,7 +91,7 @@ export default function RewardPickModal({ onClose, onClaimed }) {
                   <span className="pick-text">
                     <strong>{o.stock_name ?? o.stock_code}</strong>
                     <span className="small">{o.sector ?? '업종 정보 없음'}</span>
-                    <span className="small muted">{o.selection_rule}</span>
+                    <span className="small muted">{tidyHeadline(o.selection_rule ?? '')}</span>
                   </span>
                 </label>
               </li>

@@ -4,6 +4,7 @@
 //   (출처 제목·원문에 정답 단어가 들어 있을 수 있어 정답 공개 후 표시)
 //   뜻 고르기는 문장 위에 "밑줄 친 단어의 뜻을 골라 주세요" 안내 (툴팁 없는 일반 글자)
 // - E03 보기와 [확인]. skippable이면 [건너뛰기]와 안내 (단어 테스트만)
+//   흐름 화면에서는 [건너뛰기]·[확인]·[다음 문제] 줄을 화면 아래에 고정 (CSS .question-actions, .flow-actions)
 // - E04 정답·해설: 응답 또는 [건너뛰기] 직후. 정답은 서버 채점 응답으로만 알 수 있음
 //   결과 문구 왼쪽에 마스코트 얼굴 (맞힘은 웃는 얼굴, 틀림은 슬픈 얼굴, 건너뛰기는 없음)
 // - E05 이의 신고: "문제가 이상해요" → ReportModal. reportable이 false면 숨김 (오늘의 문제 비로그인)
@@ -67,7 +68,7 @@ export default function QuestionCard({
     }
   }
 
-  // 보기 버튼의 표시 상태: 정답 공개 후 정답은 초록, 내가 고른 오답은 노랑
+  // 보기 버튼의 표시 상태: 정답 공개 후 정답은 초록, 내가 고른 오답은 주황
   function choiceClass(no) {
     if (!answered) return picked === no ? 'choice is-picked' : 'choice'
     if (no === result.answer) return 'choice is-answer'
@@ -135,17 +136,17 @@ export default function QuestionCard({
 
       {!answered && (
         <div className="question-actions">
-          <button type="button" className="primary" disabled={!picked || sending} onClick={() => send(picked)}>
-            확인
-          </button>
-          {skippable && (
-            <>
-              <button type="button" disabled={sending} onClick={() => send(null)}>
+          {skippable && <p className="small muted">모르면 찍지 말고 '건너뛰기'를 눌러 주세요</p>}
+          <div className="row-between">
+            {skippable && (
+              <button type="button" className="link" disabled={sending} onClick={() => send(null)}>
                 건너뛰기
               </button>
-              <p className="small muted">모르면 찍지 말고 '건너뛰기'를 눌러 주세요</p>
-            </>
-          )}
+            )}
+            <button type="button" className="primary" disabled={!picked || sending} onClick={() => send(picked)}>
+              확인
+            </button>
+          </div>
         </div>
       )}
       {error && (
@@ -161,7 +162,7 @@ export default function QuestionCard({
               <img src={RESULT_FACE[result.result]} alt="" width="64" height="64" />
             )}
             <strong>
-              {RESULT_TEXT[result.result]} · 정답 {result.answer}번
+              {RESULT_TEXT[result.result]}. 정답은 {result.answer}번이에요
             </strong>
           </div>
           {/* 해설은 줄바꿈(\n)으로 보기별 설명이 나뉘어 있어 줄 단위로 표시 */}
@@ -172,14 +173,14 @@ export default function QuestionCard({
           ))}
           {result.evidence?.passage_quote && (
             <p className="small evidence">
-              근거 · <GlossaryText text={result.evidence.passage_quote} />
+              근거: <GlossaryText text={result.evidence.passage_quote} />
             </p>
           )}
         </div>
       )}
 
       {answered && (
-        <div className="row-between">
+        <div className="row-between flow-actions">
           {reportable ? (
             <button type="button" className="link small" onClick={() => setReporting(true)}>
               문제가 이상해요

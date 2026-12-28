@@ -17,7 +17,8 @@ function Row({ row }) {
   )
 }
 
-export default function LeaderboardCard({ board }) {
+// className: 화면마다 다른 배치용 클래스 (학습 탭 learn-rank, 도전 탭 is-wide)
+export default function LeaderboardCard({ board, className = '' }) {
   const [data, setData] = useState(null)
 
   useEffect(() => {
@@ -34,14 +35,18 @@ export default function LeaderboardCard({ board }) {
   if (!data) return null
   const meOutside = data.me && !data.items.some((r) => r.mine)
   return (
-    <article className="panel leaderboard">
-      <p className="eyebrow">{TITLE[board]}</p>
-      <p className="small muted">
-        {data.week_start.slice(5).replace('-', '.')} ~ {data.week_end.slice(5).replace('-', '.')} · 매주 월요일 초기화
-        {data.rewards.length > 0 && ` · 1~3등 ${data.rewards.join('·')}코인`}
-      </p>
+    <article className={`panel leaderboard ${className}`}>
+      <div className="rank-head">
+        <p className="eyebrow">{TITLE[board]}</p>
+        <p className="small muted">
+          {data.week_start.slice(5).replace('-', '.')} ~ {data.week_end.slice(5).replace('-', '.')}, 매주 월요일 초기화
+        </p>
+        {data.rewards.length > 0 && (
+          <p className="small muted">{data.rewards.map((coins, i) => `${i + 1}등 ${coins}코인`).join(', ')}</p>
+        )}
+      </div>
       {data.items.length === 0 ? (
-        <p className="small">아직 점수를 얻은 사람이 없어요. 첫 1점의 주인공이 되어 보세요</p>
+        <p className="small">아직 순위가 없어요</p>
       ) : (
         <ol className="rank-list">
           {data.items.map((r) => (

@@ -1,5 +1,5 @@
 // SCR-00-E04 하단 탭: [학습] [단어장] [홈] [도전] [커뮤니티]
-// - [홈]은 가운데에 배치하고 검은 원으로 다른 탭보다 크게 표시 (main: true → CSS .tab-home)
+// - 좁은 화면은 화면 아래에 떠 있는 막대, 넓은 화면(1040px 이상)은 헤더 가운데 메뉴로 표시 (같은 요소, 위치는 CSS .tabbar)
 // - NavLink가 현재 주소와 비교해 현재 탭에 aria-current="page"를 붙임 (CSS로 강조)
 // - 비로그인 시 홈·학습 외 탭에 잠금 아이콘과 "로그인하면 열려요" 안내
 // - [커뮤니티](심화)는 수료했거나 2주 연속 배지를 받은 회원만 이용. 아니면 잠금 아이콘과 "2주 연속 학습하면 열려요"
@@ -13,7 +13,7 @@ import { useGraduated } from '../learn/graduated.jsx'
 export const TABS = [
   { to: '/learn', label: '학습', Icon: IconLearn, access: 'all' },
   { to: '/words', label: '단어장', Icon: IconWords, access: 'login' },
-  { to: '/home', label: '홈', Icon: IconHome, access: 'all', main: true },
+  { to: '/home', label: '홈', Icon: IconHome, access: 'all' },
   { to: '/challenge', label: '도전', Icon: IconChallenge, access: 'login' },
   { to: '/community', label: '커뮤니티', Icon: IconCommunity, access: 'community' },
 ]
@@ -32,10 +32,10 @@ export default function TabBar() {
 
   return (
     <nav className="tabbar" aria-label="주요 메뉴">
-      {TABS.map(({ to, label, Icon, access, main }) => {
+      {TABS.map(({ to, label, Icon, access }) => {
         const lock = lockMessage(access, isLoggedIn, communityOpen)
         return (
-          <NavLink key={to} to={to} className={main ? 'tab tab-home' : 'tab'} title={lock ?? undefined}>
+          <NavLink key={to} to={to} className="tab" title={lock ?? undefined}>
             <span className="tab-icon">
               <Icon />
               {lock && (

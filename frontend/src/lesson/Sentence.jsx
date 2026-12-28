@@ -45,8 +45,8 @@ export function SourceLine({ source }) {
   return (
     <p className="small muted source-line">
       {source.publisher}
-      {source.source_title && ` · ${source.source_title}`}
-      {source.published_at && ` · ${source.published_at} 기준`}
+      {source.source_title && `, ${source.source_title}`}
+      {source.published_at && `, ${source.published_at} 기준`}
       {source.source_url && (
         <>
           {' '}

@@ -7,14 +7,19 @@ import TermTip from '../components/TermTip.jsx'
 import { useGlossary } from '../glossary/glossary.js'
 import Sentence from './Sentence.jsx'
 
-export default function WordCard({ word }) {
+// - hideTerm: 단어가 이미 창 제목에 있는 화면(단어 상세)에서는 단어 타일 없이 영문만 표시
+export default function WordCard({ word, hideTerm = false }) {
   const index = useGlossary()
   return (
-    <article className="panel word-card">
-      <div className="word-card-head">
-        <h2 className="word-term">{word.term}</h2>
-        {word.english && <span className="small muted">{word.english}</span>}
-      </div>
+    <article className="panel is-card word-card">
+      {hideTerm ? (
+        word.english && <p className="small muted">{word.english}</p>
+      ) : (
+        <div className="word-card-head">
+          <h2 className="word-term">{word.term}</h2>
+          {word.english && <span className="small muted">{word.english}</span>}
+        </div>
+      )}
       <p className="word-explanation">
         <GlossaryText text={word.explanation} exclude={word.term} />
       </p>
@@ -26,7 +31,7 @@ export default function WordCard({ word }) {
       )}
       {word.related?.length > 0 && (
         <p className="small">
-          관련 단어 ·{' '}
+          관련 단어:{' '}
           {word.related.map((r) => {
             const entry = index?.byTerm.get(r)
             return (
