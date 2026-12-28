@@ -736,7 +736,7 @@ function ProfileSections({ data, user }) {
         <div className="row-between">
           <strong>관심 종목</strong>
           <span className="small">
-            {!watch.loading && `${watchStocks.length} / 30종목 `}
+            {!watch.loading && `${watchStocks.length} / 30 `}
             <Link to="/watchlist" className="small">
               관리
             </Link>
