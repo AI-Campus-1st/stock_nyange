@@ -5,12 +5,14 @@
 // - 문항: CMP-03 문항 카드. 문항마다 선수 용어 칩 → 단어 카드 모달
 // - 마지막 문항 뒤 E05 풀이 요약 (푼 문항 수, 정답 수). [그만 풀기]·[닫기]로 도전 탭 복귀
 // - 세트 조회 GET /api/challenge/sets/{id}, 채점 POST /api/challenge/answers. 선수 용어 단어 카드는 용어 사전(GET /api/glossary)
+// - 채점 뒤 헤더 보유 코인 다시 조회 (배지 코인은 응답에 없고 서버 잔액에만 더해짐)
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import QuestionCard from '../lesson/QuestionCard.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
+import { useWallet } from '../wallet.jsx'
 import { PrereqChips, TermModal } from './PrereqTerms.jsx'
 
 /* ---------- 자료 (제목 영역 + 접을 수 있는 본문) ---------- */
@@ -90,6 +92,7 @@ function SetSummary({ set, saved }) {
 /* ---------- 풀이 흐름 ---------- */
 
 function SetFlow({ setId }) {
+  const { reload: reloadWallet } = useWallet()
   const [set, setSet] = useState(null)
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
@@ -121,7 +124,11 @@ function SetFlow({ setId }) {
   const q = questions[index]
   const last = index === questions.length - 1
 
-  const grade = (answer) => api.challengeAnswer(q.question_id, answer)
+  async function grade(answer) {
+    const graded = await api.challengeAnswer(q.question_id, answer)
+    reloadWallet()
+    return graded
+  }
 
   function next() {
     if (last) setFinished(true)
