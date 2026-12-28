@@ -27,7 +27,7 @@ export function TermModal({ term, onClose }) {
         <>
           <WordCard word={word} />
           <p className="small muted">
-            분류 · {word.subcategory ? `${word.category} > ${word.subcategory}` : word.category}
+            분류: {word.subcategory ? `${word.category} > ${word.subcategory}` : word.category}
           </p>
         </>
       ) : (

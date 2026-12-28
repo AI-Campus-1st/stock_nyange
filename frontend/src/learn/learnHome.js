@@ -41,7 +41,7 @@ export function toHomeData([d, account, challenge], sample) {
       completed: t.completed,
     },
     extra: {
-      nextTitle: x ? `${chapterName(x)} · 레슨 ${x.seq} ${x.title}` : '',
+      nextTitle: x ? `${chapterName(x)}, 레슨 ${x.seq}` : '',
       left: d.extra_remaining,
     },
     chapter: d.chapter && {

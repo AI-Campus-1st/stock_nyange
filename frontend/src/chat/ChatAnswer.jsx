@@ -5,14 +5,14 @@
 import { Link } from 'react-router-dom'
 import GlossaryText from '../components/GlossaryText.jsx'
 
-// 단어 사전 보조정보 한 줄: "영어: Exchange Rate · 분류: 금융·경제 > 환율·국제수지"
+// 단어 사전 보조정보 한 줄: "영어: Exchange Rate, 분류: 금융·경제 > 환율·국제수지"
 // - subcategory가 null이면 상위 분류까지만
 // - 같은 단어가 여러 분류로 오면 줄마다 단어를 앞에 붙여 구분 (withTerm)
 function noteLine(note, withTerm) {
   const category = note.subcategory ? `${note.category} > ${note.subcategory}` : note.category
   const parts = [`영어: ${note.english}`, `분류: ${category}`]
   if (withTerm) parts.unshift(note.term)
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 export function TermNotes({ notes }) {

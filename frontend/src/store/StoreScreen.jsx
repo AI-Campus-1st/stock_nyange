@@ -32,7 +32,7 @@ function StoreBody() {
         <span className="coin" aria-hidden="true" />
         <strong className={pop ? 'is-pop' : undefined}>{shown?.toLocaleString() ?? '-'}</strong>
         <span className="muted small">
-          (학습 {wallet?.free_coins ?? '-'} · 충전 {wallet?.paid_coins ?? '-'})
+          학습 {wallet?.free_coins ?? '-'}, 충전 {wallet?.paid_coins ?? '-'}
         </span>
         <button type="button" className="promo" onClick={() => setCharging(true)}>
           충전
@@ -70,7 +70,7 @@ function StoreBody() {
 
 export default function StoreScreen() {
   return (
-    <section className="page">
+    <section className="page page-wide">
       <div className="page-head">
         <Link to="/profile" className="back-link">
           프로필

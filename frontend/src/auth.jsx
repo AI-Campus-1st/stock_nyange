@@ -15,7 +15,7 @@ const GUEST = { nickname: null, joinedOn: null, mustChangePassword: false, secto
 
 // 서버 체험 기록 → POP-02·결과 화면에서 쓰는 모양
 function toTrialRecord(t) {
-  return t && { lesson: `${t.chapter_no}장 레슨 ${t.seq} · ${t.title}`, correct: t.correct, total: t.total, words: t.words }
+  return t && { lesson: `${t.chapter_no}장 레슨 ${t.seq}`, correct: t.correct, total: t.total, words: t.words }
 }
 
 export function AuthProvider({ children }) {

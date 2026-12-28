@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import Meta from '../components/Meta.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import useDebounced from '../hooks/useDebounced.js'
 import { useGraduated } from '../learn/graduated.jsx'
@@ -69,7 +70,7 @@ export function StockSearch({ inputRef, registered, full, search, onPick }) {
                 <button type="button" className="stock-result" disabled={done} onClick={() => pick(s)}>
                   <strong>{s.name}</strong>
                   <span className="small muted">
-                    {s.code} · {s.market}
+                    {s.code} {s.market}
                   </span>
                   {done && <span className="tag">등록됨</span>}
                 </button>
@@ -92,9 +93,7 @@ function WatchRow({ stock, onRemove, busy }) {
         <p className="list-title">
           {stock.name} {lacking && <span className="tag tag-retry">데이터 부족</span>}
         </p>
-        <p className="small muted">
-          {stock.code} · {stock.sector} · {stock.added_on} 등록
-        </p>
+        <Meta items={[stock.code, stock.sector, `${stock.added_on} 등록`]} />
         {lacking && <p className="small muted">데이터가 쌓이면 대장주 비교에 들어가요</p>}
       </div>
       <div className="watch-manage-actions">

@@ -13,6 +13,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, withDevFallback } from '../api.js'
 import { ErrorState, Loading } from '../components/StatusView.jsx'
+import Meta from '../components/Meta.jsx'
+import { IconChevron, IconSearch } from '../components/icons.jsx'
 import useDebounced from '../hooks/useDebounced.js'
 import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
@@ -21,6 +23,7 @@ import { devList, devSummary } from './devWords.js'
 import { CHAPTERS, STATUS_FILTERS, STATUS_LABEL } from './status.js'
 
 const SEARCH_DELAY_MS = 300
+const TODO_STATUS = ['retry', 'untested'] // 배지로 알릴 상태: 아직 풀 문제가 남은 단어
 
 function Summary({ summary }) {
   const items = [
@@ -30,9 +33,10 @@ function Summary({ summary }) {
     ['테스트 전', summary.untested],
   ]
   return (
-    <dl className="panel words-summary">
+    <dl className="words-summary">
       {items.map(([label, value]) => (
-        <div key={label}>
+        // 맨 앞 '배운 단어' 수만 와인색으로 강조
+        <div key={label} className={label === '배운 단어' ? 'is-key' : undefined}>
           <dt className="small muted">{label}</dt>
           <dd>{value}</dd>
         </div>
@@ -47,17 +51,28 @@ function WordRow({ word, onOpen }) {
       <button type="button" className="list-row word-row" onClick={() => onOpen(word)}>
         <div>
           <p className="list-title">
-            {word.term} <span className={`tag status-${word.status}`}>{STATUS_LABEL[word.status]}</span>
+            {word.term}{' '}
+            {/* 상태 배지는 할 일이 남은 단어에만. 맞힌 단어와 배우기 전 단어는 아래 줄에서 알 수 있음 */}
+            {TODO_STATUS.includes(word.status) && (
+              <span className={`tag status-${word.status}`}>{STATUS_LABEL[word.status]}</span>
+            )}
           </p>
           <p className="word-row-explanation small">{word.explanation}</p>
-          <p className="small muted">
-            {word.status === 'new'
-              ? `${word.chapter_no}장 레슨 ${word.lesson_seq}에서 배워요`
-              : `${word.learned_on} · ${word.chapter_no ? `${word.chapter_no}장 레슨 ${word.lesson_seq} · ` : ''}맞힘 ${word.correct_count} · 틀림 ${word.wrong_count}`}
-          </p>
+          <Meta
+            items={
+              word.status === 'new'
+                ? [`${word.chapter_no}장 레슨 ${word.lesson_seq}에서 배워요`]
+                : [
+                    word.learned_on,
+                    word.chapter_no && `${word.chapter_no}장 레슨 ${word.lesson_seq}`,
+                    `맞힘 ${word.correct_count}`,
+                    `틀림 ${word.wrong_count}`,
+                  ]
+            }
+          />
         </div>
         <span className="chevron" aria-hidden="true">
-          ›
+          <IconChevron />
         </span>
       </button>
     </li>
@@ -66,7 +81,7 @@ function WordRow({ word, onOpen }) {
 
 function WordList({ words, onOpen }) {
   return (
-    <ul className="list" aria-label="단어 목록">
+    <ul className="list is-cols" aria-label="단어 목록">
       {words.map((w) => (
         <WordRow key={`${w.term}-${w.category}`} word={w} onOpen={onOpen} />
       ))}
@@ -79,7 +94,7 @@ function WordChapter({ no, title, words, expanded, onToggle, onOpen }) {
   const bodyId = `words-ch-${no}-body`
   const learned = words.filter((w) => w.status !== 'new').length
   return (
-    <section className="panel word-chapter" aria-labelledby={`words-ch-${no}`}>
+    <section className="panel chapter-card" aria-labelledby={`words-ch-${no}`}>
       <h2 id={`words-ch-${no}`} className="section-title">
         <button type="button" className="chapter-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
           <span>{title}</span>
@@ -88,7 +103,7 @@ function WordChapter({ no, title, words, expanded, onToggle, onOpen }) {
               배운 단어 {learned} / {words.length}
             </span>
             <span className={`chevron chapter-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
-              ›
+              <IconChevron />
             </span>
           </span>
         </button>
@@ -111,15 +126,19 @@ function WordChapters({ words, onOpen }) {
   }))
   const rest = words.filter((w) => !CHAPTERS.some((c) => c.no === w.chapter_no))
   if (rest.length > 0) groups.push({ no: 0, title: '그 밖의 단어', words: rest })
-  return groups.map((g) => (
-    <WordChapter
-      key={g.no}
-      {...g}
-      expanded={openChapters.includes(g.no)}
-      onToggle={() => toggleChapter(g.no)}
-      onOpen={onOpen}
-    />
-  ))
+  return (
+    <div className="chapter-list">
+      {groups.map((g) => (
+        <WordChapter
+          key={g.no}
+          {...g}
+          expanded={openChapters.includes(g.no)}
+          onToggle={() => toggleChapter(g.no)}
+          onOpen={onOpen}
+        />
+      ))}
+    </div>
+  )
 }
 
 function WordsBody() {
@@ -166,11 +185,24 @@ function WordsBody() {
   if (!summary) return <Loading />
 
   return (
-    <>
-      <Summary summary={summary} />
-
+    // 넓은 화면에서는 맨 위 한 줄에 검색과 요약을 나란히 두고, 단어 목록은 2열
+    <div className="words-layout">
+      <div className="words-top">
+        <div className="words-search">
+          <IconSearch />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="단어 검색"
+            aria-label="단어 검색"
+            maxLength={30}
+          />
+        </div>
+        <Summary summary={summary} />
+      </div>
       {summary.learned === 0 && (
-        <div className="panel panel-soft">
+        <div className="panel block-tint">
           <p className="small">오늘의 레슨을 시작하면 배운 단어가 표시돼요</p>
           <Link to="/lesson/today" className="button primary">
             오늘의 레슨 시작
@@ -178,23 +210,15 @@ function WordsBody() {
         </div>
       )}
 
-      <div className="chips words-status" role="group" aria-label="상태">
-        {STATUS_FILTERS.map((f) => (
-          <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => setStatus(f.id)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
-      <div className="words-filters">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="단어 검색"
-          aria-label="단어 검색"
-          maxLength={30}
-        />
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
+      <div className="words-tools">
+        <div className="chips chips-scroll" role="group" aria-label="상태">
+          {STATUS_FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={status === f.id} onClick={() => setStatus(f.id)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <select className="words-sort" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
           <option value="recent">최근 배운 순</option>
           <option value="name">가나다순</option>
         </select>
@@ -211,13 +235,13 @@ function WordsBody() {
       )}
 
       {open && <WordDetailModal word={open} onClose={() => setOpen(null)} />}
-    </>
+    </div>
   )
 }
 
 export default function WordsPage() {
   return (
-    <section className="page">
+    <section className="page page-wide">
       <h1 className="visually-hidden">단어장</h1>
       <RequireLogin title="단어장">
         <WordsBody />

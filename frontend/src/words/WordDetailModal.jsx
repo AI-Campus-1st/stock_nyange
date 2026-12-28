@@ -44,7 +44,7 @@ export default function WordDetailModal({ word, onClose }) {
             {detail.status === 'retry' && <strong>다음 테스트에 나와요</strong>}
             {detail.status === 'new' && `${detail.chapter_no}장 레슨 ${detail.lesson_seq}에서 배워요`}
           </p>
-          <WordCard word={detail} />
+          <WordCard word={detail} hideTerm />
           <section aria-labelledby="word-history-title">
             <h3 id="word-history-title" className="section-title">
               테스트 기록

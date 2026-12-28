@@ -21,7 +21,7 @@ export default defineConfig({
         start_url: '/home',
         scope: '/',
         display: 'standalone',
-        // 색 체계는 흑백 + 파스텔 (styles.css). 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색
+        // 색 체계는 흰 바탕 + 와인색 (styles.css). 상태 바·시작 화면도 앱 바탕(--canvas)과 같은 흰색
         background_color: '#ffffff',
         theme_color: '#ffffff',
         icons: [
@@ -32,6 +32,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,webp,png,svg}'],
+        // 꾸미기 아이템 그림은 스토어·프로필에서 필요할 때만 내려받음 (첫 설치 용량을 늘리지 않게 제외)
+        globIgnores: ['**/mascot/items/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],

@@ -11,9 +11,11 @@ import AnalystStockModal from '../analyst/AnalystStockModal.jsx'
 import { api } from '../api.js'
 import { challengeItems } from '../challenge/challengeItems.js'
 import { useAuth } from '../auth.jsx'
-import { GoalBar, ProgressBar } from '../components/Progress.jsx'
+import { GoalPaws, ProgressBar } from '../components/Progress.jsx'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
-import { IconLock } from '../components/icons.jsx'
+import Meta from '../components/Meta.jsx'
+import { IconChart, IconChevron, IconDoc, IconLock } from '../components/icons.jsx'
+import { useGlossary } from '../glossary/glossary.js'
 import { useOpenChapters } from '../hooks/useOpenChapters.js'
 import { won } from '../graduation/RewardPickModal.jsx'
 import LearningCalendar from '../learn/LearningCalendar.jsx'
@@ -29,29 +31,60 @@ const AccountChart = lazy(() => import('../graduation/AccountChart.jsx'))
 
 /* ---------- SCR-01 학습 탭 ---------- */
 
-// SCR-01-E04 주간 목표: 냥이 인사 + "이번 주 학습 목표" + 큰 숫자 N/5일 + 5칸 막대
+// SCR-01-E04 주간 목표: 냥이 인사 + "이번 주 학습 목표" + 큰 숫자 N/5일 + 발바닥 도장 5개
 function WeeklyGoalCard({ week, lessonDone }) {
   const left = Math.max(0, week.goal - week.done)
   return (
-    <article className="panel goal-card">
+    <article className="panel is-card goal-card learn-goal">
       <div className="goal-greet">
         <img src="/icons/mascot_face.webp" alt="" width="36" height="36" />
-        <span className="small">{lessonDone ? '오늘 레슨 끝났어요냥' : '오늘도 5단어만 해요냥'}</span>
+        <span className="small">{lessonDone ? '오늘 레슨 끝났다냥' : '오늘도 5단어만 하자냥'}</span>
       </div>
-      <p className="eyebrow">이번 주 학습 목표</p>
-      <p className="goal-number">
-        {week.done}/{week.goal}일
-      </p>
-      <GoalBar done={week.done} goal={week.goal} />
-      <p className="goal-foot small">
-        <span>{week.streak > 0 ? `${week.streak}주 연속 달성 중` : '이번 주부터 시작해요'}</span>
-        <span>{left > 0 ? `${left}일 남음` : '이번 주 목표 달성'}</span>
-      </p>
+      <div className="goal-top">
+        <div>
+          <p className="eyebrow">이번 주 학습 목표</p>
+          <p className="goal-number">
+            {week.done}/{week.goal}일
+          </p>
+        </div>
+        <p className="goal-foot small">
+          <span>{week.streak > 0 ? `${week.streak}주 연속 달성 중` : '이번 주부터 시작해요'}</span>
+          <span>{left > 0 ? `${left}일 남음` : '이번 주 목표 달성'}</span>
+        </p>
+      </div>
+      <GoalPaws done={week.done} goal={week.goal} />
     </article>
   )
 }
 
-// SCR-01-E01 오늘의 레슨: 완료 전에는 주 카드, 완료 후에는 강조 없는 한 줄
+// 안내 카드 틀: 색 면 위에 글(왼쪽)과 냥이 상반신(오른쪽 아래)
+// - tone: 'block-wine'(와인색 면, 화면의 주 카드) / 'block-tint'(연한 와인색 면)
+// - children: 여는 태그와 닫는 태그 사이에 넣은 내용이 그대로 들어오는 자리
+function PromoCard({ tone = 'block-wine', className = '', children }) {
+  return (
+    <article className={`panel promo-card ${tone} ${className}`}>
+      {children}
+      <img className="promo-cat" src="/mascot/mascot_full.webp" alt="" />
+    </article>
+  )
+}
+
+// 오늘 배울 단어 목록: 단어와 쉬운 풀이 한 줄. 풀이는 용어 사전에서 찾고, 없거나 불러오기 전이면 단어만 표시
+function TodayWords({ words }) {
+  const index = useGlossary()
+  return (
+    <ol className="today-words" aria-label="오늘 배울 단어">
+      {words.map((w) => (
+        <li key={w}>
+          <strong>{w}</strong>
+          <span className="small">{index?.byTerm.get(w)?.explanation}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// SCR-01-E01 오늘의 레슨: 완료 전에는 큰 제목 + 단어 목록 + 넓은 버튼, 완료 후에는 강조 없는 한 줄
 function TodayLessonCard({ lesson, trial }) {
   if (lesson.completed && !trial) {
     return (
@@ -61,22 +94,31 @@ function TodayLessonCard({ lesson, trial }) {
       </article>
     )
   }
-  return (
-    <article className="panel block block-lime lesson-card">
-      <p className="eyebrow">{trial ? '체험 레슨 · 1장 주식' : `${lesson.chapter} · 레슨 ${lesson.no}`}</p>
-      <p className="lesson-card-title">{trial ? '1장 첫 레슨을 체험해 보세요' : lesson.title}</p>
-      {trial ? (
+  if (trial) {
+    return (
+      <PromoCard>
+        <p className="eyebrow">체험 레슨</p>
+        <p className="lesson-card-title">1장 주식 첫 레슨</p>
         <p className="small">1번만 할 수 있어요. 로그인하면 진도와 단어장이 저장돼요</p>
-      ) : (
-        <>
-          <ul className="word-chips" aria-label="오늘 배울 단어">
-            {lesson.words.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-          <p className="small">테스트 {lesson.words.length}문제 · 다시 나오는 단어 {lesson.retryCount}개</p>
-        </>
-      )}
+        <Link to="/lesson/today" className="button primary">
+          시작하기
+        </Link>
+      </PromoCard>
+    )
+  }
+  return (
+    <article className="lesson-today">
+      <div>
+        <p className="eyebrow">
+          {lesson.chapter}, 레슨 {lesson.no}
+        </p>
+        <p className="lesson-card-title">오늘 배울 단어 {lesson.words.length}개</p>
+      </div>
+      <TodayWords words={lesson.words} />
+      <p className="small muted">
+        카드를 본 뒤 테스트 {lesson.words.length}문제
+        {lesson.retryCount > 0 && `, 다시 나오는 단어 ${lesson.retryCount}개`}
+      </p>
       <Link to="/lesson/today" className="button primary">
         시작하기
       </Link>
@@ -88,24 +130,24 @@ function TodayLessonCard({ lesson, trial }) {
 // - record: 마친 체험 기록 (auth.jsx trialRecord: { lesson: 'N장 레슨 N · 제목', correct, total, words })
 function TrialDoneCard({ record }) {
   return (
-    <article className="panel block block-lime lesson-card">
+    <PromoCard>
       <p className="eyebrow">체험 완료</p>
       <p className="lesson-card-title">체험을 마쳤어요. 로그인하면 다음 레슨이 열려요</p>
       <p className="small">
-        {record.lesson} · 테스트 {record.correct}/{record.total} 맞힘
+        {record.lesson}, 테스트 {record.total}문제 중 {record.correct}문제 맞힘
       </p>
       <Link to="/account?auth=login" className="button primary">
         로그인 / 가입
       </Link>
-    </article>
+    </PromoCard>
   )
 }
 
 // SCR-01-E02 추가 학습: 오늘의 레슨을 마친 뒤에만 표시 (주 카드)
 function ExtraLessonCard({ extra }) {
   return (
-    <article className="panel block block-lime lesson-card">
-      <p className="eyebrow">추가 학습 · 오늘 {extra.left}/4회 남음</p>
+    <PromoCard>
+      <p className="eyebrow">오늘 추가 학습 {extra.left}/4회 남음</p>
       {extra.left > 0 ? (
         <>
           <p className="lesson-card-title">{extra.nextTitle}</p>
@@ -116,14 +158,14 @@ function ExtraLessonCard({ extra }) {
       ) : (
         <p className="lesson-card-title">오늘 학습을 모두 마쳤어요. 내일 다시 만나요</p>
       )}
-    </article>
+    </PromoCard>
   )
 }
 
 // SCR-01-E05 챕터 진도: 그 장 레슨 단어 중 맞힌 단어 수 (단어마다 테스트 1번)
 function ChapterProgressCard({ chapter }) {
   return (
-    <article className="panel">
+    <article className="panel learn-chapter">
       <div className="row-between">
         <strong>{chapter.name}</strong>
         <span className="small">
@@ -138,49 +180,54 @@ function ChapterProgressCard({ chapter }) {
 // SCR-01-E03 수료 후 카드 (E05 아래, 남은 레슨이 없을 때만)
 // - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형 중 예상 정답 확률이 목표에 가장 가까운 것, 모두 풀었으면 정답률이 가장 낮은 것
 //   - 추천할 문제가 없거나 불러오지 못했으면 도전 탭으로 안내
-function GraduatedCard({ info }) {
+// - main: 화면의 주 카드인지. 추가 학습 카드(와인색)가 함께 보이면 연한 색으로 표시
+function GraduatedCard({ info, main }) {
   const pick = info.challenge
   return (
-    <article className="panel block block-lime lesson-card">
-      <p className="eyebrow">수료 후 학습 · 추천 도전 문제</p>
+    <PromoCard tone={main ? 'block-wine' : 'block-tint'} className="learn-graduated">
+      <p className="eyebrow">추천 도전 문제</p>
       {pick ? (
         <>
           <p className="lesson-card-title">{pick.title}</p>
-          <p className="small">
-            {pick.chapter}장 · {pick.kind} · {pick.meta} ·{' '}
-            {pick.reason === 'new' ? '아직 풀지 않았어요' : `정답률 ${pick.correct_rate}%로 가장 낮아요`}
-          </p>
+          <Meta
+            className="small"
+            items={[
+              `${pick.chapter}장 ${pick.kind}`,
+              pick.meta,
+              pick.reason === 'new' ? '아직 풀지 않았어요' : `정답률 ${pick.correct_rate}%로 가장 낮아요`,
+            ]}
+          />
           <Link to={pick.to} className="button primary">
             풀기
           </Link>
         </>
       ) : (
         <>
-          <p className="lesson-card-title">배운 단어를 실제 자료로 확인해 보세요</p>
+          <p className="lesson-card-title">배운 단어로 실제 자료 문제 풀기</p>
           <Link to="/challenge" className="button primary">
             도전 탭으로
           </Link>
         </>
       )}
-    </article>
+    </PromoCard>
   )
 }
 
 // SCR-01-E06 모의 계좌·관심 종목 카드 (수료 후 남은 레슨이 없을 때만, E03 아래)
 // - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
 // - 두 버튼 모두 프로필 화면(SCR-08)으로 이동
-// - 바탕은 연보라(block-lilac), 버튼은 검은색(primary). 위 추천 카드(연두)와 구분
+// - 바탕은 흰색, 버튼은 테두리만. 위 추천 카드의 주 버튼과 구분
 function GraduatedLinksCard({ info }) {
   const account = info.account?.stock ? info.account : null
   return (
-    <article className="panel block block-lilac">
-      <p className="eyebrow">내 계좌·관심 종목</p>
+    <article className="panel learn-graduated">
+      <p className="eyebrow">내 계좌와 관심 종목</p>
       <div className="actions">
-        <Link to="/profile" className="button primary">
+        <Link to="/profile" className="button">
           모의 계좌
           {account && ` ${account.stock} ${account.returnPct > 0 ? '+' : ''}${account.returnPct}%`}
         </Link>
-        <Link to="/profile" className="button primary">
+        <Link to="/profile" className="button">
           관심 종목
         </Link>
       </div>
@@ -208,24 +255,31 @@ export function LearnPage() {
 
   // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도 → (수료 후 남은 레슨이 없을 때만) E03 → E06
   // 레슨은 수료 여부와 관계없이 하나씩 계속 나옴
+  // 넓은 화면에서는 왼쪽(레슨·수료 후 카드)과 오른쪽(목표·진도·랭킹) 2열. 좁은 화면의 순서는 CSS order로 맞춤 (.learn-layout)
   return (
-    <section className="page">
+    <section className="page page-wide">
       <h1 className="visually-hidden">학습</h1>
-      <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
-      {data.todayLesson ? (
-        <TodayLessonCard lesson={data.todayLesson} />
-      ) : (
-        <Empty title="지금 나올 레슨이 없어요" hint="틀린 단어와 복습할 단어는 다음에 다시 나와요" />
-      )}
-      {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
-      {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
-      {data.graduated && !data.lessonsLeft && (
-        <>
-          <GraduatedCard info={data.afterGraduation} />
-          <GraduatedLinksCard info={data.afterGraduation} />
-        </>
-      )}
-      <LeaderboardCard board="learn" />
+      <div className="learn-layout">
+        <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
+        <div className="learn-main">
+          {data.todayLesson ? (
+            <TodayLessonCard lesson={data.todayLesson} />
+          ) : (
+            <Empty title="지금 나올 레슨이 없어요" hint="틀린 단어와 복습할 단어는 다음에 다시 나와요" />
+          )}
+          {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
+          {data.graduated && !data.lessonsLeft && (
+            <>
+              <GraduatedCard info={data.afterGraduation} main={!data.todayLesson?.completed} />
+              <GraduatedLinksCard info={data.afterGraduation} />
+            </>
+          )}
+        </div>
+        <div className="learn-side">
+          {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
+          <LeaderboardCard board="learn" className="learn-rank" />
+        </div>
+      </div>
     </section>
   )
 }
@@ -279,7 +333,7 @@ function BadgePanel({ badges }) {
         <span className="chapter-toggle-meta">
           {count}
           <span className={`chevron chapter-chevron${open ? ' is-open' : ''}`} aria-hidden="true">
-            ›
+            <IconChevron />
           </span>
         </span>
       </button>
@@ -329,7 +383,7 @@ function ChallengeChapter({ ch, expanded, onToggle }) {
   const items = challengeItems(ch)
   const bodyId = `challenge-ch-${ch.chapter_no}-body`
   return (
-    <section className="list-section" aria-labelledby={`challenge-ch-${ch.chapter_no}`}>
+    <section className="panel chapter-card" aria-labelledby={`challenge-ch-${ch.chapter_no}`}>
       <h2 id={`challenge-ch-${ch.chapter_no}`} className="section-title">
         <button type="button" className="chapter-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={onToggle}>
           <span>
@@ -338,30 +392,32 @@ function ChallengeChapter({ ch, expanded, onToggle }) {
           <span className="chapter-toggle-meta">
             <span className="small muted">{items.length}개</span>
             <span className={`chevron chapter-chevron${expanded ? ' is-open' : ''}`} aria-hidden="true">
-              ›
+              <IconChevron />
             </span>
           </span>
         </button>
       </h2>
       {expanded && (
         <div id={bodyId}>
-          <ul className="list">
+          <ul className="list is-cols">
             {items.map((item) => {
               const body = (
                 <>
+                  {/* 종류 아이콘: 자료 세트는 문서, 실데이터 유형은 차트 */}
+                  <span className={item.kind === '자료 세트' ? 'kind-tile' : 'kind-tile is-data'} aria-hidden="true">
+                    {item.kind === '자료 세트' ? <IconDoc /> : <IconChart />}
+                  </span>
                   <div>
-                    <p className="list-title">
-                      <span className="tag">{item.kind}</span> {item.title}
-                    </p>
-                    <p className="small muted">
-                      {item.meta} · 푼 수 {item.solved}
-                      {item.correct_rate != null && ` · 정답률 ${item.correct_rate}%`}
-                    </p>
+                    <p className="kind-label">{item.kind}</p>
+                    <p className="list-title">{item.title}</p>
+                    <Meta
+                      items={[item.meta, `푼 수 ${item.solved}`, item.correct_rate != null && `정답률 ${item.correct_rate}%`]}
+                    />
                   </div>
                   {/* › 는 누를 수 있는 행(자료 세트, 문항이 있는 실데이터 유형)에만 */}
                   {item.to && (
                     <span className="chevron" aria-hidden="true">
-                      ›
+                      <IconChevron />
                     </span>
                   )}
                 </>
@@ -406,26 +462,29 @@ function ChallengeBody() {
 
   return (
     <>
-      <p className="muted">배운 단어를 실제 뉴스·공시·차트로 확인해 보세요</p>
-      <LeaderboardCard board="challenge" />
-
+      <p className="lead">실제 뉴스, 공시, 차트로 배운 단어를 확인해요</p>
+      <LeaderboardCard board="challenge" className="is-wide" />
       {error && <ErrorState message={error.message} onRetry={() => setReload((n) => n + 1)} />}
       {!error && !types && <Loading />}
-      {types?.chapters.map((ch) => (
-        <ChallengeChapter
-          key={ch.chapter_no}
-          ch={ch}
-          expanded={openChapters.includes(ch.chapter_no)}
-          onToggle={() => toggleChapter(ch.chapter_no)}
-        />
-      ))}
+      {types && (
+        <div className="chapter-list">
+          {types.chapters.map((ch) => (
+            <ChallengeChapter
+              key={ch.chapter_no}
+              ch={ch}
+              expanded={openChapters.includes(ch.chapter_no)}
+              onToggle={() => toggleChapter(ch.chapter_no)}
+            />
+          ))}
+        </div>
+      )}
     </>
   )
 }
 
 export function ChallengePage() {
   return (
-    <section className="page">
+    <section className="page page-wide">
       <h1 className="visually-hidden">도전</h1>
       <RequireLogin title="도전">
         <ChallengeBody />
@@ -481,7 +540,7 @@ function LessonLogPanel({ first, hasMore }) {
       >
         <strong>레슨 기록</strong>
         <span className={`chevron chapter-chevron${open ? ' is-open' : ''}`} aria-hidden="true">
-          ›
+          <IconChevron />
         </span>
       </button>
       {open && (
@@ -490,10 +549,7 @@ function LessonLogPanel({ first, hasMore }) {
           <ul className="log">
             {logs.map((l, i) => (
               <li key={i} className="row-between small">
-                <span>
-                  {l.date} · {l.lesson} · {l.kind}
-                  {l.retry > 0 && ` · 다시 나온 단어 ${l.retry}`}
-                </span>
+                <Meta className="" items={[l.date, l.lesson, l.kind, l.retry > 0 && `다시 나온 단어 ${l.retry}`]} />
                 <span>
                   {l.score} / {l.total ?? 5}
                 </span>
@@ -540,14 +596,15 @@ function AccountPanel({ account }) {
         <strong>모의 계좌</strong>
         <span className="small">기준일 {account.baseDate}</span>
       </div>
-      <p className="small">
-        {account.stock} {account.shares.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주 · 평가금액{' '}
-        {won(account.value)} · {account.returnPct > 0 ? '+' : ''}
-        {account.returnPct}%
-      </p>
-      <p className="small muted">
-        {account.grantedOn} 지급 · 가상 지급 금액 {won(account.grantAmount)}
-      </p>
+      <Meta
+        className="small"
+        items={[
+          `${account.stock} ${account.shares.toLocaleString('ko-KR', { maximumFractionDigits: 6 })}주`,
+          `평가금액 ${won(account.value)}`,
+          `${account.returnPct > 0 ? '+' : ''}${account.returnPct}%`,
+        ]}
+      />
+      <Meta items={[`${account.grantedOn} 지급`, `가상 지급 금액 ${won(account.grantAmount)}`]} />
       <Suspense fallback={<Loading lines={2} />}>
         <AccountChart prices={account.prices} stock={account.stock} />
       </Suspense>
@@ -589,7 +646,7 @@ function SectorCard() {
         <p className="small">
           {d.sector_name ?? '아직 고르지 않았어요'}
           {d.personal_sector && d.personal_sector !== d.sector_name && (
-            <span className="muted"> · 최근 관심: {d.personal_sector}</span>
+            <span className="muted"> (최근 관심: {d.personal_sector})</span>
           )}
         </p>
       )}
@@ -608,14 +665,13 @@ function SectorCard() {
 }
 
 function ProfileBody() {
-  const { user } = useAuth()
   const { data, loading, error, reload } = useProfileData(true)
   if (loading) return <Loading lines={4} />
   if (error) return <ErrorState message={error} onRetry={reload} />
-  return <ProfileSections data={data} user={user} />
+  return <ProfileSections data={data} />
 }
 
-function ProfileSections({ data, user }) {
+function ProfileSections({ data }) {
   const p = data.profile
   const graduated = data.graduated
   const watch = useWatchSummary(graduated)
@@ -632,13 +688,13 @@ function ProfileSections({ data, user }) {
   const sections = {
     sector: <SectorCard />,
     store: (
-      <Link to="/store" className="panel block block-lilac panel-link store-card">
-        <span aria-hidden="true">
-          <MascotAvatar equipped={equipped} width={48} />
+      <Link to="/store" className="panel block-tint panel-link store-card">
+        <span className="store-cat" aria-hidden="true">
+          <MascotAvatar equipped={equipped} width={92} />
         </span>
         <div>
           <strong className="panel-title">냥이 꾸미기</strong>
-          <p className="small">{user?.nickname}의 냥이에게 옷과 소품을 입혀 보세요</p>
+          <p className="small">옷과 소품, 배경을 바꿀 수 있어요</p>
         </div>
       </Link>
     ),
@@ -647,7 +703,7 @@ function ProfileSections({ data, user }) {
         <div className="row-between">
           <strong>Lv.{p.level}</strong>
           <span className="small">
-            이번 주 {data.week.done}/{data.week.goal}일 · {data.week.streak}주 연속
+            이번 주 {data.week.done}/{data.week.goal}일, {data.week.streak}주 연속
           </span>
         </div>
         {p.xpPct == null ? (
@@ -655,7 +711,7 @@ function ProfileSections({ data, user }) {
         ) : (
           <ProgressBar value={p.xpPct} total={100} label="다음 레벨까지 경험치" />
         )}
-        <p className="small muted">최근 배지 · {p.recentBadge ?? '아직 없어요'}</p>
+        <p className="small muted">최근 배지: {p.recentBadge ?? '아직 없어요'}</p>
       </article>
     ),
     chapters: (
@@ -676,7 +732,7 @@ function ProfileSections({ data, user }) {
                 <>
                   <ProgressBar value={c.correct} total={c.total} label={`${c.no}장 진도`} />
                   <p className="small muted">
-                    완료 레슨 {c.lessonsDone}개 · {STATUS_LABEL[c.status]}
+                    완료 레슨 {c.lessonsDone}개, {STATUS_LABEL[c.status]}
                   </p>
                 </>
               )}
@@ -734,14 +790,14 @@ function ProfileSections({ data, user }) {
           </span>
         </div>
         {watch.loading && <Loading lines={2} />}
-        {watch.error && <p className="small muted">관심 종목을 불러오지 못했어요 · {watch.error}</p>}
+        {watch.error && <p className="small muted">관심 종목을 불러오지 못했어요. {watch.error}</p>}
         <ul className="watch-list">
           {watchStocks.map((s) => (
             <li key={s.code} className="watch-item">
               <button type="button" className="watch-row" onClick={() => setOpenStock(s)}>
                 <strong>{s.name}</strong>
                 <span className="small muted">
-                  {s.code} · {s.sector}
+                  {s.code} {s.sector}
                 </span>
                 {trendLine(s) && <span className="small">{trendLine(s)}</span>}
               </button>
@@ -767,8 +823,9 @@ function ProfileSections({ data, user }) {
 
   const order = graduated ? ORDER_AFTER : ORDER_BEFORE
 
+  // 넓은 화면에서는 2단으로 나눠 배치. 위에서 아래, 왼쪽 단에서 오른쪽 단 순서 (CSS .sections)
   return (
-    <>
+    <div className="sections">
       {order.map((id) => {
         const dim = graduated && !ALWAYS_HIGHLIGHT.includes(id)
         return (
@@ -778,13 +835,13 @@ function ProfileSections({ data, user }) {
         )
       })}
       {openStock && <AnalystStockModal stock={openStock} onClose={() => setOpenStock(null)} />}
-    </>
+    </div>
   )
 }
 
 export function ProfilePage() {
   return (
-    <section className="page">
+    <section className="page page-wide">
       <h1 className="page-title">프로필</h1>
       <RequireLogin title="프로필">
         <ProfileBody />

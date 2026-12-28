@@ -10,14 +10,15 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../api.js'
+import Meta from '../components/Meta.jsx'
 import { ErrorState, Loading, Locked } from '../components/StatusView.jsx'
 import TermTip from '../components/TermTip.jsx'
 import { useGraduated } from '../learn/graduated.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { SIMILAR_THRESHOLD, devPeers } from './devPeers.js'
 
-// 선 색: 종목은 1번(파랑), 대장주는 순서대로 2~4번. 색은 종목을 따라가며 순위로 다시 칠하지 않음
-const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600']
+// 선 색: 종목은 1번(와인색), 대장주는 순서대로 2~4번. 색은 종목을 따라가며 순위로 다시 칠하지 않음
+const COLORS = ['#9c3347', '#2a78d6', '#c98500', '#1baf7a']
 const PERIOD_LABEL = { '1m': '1개월', '6m': '6개월' }
 
 // E05 용어 풀이 (용어 사전 API 연동 전. "업종 흐름"·"매출 성장률"은 용어 사전에 없어 화면용 풀이)
@@ -153,7 +154,7 @@ function CompareTables({ data }) {
     <>
       <div className="table-scroll">
         <table className="peers-table">
-          <caption className="small">주가 수익률 · {data.base_date} 기준</caption>
+          <caption className="small">주가 수익률 ({data.base_date} 기준)</caption>
           <thead>
             <tr>
               <th scope="col">종목</th>
@@ -183,7 +184,7 @@ function CompareTables({ data }) {
       ) : (
         <div className="table-scroll">
           <table className="peers-table">
-            <caption className="small">재무비율 · {year ? `${year}년 사업보고서` : '사업보고서'} 기준</caption>
+            <caption className="small">재무비율 ({year ? `${year}년 사업보고서` : '사업보고서'} 기준)</caption>
             <thead>
               <tr>
                 <th scope="col">종목</th>
@@ -256,9 +257,7 @@ function PeersBody({ code }) {
       {/* E01 종목 헤더 */}
       <header className="peers-header">
         <h1 className="page-title">{stock.name}</h1>
-        <p className="small muted">
-          {stock.code} · {stock.market} · {tip('업종')} {stock.sector}
-        </p>
+        <Meta items={[stock.code, stock.market, <>{tip('업종')} {stock.sector}</>]} />
         <p className="small muted">시세 {data.base_date} 기준</p>
       </header>
 
@@ -271,9 +270,9 @@ function PeersBody({ code }) {
       )}
 
       {/* E02 한 줄 안내 */}
-      <article className="panel block block-cream">
+      <article className="panel block-tint">
         <p className="eyebrow">
-          {tip('업종 대장주')} {data.leaders.map((l) => l.name).join(' · ')}
+          {tip('업종 대장주')}: {data.leaders.map((l) => l.name).join(', ')}
         </p>
         <Summary name={stock.name} period={period} c={data.comparison[period]} />
         {data.comparison[period].leaders_used < data.leaders.length && (

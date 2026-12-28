@@ -48,7 +48,7 @@ function GraduationBody({ info }) {
   return (
     <>
       {/* E01 수료 배지 */}
-      <article className="panel block block-lime graduation-card">
+      <article className="panel block-wine graduation-card">
         <img src="/icons/mascot_face.webp" alt="" width="72" height="72" />
         <p className="eyebrow">1~3장 레슨 모두 완료</p>
         <h1 className="page-title">수료했어요</h1>

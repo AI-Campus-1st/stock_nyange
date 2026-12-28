@@ -5,6 +5,7 @@
 // - 처음 달은 프로필 화면이 함께 불러온 GET /api/me/learning의 calendar(이번 달). 다른 달은 ?month=YYYY-MM로 다시 조회
 import { useState } from 'react'
 import { api } from '../api.js'
+import { IconChevron } from '../components/icons.jsx'
 
 const WEEK_DAYS = ['월', '화', '수', '목', '금', '토', '일']
 
@@ -57,7 +58,7 @@ export default function LearningCalendar({ initial }) {
     <div className="calendar">
       <div className="calendar-head">
         <button type="button" className="small-button" onClick={() => go(-1)} disabled={busy} aria-label="이전 달">
-          ‹
+          <IconChevron className="is-back" />
         </button>
         <strong aria-live="polite">{monthLabel(cal.month)}</strong>
         <button
@@ -67,7 +68,7 @@ export default function LearningCalendar({ initial }) {
           disabled={busy || cal.month >= latest}
           aria-label="다음 달"
         >
-          ›
+          <IconChevron />
         </button>
       </div>
       {error && <p className="notice error small">{error}</p>}

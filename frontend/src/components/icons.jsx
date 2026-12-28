@@ -11,6 +11,15 @@ const base = {
   'aria-hidden': true,
 }
 
+// 오른쪽 꺾쇠: 누르면 이동하는 행, 접고 펼치는 제목 (방향은 CSS로 돌림)
+export function IconChevron(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  )
+}
+
 export function IconHome(props) {
   return (
     <svg {...base} {...props}>
@@ -122,6 +131,45 @@ export function IconClose(props) {
   return (
     <svg {...base} {...props}>
       <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  )
+}
+
+// 검색 칸 앞 돋보기
+export function IconSearch(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </svg>
+  )
+}
+
+// 카드 오른쪽 아래 이동 화살표
+export function IconArrow(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  )
+}
+
+// 도전 목록: 자료 세트(글이 있는 문서)
+export function IconDoc(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M9 11h6M9 15h6" />
+    </svg>
+  )
+}
+
+// 도전 목록: 실데이터 유형(꺾은선 차트)
+export function IconChart(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 4v16h16" />
+      <path d="M8 15l3.5-4 3 2.5L20 7" />
     </svg>
   )
 }

@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { Empty, ErrorState, Loading, Locked } from '../components/StatusView.jsx'
+import Meta from '../components/Meta.jsx'
+import { IconChevron } from '../components/icons.jsx'
 import useOnline from '../hooks/useOnline.js'
 import { useGraduated } from '../learn/graduated.jsx'
 import RequireLogin from '../pages/RequireLogin.jsx'
@@ -59,9 +61,11 @@ function HeadlineCard({ summary, isSample, onOpen }) {
   return (
     <button type="button" className="headline-card" onClick={onOpen}>
       <span className="eyebrow">애널리스트 한 줄 요약{isSample && ' (예시)'}</span>
-      <strong className="headline-text">{summary.headline}</strong>
+      <strong className="headline-text">
+        {summary.headline} <IconChevron />
+      </strong>
       <span className="small muted">
-        AI가 증권사 의견을 요약했어요 · {summary.generated_on} <span aria-hidden="true">›</span>
+        AI가 증권사 의견을 요약했어요 <span className="nowrap">({summary.generated_on})</span>
       </span>
     </button>
   )
@@ -83,9 +87,15 @@ function PostCard({ post }) {
           {post.title} <StatusTag item={post} />
         </p>
         <p className="post-body small">{post.body}</p>
-        <p className="post-meta author-line small muted">
-          <Author item={post} /> · {relativeTime(post.created_at)} · 좋아요 {post.like_count} · 댓글 {post.comment_count}
-        </p>
+        <Meta
+          className="author-line small muted"
+          items={[
+            <Author item={post} />,
+            relativeTime(post.created_at),
+            `좋아요 ${post.like_count}`,
+            `댓글 ${post.comment_count}`,
+          ]}
+        />
       </Link>
     </li>
   )
@@ -196,7 +206,7 @@ function Board({ analyst, onOpenAnalyst }) {
 
   return (
     <>
-      <div className="chips" role="group" aria-label="게시판 전환">
+      <div className="chips chips-scroll" role="group" aria-label="게시판 전환">
         {BOARDS.map((b) => (
           <button key={b.id} type="button" aria-pressed={board === b.id} onClick={() => openBoard(b.id)}>
             {b.label}
@@ -214,14 +224,14 @@ function Board({ analyst, onOpenAnalyst }) {
         <>
           <p className="small muted">종목 매수·매도 권유, 홍보 글은 게시되지 않아요</p>
           <div className="row-between">
-            <div className="chips sort-chips" role="group" aria-label="정렬">
+            <span className="small muted">{sort === 'popular' ? '최근 1개월, 좋아요 많은 순' : '전체 기간, 최신순'}</span>
+            <select className="plain-select" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
               {SORTS.map((s) => (
-                <button key={s.id} type="button" aria-pressed={sort === s.id} onClick={() => setSort(s.id)}>
+                <option key={s.id} value={s.id}>
                   {s.label}
-                </button>
+                </option>
               ))}
-            </div>
-            <span className="small muted">{sort === 'popular' ? '최근 1개월 · 좋아요순' : '전체 기간'}</span>
+            </select>
           </div>
         </>
       )}
@@ -237,7 +247,7 @@ function Board({ analyst, onOpenAnalyst }) {
           title={
             board === 'mine'
               ? '아직 쓴 글이 없어요'
-              : `${stock ? `${stock.name}에 ` : ''}아직 글이 없어요. 첫 글을 남겨 보세요`
+              : `${stock ? `${stock.name}에 ` : ''}아직 글이 없어요`
           }
         />
       ) : (
@@ -279,42 +289,38 @@ function AnalystView({ analyst }) {
     <>
       {/* E09 안내·출처: 의견이 없어도 유지 */}
       <p className="notice warn small">
-        증권사 의견이며 투자 권유가 아니에요 · 출처: 미래에셋증권 리서치 리포트{isSample && ' · 개발 모드 예시'}
+        증권사 의견이며 투자 권유가 아니에요. 출처: 미래에셋증권 리서치 리포트{isSample && ' (개발 모드 예시)'}
       </p>
 
       {/* E10 업계 분석 요약: 요약본 없으면 숨김. 문장은 줄바꿈으로 구분되어 옴 */}
       {summary && (
-        <article className="panel block block-lilac">
+        <article className="panel block-tint">
           <p className="eyebrow">업계 분석 요약</p>
           {summary.text.split('\n').map((line) => (
             <p key={line} className="summary-line">
               {line}
             </p>
           ))}
-          <p className="small muted">AI가 증권사 의견을 요약했어요 · {summary.generated_on}</p>
+          <p className="small muted">AI가 증권사 의견을 요약했어요 <span className="nowrap">({summary.generated_on})</span></p>
         </article>
       )}
 
       {sectors.length === 0 ? (
         <Empty title="아직 수집된 의견이 없어요" />
       ) : (
-        <ul className="sector-list">
+        <ul className="sector-list" aria-label={`업종별 의견, 기준일 ${asOf}`}>
+          <li className="sector-date small muted" aria-hidden="true">
+            기준일 {asOf}
+          </li>
           {sectors.map((s) => (
-            <li key={s.sector} className="panel">
-              <div className="row-between">
-                <strong className="panel-title">{s.sector}</strong>
-                <span className="small muted">기준일 {asOf}</span>
-              </div>
-              <p className="small">
-                비중확대 {s.counts['비중확대'] ?? 0} · 중립 {s.counts['중립'] ?? 0} · 비중축소 {s.counts['비중축소'] ?? 0}
-              </p>
+            <li key={s.sector} className="sector-row">
+              <strong className="panel-title">{s.sector}</strong>
+              <Meta className="small" items={['비중확대', '중립', '비중축소'].map((k) => `${k} ${s.counts[k] ?? 0}`)} />
               <ul className="opinion-list">
                 {s.opinions.map((o) => (
                   <li key={o.broker} className="row-between small">
                     <span>{o.broker}</span>
-                    <span>
-                      <strong>{o.opinion}</strong> · {o.published_at}
-                    </span>
+                    <Meta className="" items={[<strong>{o.opinion}</strong>, o.published_at]} />
                   </li>
                 ))}
               </ul>
