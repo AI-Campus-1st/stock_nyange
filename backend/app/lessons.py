@@ -517,6 +517,16 @@ def review_lesson(db: Session, user_id: int, lesson_id: int, round_no: int | Non
     return LessonCards(**cards_of(db, progress, lesson, list(done[-1].question_ids)))
 
 
+def lessons_done_on(db: Session, user_id: int, day: date) -> list[tuple[int, LessonCards]]:
+    '''그날 완료한 레슨의 (회차, 카드). 추가 학습과 반복 레슨도 포함하며 완료한 순서'''
+    progress = Progress(db, user_id)
+    lessons = {lesson.lesson_id: lesson for lesson in progress.lessons}
+    done = sorted((p for p in progress.sessions
+                   if p.learned_on == day and p.completed_at is not None and p.lesson_id in lessons),
+                  key=lambda p: p.completed_at)
+    return [(p.round_no, LessonCards(**cards_of(db, progress, lessons[p.lesson_id], list(p.question_ids)))) for p in done]
+
+
 def week_of(db: Session, user_id: int, progress: Progress, today: date) -> Week:
     monday = today - timedelta(days=today.weekday())
     done_days = {p.learned_on for p in progress.sessions

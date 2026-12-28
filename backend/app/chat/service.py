@@ -2,6 +2,8 @@
 
 1. 문제 풀이 중이면 409 QUIZ_IN_PROGRESS, 하루 요청 수 초과면 429 RATE_LIMITED
 2. 용어 사전 1단계: 뜻만 묻는 질문이고 단어가 사전에 있으면 LLM 없이 사전 뜻풀이로 답함 (glossary.py)
+   - 오늘 배운 내용을 묻는 질문이면 분류·검색 없이 오늘 완료한 레슨의 단어와 뜻풀이를 LLM이 요약 (_today_answer, #567)
+     - LLM 요약에 실패하면 단어와 뜻풀이 목록, 완료한 레슨이 없으면 고정 안내
 3. 질문 분류(LLM): 잡담은 차단, 앱 사용법은 고정 안내, 금융 질문은 검색으로 진행. 매매 권유는 정규식으로도 확인
 4. 다시 쓴 검색 질문과 원래 질문을 임베딩 → public_docs 검색 후 합침 → 유사도 기준 이상만 남기고 재정렬. 근거로 뽑힌 공시는 그 공시의 머리 청크(결정 요약)를 앞에 함께 넣음. 질문에 든 사전 단어의 문서를 앞에 추가 (2단계)
    - 사실 질문이면 사전 문서를 넣지 않고 검색 결과의 사전 문서도 뺌
@@ -34,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from app.chat import glossary, prompts, state
 from app.chat.persona import apply_nyang
-from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, parse_route
+from app.chat.guard import MAX_QUESTION_CHARS, alias_code, is_stock_code, is_today_summary, parse_route
 from app.chat.llm import LLMClient, LLMUnavailable
 from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_FOLLOWUPS, MAX_MATCHED_PRESS, RECENT_PATTERN, SEARCH_LIMIT, SOURCE_LABELS, Retriever,
                                 append_new, asks_any_kind, context_block, is_official, merge_glossary,
@@ -43,6 +45,7 @@ from app.chat.retrieval import (MAX_CORP_KEYWORD, MAX_DISCLOSURES_NO_CORP, MAX_F
 from app.config import get_settings
 from app.errors import AppError
 from app.learn import today_kst
+from app.lessons import lessons_done_on
 from app.sectors import add_signals, sectors_of_stocks
 from app.skill import DEFAULT_RATING, user_rating
 
@@ -88,6 +91,8 @@ def ask(db: Session, request: Request, user_id: int, question: str, llm: LLMClie
     try:
         if web_search:
             result = _web_answer(question, llm, rating)
+        elif is_today_summary(question):
+            result = _today_answer(db, user_id, llm, rating)
         else:
             result = _answer(question, context, user_id, llm, retriever, settings.rag_min_score, rating)
     except LLMUnavailable as exc:
@@ -284,6 +289,27 @@ def _glossary_result(rows: list[dict]) -> ChatResult:
             'publisher': LEARNING_PUBLISHER, 'published_at': (updated or state.now_utc()).date().isoformat(),
             'url': f'/glossary/{term}'}
     return ChatResult(glossary.glossary_answer(rows), 'answer', [card], term_notes=glossary.term_notes(rows))
+
+
+def _today_answer(db: Session, user_id: int, llm: LLMClient, rating: float) -> ChatResult:
+    '''오늘 완료한 레슨의 단어를 LLM이 요약. 출처 카드는 레슨마다 1장 (다시 보기 링크)'''
+    today = today_kst()
+    lessons = lessons_done_on(db, user_id, today)
+    words = list(dict.fromkeys((w.term, w.explanation) for _, lesson in lessons for w in lesson.words))
+    if not words:
+        return ChatResult(prompts.TODAY_EMPTY_MESSAGE, 'app_help')
+    listing = '\n'.join(f'- {term}: {explanation}' for term, explanation in words)
+    try:
+        raw = llm.complete_json(prompts.with_depth(prompts.TODAY_SYSTEM, rating),
+                                [{'role': 'user', 'content': f'[오늘 배운 단어]\n{listing}'}], ANSWER_TOKENS)
+    except LLMUnavailable:
+        raw = {}  # 뜻풀이는 이미 있으므로 503 대신 목록으로 답함
+    answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
+    cards = [{'n': n, 'source_type': 'lesson', 'label': SOURCE_LABELS['lesson'],
+              'title': f'{lesson.chapter_title}: {lesson.title}', 'publisher': LEARNING_PUBLISHER,
+              'published_at': today.isoformat(), 'url': f'/lesson/{lesson.lesson_id}?mode=review&round={round_no}'}
+             for n, (round_no, lesson) in enumerate(lessons, 1)]
+    return ChatResult(answer.strip() or f'오늘은 단어 {len(words)}개를 배웠다.\n{listing}', 'answer', cards)
 
 
 def _advice(question: str, search_query: str, chunks, llm: LLMClient, rating: float, company: str = '') -> ChatResult:

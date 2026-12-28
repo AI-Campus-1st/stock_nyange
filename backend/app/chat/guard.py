@@ -16,6 +16,14 @@ ADVICE_PATTERN = re.compile(
     r'|들어가도\s*(돼|될까)|추천\s*(종목|해|좀|해줘|해\s*줘)|종목\s*추천|목표\s*주가|오를까|내릴까|떨어질까|급등할\s*종목)'
 )
 
+# 오늘 배운 내용 전체를 묻는 표현 (공백을 지운 질문과 비교). 예: 오늘 배운 내용 요약해 줘, 오늘 뭐 배웠어?
+# shortcut: 정해 둔 표현만 인식, 놓치는 표현이 많아지면 분류 LLM의 topic으로 옮김
+TODAY_PATTERN = re.compile(
+    r'(내가|나)?오늘(내가|나)?('
+    r'(배운|공부한|학습한|한)?(레슨|내용|단어|용어|거|것|걸|게)(들)?(에서배운(내용|단어|용어|거|것|걸))?(을|를|은|이|만|좀|다|전부|모두)*(요약|정리|복습|알려|설명|뭐|무엇)'
+    r'|(뭐|뭘|무엇을|무슨(내용|단어|용어)를?)(배웠|공부했|학습했))'
+)
+
 TOPICS = {'finance', 'app_help', 'off_topic'}
 KINDS = {'concept', 'fact'}
 STOCK_CODE = re.compile(r'^\d{4}[0-9A-Z]\d$')  # 새 종목코드는 다섯째 자리에 영문자가 들어감 (예: 0001A0)
@@ -49,6 +57,11 @@ class Route:
 
 def is_advice_text(question: str) -> bool:
     return bool(ADVICE_PATTERN.search(question))
+
+
+def is_today_summary(question: str) -> bool:
+    '''오늘 배운 내용 전체를 묻는 질문인지. 특정 단어를 묻는 질문('오늘 배운 PER이 뭐야')과 매매 권유는 제외'''
+    return bool(TODAY_PATTERN.match(re.sub(r'\s+', '', question))) and not is_advice_text(question)
 
 
 def parse_route(raw: dict, question: str) -> Route:
