@@ -890,7 +890,7 @@ def test_today_summary_uses_only_finished_lessons_of_today(client, db_session, u
         finish(db, user, second, today)
     body = ask(client, question).json()
     assert body['answer_type'] == 'answer' and body['answer'] == '주식과 지수를 배웠다냥.'
-    assert [s['url'] for s in body['sources']] == [f'/lesson/{second.lesson_id}?mode=review&round=1']
+    assert [(s['title'], s['url']) for s in body['sources']] == [(f'1장: {second.title}', '/words')]
     assert llm.kinds() == ['today'] and retriever.searched == []
     sent = llm.calls[0][1][0]['content']
     assert all(f'- {w.term}: {w.explanation}' in sent for w in second.words) and '코스피' not in sent

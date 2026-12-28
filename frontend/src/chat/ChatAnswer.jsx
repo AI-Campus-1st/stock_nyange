@@ -30,11 +30,11 @@ export function TermNotes({ notes }) {
   )
 }
 
-// 출처 카드: 유형 배지, 문서명, 일자, [레슨 보기](레슨 주소) 또는 [원문](바깥 주소)
+// 출처 카드: 유형 배지, 문서명, 일자, [단어장 보기](오늘 배운 내용 요약) 또는 [원문](바깥 주소)
 // - 용어 사전(/glossary/…)과 문항(/questions/…) 출처는 연결할 화면이 없어 링크를 표시하지 않음
 function SourceCard({ source, onNavigate }) {
   const inApp = source.url?.startsWith('/')
-  const hasLink = inApp ? source.url.startsWith('/lesson/') : Boolean(source.url)
+  const hasLink = inApp ? source.url === '/words' : Boolean(source.url)
   return (
     <li className="chat-source">
       <span className={`tag source-${source.source_type}`}>{source.label}</span>
@@ -43,7 +43,7 @@ function SourceCard({ source, onNavigate }) {
       {hasLink &&
         (inApp ? (
           <Link to={source.url} className="small" onClick={onNavigate}>
-            레슨 보기
+            단어장 보기
           </Link>
         ) : (
           <a href={source.url} target="_blank" rel="noopener noreferrer" className="small">

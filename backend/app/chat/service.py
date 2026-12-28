@@ -292,10 +292,10 @@ def _glossary_result(rows: list[dict]) -> ChatResult:
 
 
 def _today_answer(db: Session, user_id: int, llm: LLMClient, rating: float) -> ChatResult:
-    '''오늘 완료한 레슨의 단어를 LLM이 요약. 출처 카드는 레슨마다 1장 (다시 보기 링크)'''
+    '''오늘 완료한 레슨의 단어를 LLM이 요약. 출처 카드는 레슨마다 1장 (단어장 링크)'''
     today = today_kst()
     lessons = lessons_done_on(db, user_id, today)
-    words = list(dict.fromkeys((w.term, w.explanation) for _, lesson in lessons for w in lesson.words))
+    words = list(dict.fromkeys((w.term, w.explanation) for lesson in lessons for w in lesson['words']))
     if not words:
         return ChatResult(prompts.TODAY_EMPTY_MESSAGE, 'app_help')
     listing = '\n'.join(f'- {term}: {explanation}' for term, explanation in words)
@@ -306,9 +306,9 @@ def _today_answer(db: Session, user_id: int, llm: LLMClient, rating: float) -> C
         raw = {}  # 뜻풀이는 이미 있으므로 503 대신 목록으로 답함
     answer = raw.get('answer') if isinstance(raw.get('answer'), str) else ''
     cards = [{'n': n, 'source_type': 'lesson', 'label': SOURCE_LABELS['lesson'],
-              'title': f'{lesson.chapter_title}: {lesson.title}', 'publisher': LEARNING_PUBLISHER,
-              'published_at': today.isoformat(), 'url': f'/lesson/{lesson.lesson_id}?mode=review&round={round_no}'}
-             for n, (round_no, lesson) in enumerate(lessons, 1)]
+              'title': f'{lesson["chapter_title"]}: {lesson["title"]}', 'publisher': LEARNING_PUBLISHER,
+              'published_at': today.isoformat(), 'url': '/words'}
+             for n, lesson in enumerate(lessons, 1)]
     return ChatResult(answer.strip() or f'오늘은 단어 {len(words)}개를 배웠다.\n{listing}', 'answer', cards)
 
 
