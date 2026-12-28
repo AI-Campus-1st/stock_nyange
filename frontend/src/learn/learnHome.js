@@ -29,6 +29,7 @@ export function toHomeData([d, account, challenge], sample) {
   const x = d.next_extra
   return {
     graduated: d.graduated,
+    lessonsLeft: d.lessons_left, // 오늘이나 내일 나올 레슨이 있는지. 있으면 수료 후 카드를 표시하지 않음
     week: toWeek(d.week),
     // 나올 레슨이 없으면 null
     todayLesson: t && {
@@ -94,7 +95,8 @@ const loadRecommendation = (graduated) =>
 
 async function loadHome() {
   const d = await api.learnToday()
-  return [d, ...(await Promise.all([loadAccount(d.graduated), loadRecommendation(d.graduated)]))]
+  const showCards = d.graduated && !d.lessons_left // 수료 후 카드를 표시할 때만 그 내용을 불러옴
+  return [d, ...(await Promise.all([loadAccount(showCards), loadRecommendation(showCards)]))]
 }
 
 async function loadProfile() {

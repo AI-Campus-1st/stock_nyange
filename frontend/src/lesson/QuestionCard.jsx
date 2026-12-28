@@ -14,6 +14,7 @@
 // - 용어 풀이 툴팁(CMP-02): 질문문, 예시 문장, 보기, 해설, 정답 근거 안의 사전 용어
 //   - 풀이 중에는 문항이 묻는 단어(question.term)에 툴팁을 붙이지 않음 (뜻이 보이면 정답이 드러남)
 //   - 정답 공개 후에는 예시 문장의 밑줄 단어를 포함한 모든 용어에 툴팁
+//   - tipsAfterAnswer면 풀이 중에는 툴팁을 하나도 붙이지 않고 정답 공개 후에만 붙임 (오늘의 문제)
 import { useState } from 'react'
 import GlossaryText from '../components/GlossaryText.jsx'
 import ReportModal from './ReportModal.jsx'
@@ -34,6 +35,7 @@ export default function QuestionCard({
   showNumber = true,
   skippable,
   reportable = true,
+  tipsAfterAnswer = false,
   saved,
   onSubmit,
   onAnswered,
@@ -48,6 +50,7 @@ export default function QuestionCard({
 
   const m = question.materials ?? {}
   const answered = result !== null
+  const tips = answered || !tipsAfterAnswer // 용어 풀이 툴팁을 붙일지
   const exclude = answered ? undefined : question.term // 풀이 중 툴팁에서 뺄 정답 단어 (자료 세트 문항은 없음)
 
   async function send(answer) {
@@ -94,7 +97,7 @@ export default function QuestionCard({
       {question.qtype === 'meaning' && <p className="question-prompt">{MEANING_GUIDE}</p>}
       {question.qtype !== 'meaning' && question.qtype !== 'blank' && (
         <p className="question-prompt">
-          <GlossaryText text={question.prompt} exclude={exclude} />
+          {tips ? <GlossaryText text={question.prompt} exclude={exclude} /> : question.prompt}
         </p>
       )}
       {m.sentence && (
@@ -102,7 +105,7 @@ export default function QuestionCard({
           sentence={m.sentence}
           underline={m.underline}
           source={source}
-          tips
+          tips={tips}
           exclude={exclude}
           underlineTip={answered}
         />
@@ -122,7 +125,7 @@ export default function QuestionCard({
               >
                 <span className="choice-no">{no}</span>
                 <span>
-                  <GlossaryText text={text} exclude={exclude} nested />
+                  {tips ? <GlossaryText text={text} exclude={exclude} nested /> : text}
                 </span>
               </button>
             </li>

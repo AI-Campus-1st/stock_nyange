@@ -7,7 +7,7 @@ export default function HomePage() {
   const { isLoggedIn } = useAuth()
   return (
     <section className="page">
-      <h1 className="page-title">홈</h1>
+      <h1 className="visually-hidden">홈</h1>
       <NewsCards isLoggedIn={isLoggedIn} />
     </section>
   )
