@@ -1,9 +1,11 @@
 // SCR-12 냥이 꾸미기 화면 틀: 코인 잔액·충전 + 스토어·옷장 + POP-07 코인 충전
 // - 기존 App.jsx 상단 바에 있던 지갑·충전 기능을 프로필 화면 → [냥이 꾸미기] 경로로 이동
 // - 잔액은 앱 공통 보유 코인(useWallet)을 사용해 구매·충전 결과가 헤더 코인(SCR-00-E08)에도 바로 반영
+// - 잔액 합계는 헤더 코인처럼 늘어날 때 숫자가 올라간 뒤 잠깐 크게 강조 (useCountUp)
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth.jsx'
+import useCountUp from '../hooks/useCountUp.js'
 import RequireLogin from '../pages/RequireLogin.jsx'
 import { useToast } from '../toast.jsx'
 import { useWallet } from '../wallet.jsx'
@@ -13,6 +15,7 @@ import StorePage from './StorePage.jsx'
 function StoreBody() {
   const { user } = useAuth()
   const { wallet, setWallet, reload } = useWallet()
+  const { shown, pop } = useCountUp(wallet?.total_coins ?? null)
   const { showToast } = useToast()
   const [charging, setCharging] = useState(false)
   const [error, setError] = useState(null)
@@ -27,7 +30,7 @@ function StoreBody() {
     <>
       <div className="wallet" title="학습 코인 + 충전 코인">
         <span className="coin" aria-hidden="true" />
-        <strong>{wallet ? wallet.total_coins.toLocaleString() : '-'}</strong>
+        <strong className={pop ? 'is-pop' : undefined}>{shown?.toLocaleString() ?? '-'}</strong>
         <span className="muted small">
           (학습 {wallet?.free_coins ?? '-'} · 충전 {wallet?.paid_coins ?? '-'})
         </span>

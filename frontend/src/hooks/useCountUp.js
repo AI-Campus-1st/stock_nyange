@@ -1,4 +1,4 @@
-// 숫자가 이전 값에서 새 값까지 올라가는 표시 (헤더 보유 코인, SCR-00-E08)
+// 숫자가 이전 값에서 새 값까지 올라가는 표시 (헤더 보유 코인 SCR-00-E08, 냥이 꾸미기 코인 잔액 SCR-12-E01)
 // - 값이 늘어날 때만 ms 동안 올라가고, 끝나면 pop을 잠깐 true로 바꿔 강조
 // - 값이 줄거나(구매) 처음 표시할 때, 움직임 줄이기 설정이면 바로 새 값 표시
 // - requestAnimationFrame: 브라우저가 화면을 다시 그릴 때마다 호출. 지난 시간 비율(0~1)만큼 값을 계산
@@ -16,6 +16,7 @@ export default function useCountUp(target, ms = 700) {
   useEffect(() => {
     const from = prev.current
     prev.current = target
+    setPop(false) // 강조 중에 값이 바뀌면 아래 정리 함수가 강조를 끄는 타이머를 취소하므로 여기서 끔
     if (target == null || from == null || target <= from || prefersReducedMotion()) {
       setShown(target)
       return undefined
