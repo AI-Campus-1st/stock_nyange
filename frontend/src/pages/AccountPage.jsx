@@ -105,7 +105,7 @@ export default function AccountPage() {
         {isLoggedIn ? (
           <div>
             <p>
-              <strong>{user.nickname}</strong> 님으로 이용 중이에요
+              <strong>{user.nickname}</strong> 님
             </p>
             {/* SCR-09-E02 가입일 (한국 시간 기준) */}
             {user.joinedOn && <p className="small muted">가입일 {user.joinedOn}</p>}
