@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.chat import prompts, state
-from app.chat.guard import is_stock_code, parse_route
+from app.chat.guard import is_stock_code, is_today_summary, parse_route
 from app.chat.llm import LLMUnavailable, get_llm
 from app.chat.persona import apply_nyang
 from app.chat.service import clean_web_text, korean_amounts, web_source_cards
@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.models import ServerSession, User, UserSkill
 from tests.conftest import user_id_of
 from tests.test_accounts import login, signup, web  # noqa: F401 (web은 픽스처)
+from tests.test_lessons import finish, start, user  # noqa: F401 (user는 레슨 자료 픽스처)
 
 
 def chunk(n, source_type='lesson', score=0.8, chapter=1, key=None, official=False):
@@ -53,7 +54,7 @@ class FakeLLM:
     def kinds(self):
         # 설명 깊이가 뒤에 붙으므로 앞부분으로 구분. ADVICE_SYSTEM은 ANSWER_SYSTEM으로 시작해 먼저 확인
         names = {prompts.ROUTER_SYSTEM: 'router', prompts.ADVICE_SYSTEM: 'advice', prompts.ANSWER_SYSTEM: 'answer',
-                 prompts.GENERAL_SYSTEM: 'general', prompts.WEB_SYSTEM: 'web'}
+                 prompts.GENERAL_SYSTEM: 'general', prompts.WEB_SYSTEM: 'web', prompts.TODAY_SYSTEM: 'today'}
         return [next(name for prompt, name in names.items() if s.startswith(prompt)) for s, _ in self.calls]
 
 
@@ -863,3 +864,38 @@ def test_answer_depth_follows_user_rating(client, use, db_session, rating, depth
         router, prompt = (system for system, _ in llm.calls)
         assert '설명 깊이' not in router
         assert [d for d in ('기초', '보통', '심화') if f'설명 깊이: {d}' in prompt] == [depth]
+
+
+def test_today_summary_question():
+    for q in ('오늘 배운 내용 요약해 줘', '오늘 뭐 배웠어?', '오늘 배운 단어들 정리해줘', '내가 오늘 공부한 거 알려줘', '오늘 레슨 복습하자',
+              '오늘 레슨에서 배운 내용 요약해 줘', '오늘 배운 거 뭐야?'):
+        assert is_today_summary(q), q
+    # 특정 단어, 앱 사용법, 다른 날, 매매 권유, 뉴스 질문은 원래 흐름으로 처리
+    for q in ('오늘 배운 PER이 뭐야?', '오늘 레슨 어디서 해?', '어제 배운 내용 요약해 줘', '오늘 배운 내용 정리하고 가나전자 사도 돼?',
+              '오늘 뉴스 요약해 줘', '오늘 나온 공시 알려줘'):
+        assert not is_today_summary(q), q
+
+
+def test_today_summary_uses_only_finished_lessons_of_today(client, db_session, use, user, monkeypatch):  # noqa: F811
+    today, question = date(2026, 12, 9), '오늘 배운 내용 요약해 줘'
+    monkeypatch.setattr('app.chat.service.today_kst', lambda: today)
+    llm, retriever = use(FakeLLM(ROUTE_CONCEPT, answer={'answer': '주식과 지수를 배웠다.'}), FakeRetriever([chunk(1)]))
+    body = ask(client, question).json()
+    assert body['answer'] == apply_nyang(prompts.TODAY_EMPTY_MESSAGE) and body['sources'] == [] and llm.calls == []
+
+    with db_session() as db:
+        first = start(db, user, day=date(2026, 12, 8))
+        finish(db, user, first, date(2026, 12, 8))  # 어제 마친 레슨은 넣지 않음
+        second = start(db, user, day=today)
+        finish(db, user, second, today)
+    body = ask(client, question).json()
+    assert body['answer_type'] == 'answer' and body['answer'] == '주식과 지수를 배웠다냥.'
+    assert [(s['title'], s['url']) for s in body['sources']] == [(f'1장: {second.title}', '/words')]
+    assert llm.kinds() == ['today'] and retriever.searched == []
+    sent = llm.calls[0][1][0]['content']
+    assert all(f'- {w.term}: {w.explanation}' in sent for w in second.words) and '코스피' not in sent
+
+    for broken in (FakeLLM(ROUTE_CONCEPT, fail=True), FakeLLM(ROUTE_CONCEPT)):  # 호출 실패, 빈 답변
+        use(broken, retriever)
+        response = ask(client, question)
+        assert response.status_code == 200 and f'- {second.words[0].term}: {second.words[0].explanation}' in response.json()['answer']
