@@ -302,3 +302,14 @@ export const SAMPLE_WORDS = [
     "history": []
   }
 ]
+
+// 배우기 전 단어 예시 (2·3장 카드 확인용)
+const newWord = (term, category, english, explanation, chapter_no, chapter_title) => ({
+  term, category, english, explanation, chapter_no, chapter_title, lesson_seq: 1,
+})
+
+export const SAMPLE_NEW_WORDS = [
+  newWord('환율', '금융·경제', 'Exchange Rate', '다른 나라 돈과 바꿀 때의 교환 비율', 2, '금융'),
+  newWord('펀드', '금융·경제', 'Fund', '여러 사람의 돈을 모아 전문가가 대신 투자하는 상품', 2, '금융'),
+  newWord('주주총회', '기업·공시', 'General Meeting of Shareholders', '주주가 모여 이사 선임, 배당, 정관 변경 같은 중요 사항을 정하는 회의', 3, '공시'),
+]

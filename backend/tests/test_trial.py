@@ -65,7 +65,6 @@ def test_trial_only_once(web, user):
 
 def test_trial_limits(web, user):
     assert web.post('/api/learn/lessons/next/start', json={'kind': 'extra'}).status_code == 401  # 추가 학습은 회원만
-    assert web.get('/api/learn/lessons/1').status_code == 401  # 다시 보기도 회원만
     assert answer(web, 1, 1, '1').json()['error']['code'] == 'LESSON_NOT_STARTED'
     lesson = start(web).json()
     assert answer(web, lesson['lesson_id'], 999999, '1').status_code == 404

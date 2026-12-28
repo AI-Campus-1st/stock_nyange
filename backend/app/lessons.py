@@ -1,4 +1,4 @@
-'''레슨 시작·다시 보기·답안 채점, 학습 홈·챕터 목록 (F-34, F-37, docs/tech_spec.md 6-6)
+'''레슨 시작·답안 채점, 학습 홈·챕터 진도 (F-34, F-37, docs/tech_spec.md 6-6)
 
 레슨 순서
 - 검수 완료(reviewed) 레슨을 LESSON_ORDER(app.learn)로 정렬한 순서가 진도: 1·2장을 섞어 먼저, 3장은 그 뒤
@@ -39,11 +39,7 @@
 챗봇 잠금: 회원이 레슨을 시작하면(이어서 하기 포함) 챗봇 잠금(app.chat.state.lock_for_quiz), 레슨 완료 API가 해제
 - 중간에 나가면 30분 뒤 자동 해제. 체험 레슨은 잠금 없음
 
-다시 보기 (GET /api/learn/lessons/{id}?round=회차): 완료한 레슨에서 출제된 단어의 카드만. 기록을 바꾸지 않음
-- round를 주지 않으면 마지막으로 완료한 회차
-학습 홈 (GET /api/learn/today), 챕터 목록 (GET /api/learn/chapters)
-- 챕터 목록의 correct_lessons: 카드 단어를 모두 맞힌 상태인 레슨 (학습 탭 아래에 접어 두는 '맞힌 레슨')
-  - 틀린 단어가 생기면 빠지고, 그 단어를 다시 맞히면 돌아옴
+학습 홈 (GET /api/learn/today). 챕터별 레슨 상태(chapters)는 프로필 API(app/profile.py)가 사용
 
 - 날짜는 한국 시간 기준. 로그인 사용자만
   - 예외: 레슨 시작(today)·답안 채점은 비로그인이면 체험 레슨으로 처리 (app/trial.py)
@@ -54,7 +50,7 @@ import random
 from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -101,16 +97,13 @@ class Question(BaseModel):
     retry: bool  # 전날까지 틀린 문항을 다시 내는 것("다시" 표시)
 
 
-class LessonCards(BaseModel):
+class LessonStart(BaseModel):
     lesson_id: int
     chapter_no: int
     chapter_title: str
     seq: int
     title: str
     words: list[Word]
-
-
-class LessonStart(LessonCards):
     kind: str
     extra_used_today: int  # 이 레슨 전에 오늘 시작한 추가 학습 수
     questions: list[Question]
@@ -179,19 +172,11 @@ class ChapterLesson(BaseModel):
     status: Literal['done', 'in_progress', 'open', 'locked']
 
 
-class CorrectLesson(BaseModel):
-    lesson_id: int
-    round_no: int  # 2 이상이면 반복 레슨
-    seq: int
-    title: str  # 카드 단어를 이은 제목
-
-
 class Chapter(BaseModel):
     chapter_no: int
     title: str
     status: Literal['done', 'open', 'locked']
     lessons: list[ChapterLesson]
-    correct_lessons: list[CorrectLesson]
 
 
 # ---------- 진도 ----------
@@ -405,7 +390,7 @@ def target_lesson(db: Session, user_id: int, progress: Progress, key: str, today
     if lesson.chapter_no not in progress.open_chapters:
         raise AppError(403, 'LESSON_LOCKED', '1·2장 레슨을 모두 완료하면 열려요')
     if progress.done(lesson):
-        raise AppError(409, 'LESSON_ALREADY_COMPLETED', '이미 마친 레슨이에요. 다시 보기로 볼 수 있어요')
+        raise AppError(409, 'LESSON_ALREADY_COMPLETED', '이미 마친 레슨이에요. 배운 단어는 단어장에서 볼 수 있어요')
     return lesson
 
 
@@ -503,19 +488,7 @@ def grade(db: Session, user_id: int, body: AnswerIn, today: date) -> AnswerOut:
                      source_url=q.source_url)
 
 
-# ---------- 다시 보기, 학습 홈, 챕터 목록 ----------
-
-def review_lesson(db: Session, user_id: int, lesson_id: int, round_no: int | None = None) -> LessonCards:
-    progress = Progress(db, user_id)
-    lesson = next((lesson for lesson in progress.lessons if lesson.lesson_id == lesson_id), None)
-    if lesson is None:
-        raise AppError(404, 'LESSON_NOT_FOUND', '없는 레슨이에요')
-    done = [p for p in progress.sessions if p.lesson_id == lesson_id and p.completed_at is not None
-            and round_no in (None, p.round_no)]
-    if not done:
-        raise AppError(403, 'LESSON_LOCKED', '레슨을 마친 뒤 다시 볼 수 있어요')
-    return LessonCards(**cards_of(db, progress, lesson, list(done[-1].question_ids)))
-
+# ---------- 학습 홈, 챕터 진도 ----------
 
 def lessons_done_on(db: Session, user_id: int, day: date) -> list[tuple[int, LessonCards]]:
     '''그날 완료한 레슨의 (회차, 카드). 추가 학습과 반복 레슨도 포함하며 완료한 순서'''
@@ -576,38 +549,8 @@ def learn_today(db: Session, user_id: int, today: date) -> LearnToday:
         chapter=chapter_progress(db, user_id, progress, current.chapter_no) if current else None)
 
 
-def correct_lessons(db: Session, user_id: int, progress: Progress) -> dict[int, list[CorrectLesson]]:
-    '''챕터별 맞힌 레슨: 완료했고 카드 단어가 모두 맞힌 상태인 레슨 (레슨 순서)
-
-    - 반복 레슨은 앞의 맞힌 레슨에 없는 단어가 있을 때만 포함 (같은 단어만 반복한 레슨이 쌓이지 않게)
-    '''
-    correct = set(db.execute(select(UserWord.term, UserWord.category)
-                             .where(UserWord.user_id == user_id, UserWord.status == 'correct')).all())
-    done = [p for p in progress.sessions if p.completed_at is not None]
-    ids = {i for p in done for i in p.question_ids}
-    by_question = {i: (term, category) for i, term, category in db.execute(
-        select(LearnQuestion.question_id, LearnQuestion.term, LearnQuestion.term_category)
-        .where(LearnQuestion.question_id.in_(ids)))}
-    own: dict[int, list[tuple[str, str]]] = {}  # 문항 기록이 없는 레슨은 레슨에 정해진 단어
-    for w in db.scalars(select(LearnLessonWord).order_by(LearnLessonWord.word_no)):
-        own.setdefault(w.lesson_id, []).append((w.term, w.category))
-    order = {lesson.lesson_id: (i, lesson) for i, lesson in enumerate(progress.lessons)}
-    out: dict[int, list[CorrectLesson]] = {}
-    seen = set()
-    for p in sorted((p for p in done if p.lesson_id in order), key=lambda p: (p.round_no, order[p.lesson_id][0])):
-        lesson = order[p.lesson_id][1]
-        words = [by_question[i] for i in p.question_ids if i in by_question] or own.get(p.lesson_id, [])
-        if not set(words) <= correct or (p.round_no > 1 and set(words) <= seen):
-            continue
-        seen.update(words)
-        out.setdefault(lesson.chapter_no, []).append(CorrectLesson(
-            lesson_id=p.lesson_id, round_no=p.round_no, seq=lesson.seq, title='·'.join(term for term, _ in words)))
-    return out
-
-
 def chapters(db: Session, user_id: int) -> list[Chapter]:
     progress = Progress(db, user_id)
-    correct = correct_lessons(db, user_id, progress)
     out = []
     for c in db.scalars(select(LearnChapter).order_by(LearnChapter.chapter_no)):
         is_open = c.chapter_no in progress.open_chapters
@@ -618,8 +561,7 @@ def chapters(db: Session, user_id: int) -> list[Chapter]:
                       else 'open' if is_open else 'locked')
             lessons.append(ChapterLesson(lesson_id=lesson.lesson_id, seq=lesson.seq, title=lesson.title, status=status))
         status = 'done' if lessons and all(x.status == 'done' for x in lessons) else 'open' if is_open else 'locked'
-        out.append(Chapter(chapter_no=c.chapter_no, title=c.title, status=status, lessons=lessons,
-                           correct_lessons=correct.get(c.chapter_no, [])))
+        out.append(Chapter(chapter_no=c.chapter_no, title=c.title, status=status, lessons=lessons))
     return out
 
 
@@ -638,12 +580,6 @@ def post_start(key: str, body: StartIn, request: Request, response: Response,
     return result
 
 
-@router.get('/learn/lessons/{lesson_id}', response_model=LessonCards)
-def get_review(lesson_id: int, round_no: int | None = Query(None, alias='round'),
-               user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return review_lesson(db, user_id, lesson_id, round_no)
-
-
 @router.post('/learn/answers', response_model=AnswerOut)
 def post_answer(body: AnswerIn, request: Request, response: Response,
                 user_id: int | None = Depends(get_member_or_guest), db: Session = Depends(get_db)):
@@ -656,8 +592,3 @@ def post_answer(body: AnswerIn, request: Request, response: Response,
 @router.get('/learn/today', response_model=LearnToday)
 def get_today(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
     return learn_today(db, user_id, today_kst())
-
-
-@router.get('/learn/chapters', response_model=list[Chapter])
-def get_chapters(user_id: int = Depends(get_current_user_id), db: Session = Depends(get_db)):
-    return chapters(db, user_id)

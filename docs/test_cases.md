@@ -58,15 +58,15 @@ cd backend && pytest -q
 | T-02 | 예외 | 체험 완료 후 레슨 다시 시작 | `403 TRIAL_ALREADY_USED` | F-01 | 통과 | `test_trial.py`: `test_trial_only_once` |
 | T-03 | 정상 | 로그인 사용자가 오늘의 레슨 완료 | 경험치 증가, 이번 주 학습일 1 증가, 추가 학습 4회 남음, 단어장에 5단어 추가 | F-34, F-38, F-43 | 통과 | `test_xp.py`: `test_xp_from_answers_and_completion`, `test_lessons.py`: `test_learn_today_and_chapters`, `test_words.py`: `test_summary_and_filters` |
 | T-04 | 정상 | 오늘의 레슨 완료 후 추가 학습 시작 | 다음 레슨 시작, `session_kind = 'extra'` 기록, 남은 횟수 1 감소 | F-34 | 통과 | `test_lessons.py`: `test_today_and_extra_rules`, `test_extra_start_is_recorded_and_uses_one_chance` |
-| T-05 | 예외 | 추가 학습 4회 사용 후 다음 레슨 시작 | `409 EXTRA_LIMIT_REACHED`, 다시 보기 가능, 자정 이후 오늘의 레슨 열림 | F-34 | 통과 | `test_lessons.py`: `test_today_and_extra_rules`, `test_after_extra_limit_review_and_next_day_lesson_open` |
+| T-05 | 예외 | 추가 학습 4회 사용 후 다음 레슨 시작 | `409 EXTRA_LIMIT_REACHED`, 자정 이후 오늘의 레슨 열림 | F-34 | 통과 | `test_lessons.py`: `test_today_and_extra_rules`, `test_after_extra_limit_next_day_lesson_open` |
 | T-06 | 예외 | 오늘의 레슨 완료 전 추가 학습 요청 | `409 TODAY_LESSON_REQUIRED` | F-34 | 통과 | `test_lessons.py`: `test_today_and_extra_rules` |
 | T-07 | 정상 | 어제 틀린 단어가 있는 사용자의 오늘 테스트 | 틀린 문항을 먼저 넣고 남은 칸을 새 단어로 채움, 단어 카드는 출제 문항과 1:1 | F-37 | 통과 | `test_lessons.py`: `test_cards_match_questions` (4단어를 틀린 경우) |
 | T-08 | 정상 | 맞힌 단어를 복습에서 틀림 → 다음 날 맞힘 | 다음 날 같은 문항 재출제, 맞힌 뒤 `correct`로 바뀌고 간격(5·15·30일)에 맞춰 다른 문항으로 복습 | F-37, F-43 | 통과 | `test_lessons.py`: `test_correct_words_reviewed_with_another_question`, `test_review_interval_by_correct_count` |
 | T-09 | 예외 | 오늘 틀린 단어가 있는 날의 추가 학습 | 오늘 틀린 단어는 출제되지 않음 | F-37 | 통과 | `test_lessons.py`: `test_word_missed_today_not_in_same_day_extra` |
 | T-10 | 정상 | 틀린 문항 재출제 | 다음 날 같은 문항이 `retry = true`로 출제 | F-37 | 통과 | `test_lessons.py`: `test_retry_questions_come_first_next_day_and_words_without_questions_skipped` |
-| T-11 | 정상 | 단어장 조회 | 배운 단어 전부 표시, 상태·챕터·검색어 필터 동작 | F-43 | 통과 | `test_words.py`: `test_summary_and_filters`, `test_api_routes` |
-| T-12 | 정상 | 챕터 마지막 레슨 완료 | 챕터 완료 배지, 그 챕터 도전 열림, 1·2장을 모두 마치면 3장 열림 | F-34, F-38, F-44 | 통과 | `test_badges.py`: `test_first_lesson_and_chapter_badges`, `test_challenge.py`: `test_types_list`, `test_rewards.py`: `test_chapter_unlock_coins_and_graduation` |
-| T-13 | 예외 | 완료하지 않은 챕터의 도전 요청 | `403 LESSON_LOCKED` | F-44 | 통과 | `test_challenge.py`: `test_locked_before_chapter_done` |
+| T-11 | 정상 | 단어장 조회 | 배운 단어 먼저, 배우기 전 단어는 그 뒤에 표시, 상태·챕터·검색어 필터 동작 | F-43 | 통과 | `test_words.py`: `test_summary_and_filters`, `test_api_routes` |
+| T-12 | 정상 | 챕터 마지막 레슨 완료 | 챕터 완료 배지, 1·2장을 모두 마치면 3장 열림 | F-34, F-38, F-44 | 통과 | `test_badges.py`: `test_first_lesson_and_chapter_badges`, `test_rewards.py`: `test_chapter_unlock_coins_and_graduation` |
+| T-13 | 정상 | 완료하지 않은 챕터의 도전 요청 | 레슨 진도와 관계없이 조회·답안 제출 가능 | F-44 | 통과 | `test_challenge.py`: `test_open_without_lessons` |
 | T-14 | 정상 | 모든 레슨을 마친 사용자의 학습 탭 요청 | 출제할 단어가 있으면 `graduated = true`와 함께 반복 레슨을 오늘의 레슨으로 응답 | F-39 | 통과 | `test_lessons.py`: `test_lessons_repeat_after_all_completed`, `test_graduated_flag_with_repeat_lesson` |
 | T-15 | 정상 | 3장 원인 공시 문항 생성 | 정답이 연결된 원인 공시, 해설에 인과 단정 표현 없음 | F-36 | 통과 | `test_build_questions.py`: `test_build_jump_cause`, `test_jump_cause_explanation_has_no_causal_claim` |
 | T-16 | 예외 | 검수 미완료 문항 | 도전에는 출제되지 않음. 단어 테스트에는 출제되고 검수 결과가 수정 필요·폐기인 문항만 제외 | F-34, F-36 | 통과 | `test_challenge.py`: `test_types_list`, `test_answer_errors`, `test_lessons.py`: `test_unreviewed_served_but_rejected_excluded` |
