@@ -1,6 +1,7 @@
 // 학습 탭(SCR-01), 도전 탭(SCR-04), 프로필 화면(SCR-08). 홈 탭(SCR-14)은 HomePage.jsx, 단어장 탭(SCR-03)은 words/WordsPage.jsx
 // - 프로필 화면 관심 종목 행을 누르면 POP-10 애널리스트 의견 (analyst/AnalystStockModal.jsx)
 // - 배치와 순서는 docs/screen_spec.md 5·7·8·12절 기준
+// - 탭 화면의 제목(h1)은 화면에 보이지 않고 화면 낭독기만 읽음 (visually-hidden). 현재 탭은 하단 탭 바에서 강조
 // - 학습 탭은 학습 홈 API, 프로필 화면은 프로필·학습 기록·모의 계좌 API(learn/learnHome.js). 도전 탭은 도전 목록 API(GET /api/challenge/types)
 //   학습 탭 수료 후 카드의 추천 도전 문제는 도전 목록 API에서 고름 (learn/learnHome.js, challenge/challengeItems.js)
 //   계정 화면 개발 모드에서 레슨 전 / 레슨 완료 / 수료 상태를 바꿔 확인 (학습 탭은 학습 홈 API가 없을 때만)
@@ -135,7 +136,7 @@ function ChapterProgressCard({ chapter }) {
   )
 }
 
-// SCR-01-E03 수료 후 카드 (E05 아래)
+// SCR-01-E03 수료 후 카드 (E05 아래, 남은 레슨이 없을 때만)
 // - 추천 도전 문제: 아직 풀지 않은 자료 세트·실데이터 유형 중 예상 정답 확률이 목표에 가장 가까운 것, 모두 풀었으면 정답률이 가장 낮은 것
 //   - 추천할 문제가 없거나 불러오지 못했으면 도전 탭으로 안내
 function GraduatedCard({ info }) {
@@ -166,7 +167,7 @@ function GraduatedCard({ info }) {
   )
 }
 
-// SCR-01-E06 모의 계좌·관심 종목 카드 (수료 후, E03 아래)
+// SCR-01-E06 모의 계좌·관심 종목 카드 (수료 후 남은 레슨이 없을 때만, E03 아래)
 // - 모의 계좌 버튼: 종목을 받았으면 종목명과 수익률, 아직 안 받았거나 불러오지 못했으면 "모의 계좌"만
 // - 두 버튼 모두 프로필 화면(SCR-08)으로 이동
 // - 바탕은 연보라(block-lilac), 버튼은 검은색(primary). 위 추천 카드(연두)와 구분
@@ -192,25 +193,25 @@ export function LearnPage() {
   const { isLoggedIn, trialRecord } = useAuth()
   const { data, loading, error, reload } = useLearnHome(isLoggedIn)
 
-  if (loading) return <section className="page"><h1 className="page-title">학습</h1><Loading lines={4} /></section>
-  if (error) return <section className="page"><h1 className="page-title">학습</h1><ErrorState message={error} onRetry={reload} /></section>
+  if (loading) return <section className="page"><h1 className="visually-hidden">학습</h1><Loading lines={4} /></section>
+  if (error) return <section className="page"><h1 className="visually-hidden">학습</h1><ErrorState message={error} onRetry={reload} /></section>
 
   // 체험 모드: 오늘의 레슨(체험) 카드만 표시. 기록을 저장하지 않으므로 목표·진도 카드 없음
   // - 체험을 마쳤으면(trialRecord) 첫 방문 카드 대신 체험 완료 카드 (screen_spec SCR-01 상태)
   if (!isLoggedIn) {
     return (
       <section className="page">
-        <h1 className="page-title">학습</h1>
+        <h1 className="visually-hidden">학습</h1>
         {trialRecord ? <TrialDoneCard record={trialRecord} /> : <TodayLessonCard lesson={data.todayLesson} trial />}
       </section>
     )
   }
 
-  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도 → (수료 후) E03 → E06
+  // 순서: E04 주간 목표 → E01 오늘의 레슨 → E02 추가 학습(완료 후에만) → E05 챕터 진도 → (수료 후 남은 레슨이 없을 때만) E03 → E06
   // 레슨은 수료 여부와 관계없이 하나씩 계속 나오고, 맞힌 레슨은 맨 아래(LessonChapterList)에 접어 둠
   return (
     <section className="page">
-      <h1 className="page-title">학습</h1>
+      <h1 className="visually-hidden">학습</h1>
       <WeeklyGoalCard week={data.week} lessonDone={Boolean(data.todayLesson?.completed)} />
       {data.todayLesson ? (
         <TodayLessonCard lesson={data.todayLesson} />
@@ -219,7 +220,7 @@ export function LearnPage() {
       )}
       {data.todayLesson?.completed && <ExtraLessonCard extra={data.extra} />}
       {data.chapter && <ChapterProgressCard chapter={data.chapter} />}
-      {data.graduated && (
+      {data.graduated && !data.lessonsLeft && (
         <>
           <GraduatedCard info={data.afterGraduation} />
           <GraduatedLinksCard info={data.afterGraduation} />
@@ -433,7 +434,7 @@ function ChallengeBody() {
 export function ChallengePage() {
   return (
     <section className="page">
-      <h1 className="page-title">도전</h1>
+      <h1 className="visually-hidden">도전</h1>
       <RequireLogin title="도전">
         <ChallengeBody />
       </RequireLogin>

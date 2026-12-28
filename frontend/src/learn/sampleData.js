@@ -19,6 +19,7 @@ export function sampleData(stage) {
 
   return {
     graduated,
+    lessonsLeft: !graduated, // 수료 상태는 수료 후 카드를 확인할 수 있게 남은 레슨이 없는 것으로 둠
     week: { done: weekDone.length, goal: 5, streak: 2, days: WEEK_DAYS.map((d, i) => ({ label: d, done: weekDone.includes(i) })) },
     todayLesson: {
       chapter: '1장 주식',
@@ -28,7 +29,7 @@ export function sampleData(stage) {
       retryCount: 2,
       completed: done,
     },
-    extra: { nextTitle: '레슨 5 · 상장과 공모', left: 4 },
+    extra: { nextTitle: '레슨 5 · 상장과 공모', left: graduated ? 0 : 4 },
     chapter: { name: '1장 주식', correct: done ? 22 : 18, total: 60 },
     // 수료 후 추천 도전 문제 (개발 서버 예시. 실제 세트 번호가 없어 [풀기]는 도전 탭으로)
     afterGraduation: {

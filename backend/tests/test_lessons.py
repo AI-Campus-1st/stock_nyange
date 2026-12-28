@@ -348,6 +348,16 @@ def test_lessons_repeat_after_all_completed(user, db_session):
         # 남은 단어가 없으면 나올 레슨 없음. 추가 학습 횟수도 0
         home = learn_today(db, user, days[2])
         assert (home.today_lesson.completed, home.extra_remaining, home.next_extra) == (True, 0, None)
+        assert home.lessons_left is False
+        # 오늘 틀린 단어가 있으면 내일 레슨이 나오므로 남은 레슨 있음
+        today_wrong = db.get(UserWord, (user, '체결', CAT[1]))
+        before = (today_wrong.status, today_wrong.last_wrong_on, today_wrong.retry_question_id)
+        today_wrong.status, today_wrong.last_wrong_on = 'retry', days[2]
+        db.commit()
+        home = learn_today(db, user, days[2])
+        assert (home.extra_remaining, home.lessons_left) == (0, True)
+        today_wrong.status, today_wrong.last_wrong_on, today_wrong.retry_question_id = before
+        db.commit()
         assert learn_today(db, user, days[3]).today_lesson is None
         assert code_of(lambda: start(db, user, day=days[3])) == 'ALL_LESSONS_DONE'
 

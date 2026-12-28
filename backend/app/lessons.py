@@ -167,6 +167,7 @@ class LearnToday(BaseModel):
     retry_count: int  # 다음 테스트에 다시 나올 단어 수
     extra_remaining: int  # 오늘 남은 추가 학습 횟수. 오늘의 레슨을 마치기 전이거나 더 나올 레슨이 없으면 0
     next_extra: LessonBrief | None  # 추가 학습으로 할 다음 레슨
+    lessons_left: bool  # 오늘이나 내일 나올 레슨이 있는지 (오늘 횟수를 다 썼어도 true, 오늘 틀린 단어도 포함)
     week: Week
     chapter: ChapterProgress | None  # 지금 진행 중인 챕터
 
@@ -555,10 +556,12 @@ def learn_today(db: Session, user_id: int, today: date) -> LearnToday:
     next_extra = None
     if extra:
         next_extra, _ = brief_of(db, progress, nxt, upcoming_words(db, user_id, progress, nxt, today))
+    # 오늘 틀린 단어는 내일부터 나오므로, 오늘 나올 레슨이 없으면 내일 기준으로 한 번 더 확인
+    lessons_left = nxt is not None or lesson_to_start(db, user_id, progress, today + timedelta(days=1)) is not None
     current = nxt or (progress.lessons[-1] if progress.lessons else None)
     return LearnToday(
         graduated=graduated, today_lesson=today_lesson, retry_count=retry_count, extra_remaining=extra,
-        next_extra=next_extra,
+        next_extra=next_extra, lessons_left=lessons_left,
         week=week_of(db, user_id, progress, today),
         chapter=chapter_progress(db, user_id, progress, current.chapter_no) if current else None)
 

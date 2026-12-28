@@ -380,7 +380,7 @@ export function RequireCommunity({ children }) {
 export default function CommunityPage() {
   return (
     <section className="page">
-      <h1 className="page-title">커뮤니티</h1>
+      <h1 className="visually-hidden">커뮤니티</h1>
       <RequireLogin title="커뮤니티">
         <RequireCommunity>
           <CommunityBody />

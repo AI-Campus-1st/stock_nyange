@@ -966,6 +966,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
 
 - `today_lesson`: 오늘 시작한 오늘의 레슨, 없으면 진도상 다음 레슨(모두 마쳤으면 반복 레슨). 나올 레슨이 없으면 `null`. `words`와 `title`은 레슨을 시작하면 나올 단어(`next_extra.title`도 같음)
 - `retry_count`: 다음 테스트에 다시 나올 단어 수. `extra_remaining`: 오늘 남은 추가 학습 횟수(더 나올 레슨이 없으면 0). `next_extra`: 추가 학습으로 할 다음 레슨(남은 횟수가 0이면 `null`)
+- `lessons_left`: 오늘이나 내일 나올 레슨이 있는지. 오늘 횟수를 다 썼거나 오늘 틀린 단어만 남아도 `true`. 수료 사용자의 학습 탭은 `false`일 때만 수료 후 카드 표시
 - `week.days`: 월~일 7칸, 오늘의 레슨을 마친 날 `true`. `streak_weeks`는 연속 달성 주 (마지막 달성 주가 지난주보다 오래되면 0)
 - `chapter`: 진행 중인 챕터의 레슨 단어 수(`total`)와 그중 맞힌 단어 수(`correct`)
 
@@ -977,6 +978,7 @@ KRICS 업종 대응표 (KRICS 기준일 2026-12-02)
   "retry_count": 0,
   "extra_remaining": 4,
   "next_extra": {"lesson_id": 2, "chapter_no": 1, "chapter_title": "주식", "seq": 2, "title": "시가·체결·매수·종가·조정"},
+  "lessons_left": true,
   "week": {"done_days": 1, "goal": 5, "streak_weeks": 0, "days": [false, false, true, false, false, false, false]},
   "chapter": {"chapter_no": 1, "title": "주식", "correct": 5, "total": 148}
 }

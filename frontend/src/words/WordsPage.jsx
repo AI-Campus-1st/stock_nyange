@@ -168,7 +168,7 @@ function WordsBody() {
 export default function WordsPage() {
   return (
     <section className="page">
-      <h1 className="page-title">단어장</h1>
+      <h1 className="visually-hidden">단어장</h1>
       <RequireLogin title="단어장">
         <WordsBody />
       </RequireLogin>
